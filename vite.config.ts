@@ -6,6 +6,22 @@ import wasm from "vite-plugin-wasm";
 import topLevelAwait from "vite-plugin-top-level-await";
 import { viteStaticCopy } from 'vite-plugin-static-copy';
 
+// Vendor chunking must never split packages that import each other at module-init
+// time. `@base-ui/react` constructs `@base-ui/utils`'s Timeout while its module is
+// evaluating; if those land in different chunks the binding is still undefined and
+// the app dies with "TypeError: <name> is not a constructor". Matching on the bare
+// substring "react" also drags `@base-ui/react` into vendor-react, so match exact
+// package directories instead.
+function manualChunks(id: string) {
+  if (!id.includes('node_modules')) return;
+  if (id.includes('@base-ui')) return 'vendor-base-ui';
+  if (id.includes('framer-motion')) return 'vendor-motion';
+  if (id.includes('@tanstack')) return 'vendor-query';
+  if (id.includes('@supabase')) return 'vendor-supabase';
+  if (/node_modules\/(react|react-dom|scheduler)\//.test(id)) return 'vendor-react';
+  return 'vendor';
+}
+
 export default defineConfig(({ mode }) => ({
   server: {
     host: "::",
@@ -71,7 +87,7 @@ export default defineConfig(({ mode }) => ({
         'bittorrent-dht',
       ],
       output: {
-        manualChunks: undefined,
+        manualChunks,
         assetFileNames: (assetInfo) => {
           if (!assetInfo.name) {
             return 'assets/[name]-[hash][extname]';
