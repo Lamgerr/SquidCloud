@@ -159,7 +159,7 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
       animate={{ x: 0, opacity: 1 }}
       transition={reduce ? { duration: 0 } : { ...THUMB, delay: 0.05 }}
       className="sb-rail flex flex-shrink-0 select-none flex-col items-center py-3"
-      style={{ width: collapsed ? 56 : 152 }}
+      style={{ width: collapsed ? 64 : 208 }}
     >
       <style>{SB_CSS}</style>
 
@@ -311,7 +311,9 @@ export default EnterpriseSidebar;
 /* ── Styles: exactly the GlassSegment language, vertical.
       No background behind the column, no outline on the thumb. ── */
 const SB_CSS = `
-.sb-rail { background: transparent; }
+.sb-rail { background: rgba(255,255,255,0.025); border-right: 1px solid rgba(255,255,255,0.07); padding-left: 6px; padding-right: 6px; }
+.sb-rail > .sb-seg { align-self: stretch; align-items: center; }
+.sb-rail .sb-seg-wide, .sb-rail .sb-seg-icon, .sb-rail .sb-seg-thumb { border-radius: 10px; }
 .sb-seg { display: flex; flex-direction: column; }
 /* the nav/footer columns are plain stacks — the pills themselves are the only surfaces */
 .sb-seg-b { position: relative; display: flex; align-items: center; border: 0; border-radius: 999px;
@@ -324,11 +326,7 @@ const SB_CSS = `
 .sb-idle:hover, .sb-idle:focus-visible { color: var(--sa-text); }
 .sb-on { color: var(--sa-text); }
 /* the active thumb: a raised neutral surface — depth from tone, not color */
-.sb-seg-thumb { position: absolute; inset: 0; border-radius: 999px;
-  background: linear-gradient(180deg, var(--sa-bg-4, #23251f), var(--sa-bg-3, #141816));
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.08),
-              0 0 0 1px rgba(232,231,225,0.10),
-              0 6px 18px -6px rgba(0,0,0,0.55); }
+.sb-seg-thumb { position: absolute; inset: 0; border-radius: 10px; background: rgba(255,255,255,0.09); }
 .sb-seg-i-wrap { position: relative; z-index: 1; display: grid; place-items: center; }
 .sb-seg-i, .sb-seg-b svg { position: relative; z-index: 1; width: 19px; height: 19px; flex: none; }
 .sb-seg-label { position: relative; z-index: 1; flex: 1; min-width: 0; text-align: left;

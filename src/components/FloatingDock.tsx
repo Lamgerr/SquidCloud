@@ -708,6 +708,12 @@ export const DOCK_CSS = `
 .sq-seg-thumb { position: absolute; inset: 0; border-radius: 999px; background: color-mix(in srgb, var(--sa-bg-4, #23251f) 92%, #e8e7e1); border: 1px solid rgba(232, 231, 225, 0.09); box-shadow: inset 0 1px 0 rgba(232, 231, 225, 0.08), 0 4px 12px -2px rgba(0,0,0,0.5); }
 .sq-seg-i { position: relative; display: grid; place-items: center; }
 
+/* liquid capsule: one glass surface, both actions inside */
+.sq-dock { right: auto; left: 50%; translate: -50% 0; padding: 7px; gap: 6px; border-radius: 999px; background: rgba(62,62,66,0.5); border: 1px solid rgba(255,255,255,0.1); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); box-shadow: inset 0 1px 1px rgba(255,255,255,0.16), 0 16px 40px -12px rgba(0,0,0,0.6); }
+.sq-dock .sq-slot > .sq-hit > .sq-face { height: 48px; border-color: transparent; background: rgba(255,255,255,0.09); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.sq-dock .sq-plus > .sq-hit > .sq-face { width: 48px; background: #f2f2f7; color: #000; }
+.sq-dock .sq-slot > .sq-hit > .sq-face::before { display: none; }
+
 @media (prefers-reduced-motion: reduce) {
   .sq-ripple, .sq-bob, [data-state="drag"] .sq-ico-up { animation: none !important; }
   .sq-face, .sq-lab, .sq-ico-plus, .sq-ico-ok { transition-duration: 0.01ms !important; }

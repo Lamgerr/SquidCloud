@@ -78,6 +78,7 @@ import { downloadAndSaveBlob } from '@/utils/downloadHelper';
 import { backgroundDownloadService } from '@/services/backgroundDownload';
 
 // Enterprise components
+import { ItemContextMenu, type MenuState } from '@/components/ItemContextMenu';
 import { EnterpriseSidebar } from '@/components/ui/EnterpriseSidebar';
 import { FolderListView } from '@/components/ui/FolderRow';
 import { MobileFolderList } from '@/components/ui/MobileFolderCard';
@@ -183,6 +184,7 @@ const PathBar = memo(({
       >
         <I.Home size={18} />
       </button>
+      {atRoot && <h1 className="ml-1 text-[22px] font-semibold tracking-tight">My Files</h1>}
       {parts.map((part, i) => {
         const path = parts.slice(0, i + 1).join('/');
         const isLast = i === parts.length - 1;
@@ -296,7 +298,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
   const [shareFile, setShareFile] = useState<FileItemType | null>(null);
   const [shareFolder, setShareFolder] = useState<FolderItem | null>(null);
   const [cloneDialogOpen, setCloneDialogOpen] = useState(false);
-  const [moveDialogFile, setMoveDialogFile] = useState<{ ids: string[] } | null>(null);
+  const [moveDialogFile, setMoveDialogFile] = useState<{ ids: string[]; folderId?: string } | null>(null);
   const [isSpotlightOpen, setIsSpotlightOpen] = useState(false);
   const [showVaultAuth, setShowVaultAuth] = useState(false);
   const [selectionMode, setSelectionMode] = useState(false);
@@ -1246,27 +1248,14 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
     input.type = 'file';
     input.multiple = true;
 
-    input.onchange = async () => {
-      const selectedFiles = Array.from(input.files || []);
-      if (selectedFiles.length === 0) return;
-
-      try {
-        for (const selectedFile of selectedFiles) {
-          await backgroundUploadService.addTask(selectedFile, currentFolder || '');
-        }
-
-        // The dock's activity sheet shows queued/active transfers.
-      } catch (error: any) {
-        toast({
-          title: 'Upload failed',
-          description: error?.message || 'Could not queue files for upload',
-          variant: 'destructive',
-        });
-      }
+    input.onchange = () => {
+      const picked = Array.from(input.files || []);
+      if (picked.length) handleFilesDropped(picked).catch((e: any) =>
+        toast({ title: 'Upload failed', description: e?.message || 'Could not queue files', variant: 'destructive' }));
     };
 
     input.click();
-  }, [canUpload, currentFolder, handleCreateBlocked, toast]);
+  }, [canUpload, handleCreateBlocked, handleFilesDropped, toast]);
 
   // ── Adjacent files for preview navigation ────────────────
   const findAdjacent = useCallback((file: FileItemType) => {
@@ -1313,6 +1302,40 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
   // ─────────────────────────────────────────────────────────
   // Mobile layout
   // ─────────────────────────────────────────────────────────
+  const dialogs = (
+    <>
+        <FileInfoModal
+          file={fileInfoFile}
+          open={!!fileInfoFile}
+          onClose={() => setFileInfoFile(null)}
+        />
+      <MoveToFolderDialog
+        open={!!moveDialogFile}
+        onClose={() => setMoveDialogFile(null)}
+        fileIds={moveDialogFile?.ids || []}
+        folderId={moveDialogFile?.folderId ?? null}
+        onMoved={() => { setMoveDialogFile(null); fetchFiles(); }}
+      />
+      {shareFile && (
+        <EnhancedShareDialog
+          open
+          onClose={() => setShareFile(null)}
+          file={shareFile}
+          onShareChange={() => { setShareFile(null); fetchFiles(); }}
+        />
+      )}
+
+      {shareFolder && (
+        <EnhancedShareDialog
+          open
+          onClose={() => setShareFolder(null)}
+          file={{ ...shareFolder, type: 'folder' } as any}
+          onShareChange={() => { setShareFolder(null); fetchFiles(); }}
+        />
+      )}
+    </>
+  );
+
   if (isMobile) {
     return (
       <FileViewInfoContext.Provider value={handleViewInfo}>
@@ -1697,6 +1720,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
           </div>
 
           {/* ── Mobile Modals ── */}
+          {dialogs}
           <PreviewTabStack />
           {previewFile && (
             <EnhancedInstantPreviewModal
@@ -1797,14 +1821,11 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
           type="file"
           multiple
           className="hidden"
-          onChange={async (e) => {
-            const files = e.target.files;
-            if (!files || !canUpload) return;
-            for (const f of Array.from(files)) {
-              await backgroundUploadService.addTask(f, currentFolder || '');
-            }
-            e.target.value = ''; // dock sheet shows progress
-          }}
+          onChange={(e) => {
+          const picked = Array.from(e.target.files || []);
+          e.target.value = '';
+          if (picked.length) void handleFilesDropped(picked);
+        }}
         />
 
         {notesPanel && (
@@ -2047,6 +2068,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
                     onCloneFromGitHub={() => setCloneDialogOpen(true)}
                     onUpload={() => (canUpload ? uploadInputRef.current?.click() : handleCreateBlocked())}
                     onClearSearch={() => setRawSearch('')}
+                    onViewInfo={handleViewInfo}
                   />
               )}
 
@@ -2172,12 +2194,6 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
           />
         )}
 
-        <FileInfoModal
-          file={fileInfoFile}
-          open={!!fileInfoFile}
-          onClose={() => setFileInfoFile(null)}
-        />
-
         {selectionMode && selectedFiles.size > 0 && (
           <BulkActionsToolbar
             selectedCount={selectedFiles.size}
@@ -2186,7 +2202,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
             onClearSelection={clearSelection}
             onBulkDownload={handleBulkDownload}
             onBulkShare={handleBulkShare}
-            onBulkMove={() => {}}
+            onBulkMove={() => setMoveDialogFile({ ids: Array.from(selectedFiles) })}
             onBulkDelete={handleBulkDelete}
             onClose={clearSelection}
             isMobile={false}
@@ -2280,43 +2296,17 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
         />
       </div>
       </DragDropUpload>
-      <MoveToFolderDialog
-        open={!!moveDialogFile}
-        onClose={() => setMoveDialogFile(null)}
-        fileIds={moveDialogFile?.ids || []}
-        folderId={moveDialogFile?.folderId ?? null}
-        onMoved={() => { setMoveDialogFile(null); fetchFiles(); }}
-      />
-      {shareFile && (
-        <EnhancedShareDialog
-          open
-          onClose={() => setShareFile(null)}
-          file={shareFile}
-          onShareChange={() => { setShareFile(null); fetchFiles(); }}
-        />
-      )}
-
-      {shareFolder && (
-        <EnhancedShareDialog
-          open
-          onClose={() => setShareFolder(null)}
-          file={{ ...shareFolder, type: 'folder' } as any}
-          onShareChange={() => { setShareFolder(null); fetchFiles(); }}
-        />
-      )}
+      {dialogs}
 
       <input
         ref={uploadInputRef}
         type="file"
         multiple
         className="hidden"
-        onChange={async (e) => {
-          const files = e.target.files;
-          if (!files || !canUpload) return;
-          for (const f of Array.from(files)) {
-            await backgroundUploadService.addTask(f, currentFolder || '');
-          }
-          e.target.value = ''; // dock sheet shows progress
+        onChange={(e) => {
+          const picked = Array.from(e.target.files || []);
+          e.target.value = '';
+          if (picked.length) void handleFilesDropped(picked);
         }}
       />
 
@@ -2441,18 +2431,11 @@ interface FilesViewProps {
   onCloneFromGitHub?: () => void;
   onUpload?: () => void;
   onClearSearch?: () => void;
+  onViewInfo: (f: FileItemType) => void;
 }
 
 const ICON_BTN =
   'sq-press grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground';
-
-const Stat = ({ icon, value, label }: { icon: React.ReactNode; value: React.ReactNode; label: string }) => (
-  <li className="inline-flex items-center gap-1.5" title={`${value} ${label}`}>
-    {icon}
-    <span>{value}</span>
-    <span className="sr-only">{label}</span>
-  </li>
-);
 
 const FilesView: React.FC<FilesViewProps> = ({
   loading, error, currentFolder, filteredFolders, filteredFiles,
@@ -2470,13 +2453,45 @@ const FilesView: React.FC<FilesViewProps> = ({
   createDisabled, onCreateBlocked, onCreateFolder,
   onNotes, onEmbed,
   onCloneFromGitHub,
-  onUpload, onClearSearch,
+  onUpload, onClearSearch, onViewInfo,
 }) => {
+  const [menu, setMenu] = useState<MenuState>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const openMenu = (e: React.MouseEvent) => {
+    const t = e.target as HTMLElement;
+    if (!e.currentTarget.contains(t) || t.closest('input, textarea, a[href], [role="menu"], [role="dialog"]')) return;
+    const id = t.closest<HTMLElement>('[data-ctx-file]')?.dataset.ctxFile;
+    const file = filteredFiles.find(f => f.id === id);
+    if (!file && t.closest('button, [data-kbd-item]')) return;
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({
+      x: e.clientX, y: e.clientY,
+      title: file ? file.name : 'This folder',
+      items: file ? [
+        { label: 'Open', run: () => onFileClick(file) },
+        { label: 'Open in CbCode', run: () => onOpenFileInCbCode(file) },
+        { label: 'Download', run: () => onFileDownload(file), divider: true },
+        { label: 'Share…', run: () => onFileShare(file) },
+        { label: 'Move to…', run: () => onFileMoveToFolder(file) },
+        { label: 'Get Info', run: () => onViewInfo(file), divider: true },
+        ...(onNotes ? [{ label: 'Notes', run: () => onNotes(file) }] : []),
+        ...(onEmbed ? [{ label: 'Embed…', run: () => onEmbed(file) }] : []),
+        { label: selectedFiles.has(file.id) ? 'Deselect' : 'Select', run: () => onToggleSelect(file.id) },
+        { label: 'Move to Trash', run: () => onFileDelete(file), danger: true, divider: true },
+      ] : [
+        { label: 'New folder', run: () => onCreateFolder?.() },
+        { label: 'Upload files…', run: () => onUpload?.() },
+        { label: 'Select all', run: () => { if (!selectionMode) onToggleSelection(); onSelectAll(); }, divider: true },
+        { label: viewMode === 'list' ? 'View as grid' : 'View as list', run: () => setViewMode(viewMode === 'list' ? 'grid' : 'list') },
+        { label: 'Refresh', run: onRefresh },
+      ],
+    });
+  };
   const [filesCollapsed, setFilesCollapsed] = useState(false);
   const showFolders = filteredFolders.length > 0 || !currentFolder;
   const showFiles   = filteredFiles.length > 0;
   const totalItems = files.length + folders.length;
-  const sharedFiles = files.filter(f => f.shared);
 
   // Keyboard navigation state
   const [kbdIndex, setKbdIndex] = useState(-1);
@@ -2591,7 +2606,8 @@ const FilesView: React.FC<FilesViewProps> = ({
   const resultCount = filteredFiles.length + filteredFolders.length;
 
   return (
-    <div className="sq-tab-enter space-y-2 pb-24" ref={kbdContainerRef} onMouseMove={handleKbdMouseMove}>
+    <div className="sq-tab-enter space-y-2 pb-24" ref={kbdContainerRef} onMouseMove={handleKbdMouseMove} onContextMenuCapture={openMenu} style={{ minHeight: '70vh' }}>
+      <ItemContextMenu menu={menu} onClose={closeMenu} />
 
       {/* ── Single dense header row: context left, actions right ── */}
       <div className="flex min-h-[40px] items-center justify-between gap-3">
@@ -2638,11 +2654,6 @@ const FilesView: React.FC<FilesViewProps> = ({
         </div>
 
         <div className="flex items-center gap-1">
-          <ul className="m-0 mr-1 hidden list-none items-center gap-3 p-0 text-[12px] tabular-nums text-muted-foreground lg:flex">
-            <Stat icon={<I.Folder size={14} />} value={folders.length} label="folders" />
-            <Stat icon={<I.File size={14} />} value={files.length} label="files" />
-            {sharedFiles.length > 0 && <Stat icon={<I.Share size={14} />} value={sharedFiles.length} label="shared" />}
-          </ul>
           <button
             type="button"
             onClick={onToggleSelection}
@@ -2741,8 +2752,8 @@ const FilesView: React.FC<FilesViewProps> = ({
               resetKey={`${currentFolder}|${searchQuery}`}
               emptyState={<EmptyState searchQuery={searchQuery} onUpload={onUpload} />}
               renderFile={(file) => (
+                <div key={file.id} data-ctx-file={file.id} className="contents">
                 <FileItem
-                  key={file.id}
                   file={file}
                   viewMode={viewMode}
                   onOpenInCbCode={onOpenFileInCbCode}
@@ -2760,6 +2771,7 @@ const FilesView: React.FC<FilesViewProps> = ({
                   onNotes={onNotes}
                   onEmbed={onEmbed}
                 />
+                </div>
               )}
             />
           )}
