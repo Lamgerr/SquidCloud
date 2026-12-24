@@ -6,6 +6,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { Cell } from './FileCells';
+import { useIconTheme } from './file-icons';
 import { ItemContextMenu, type MenuState } from '@/components/ItemContextMenu';
 import { FILES_CSS } from './tokens';
 
@@ -95,6 +96,7 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
   } = p;
 
   const list = viewMode === 'list';
+  const palette = useIconTheme();
   const [menu, setMenu] = useState<MenuState>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [kbdIndex, setKbdIndex] = useState(-1);
@@ -398,19 +400,27 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
         )}
 
         {isEmpty && (
-          <p className="df-empty">
-            {searchQuery ? (
-              <span className="df-empty-row">
-                No results for “{searchQuery}”
-                <button type="button" className="df-b" style={{ fontSize: 10 }} onClick={onClearSearch}>Clear</button>
-              </span>
-            ) : (
-              <span className="df-empty-row">
-                Nothing here yet.
-                <button type="button" className="df-b" style={{ fontSize: 10 }} onClick={onUpload}>Upload</button>
-              </span>
-            )}
-          </p>
+          <div className="df-empty">
+            <img
+              className="df-empty-art"
+              src={`/icons/pebble/folder-${palette.key}.svg`}
+              width={64}
+              height={64}
+              alt=""
+              draggable={false}
+            />
+            <p className="df-empty-title">
+              {searchQuery ? `No results for “${searchQuery}”` : currentFolder ? 'This folder is empty' : 'Nothing here yet'}
+            </p>
+            <p className="df-empty-hint">
+              {searchQuery
+                ? 'Try another name, or clear the search to see everything.'
+                : 'Drop files anywhere on this page, or upload to get started.'}
+            </p>
+            <button type="button" className="df-empty-cta" onClick={searchQuery ? onClearSearch : onUpload}>
+              {searchQuery ? 'Clear search' : 'Upload files'}
+            </button>
+          </div>
         )}
 
         <div className="df-foot" aria-hidden="true" />

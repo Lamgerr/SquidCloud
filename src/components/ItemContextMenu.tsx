@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { DF, MENU_OUT } from '@/components/dashboard/tokens';
+import { DF } from '@/components/dashboard/tokens';
 
 /**
  * Context menu for the file browser.
@@ -10,6 +10,12 @@ import { DF, MENU_OUT } from '@/components/dashboard/tokens';
  * (never estimated), then placed so the corner nearest the pointer sits on the
  * pointer. Arrow keys / Enter / Escape work, focus returns to whatever opened
  * it, and dashboard shortcuts are swallowed while it is open.
+ *
+ * The shell scales the document with `zoom` on <html>, so this portal lives in
+ * the zoomed coordinate space while pointer coordinates arrive in visual
+ * pixels. Anchors and viewport measures are divided by the live zoom before
+ * use; without that the menu drifts further from the pointer the further it is
+ * opened down or across the page.
  */
 
 export interface MenuItem {
@@ -35,12 +41,53 @@ interface Props {
 }
 
 const EDGE = 8;
+const GAP = 2;
+const WIDTH = 224;
+
+/** Live page zoom (the shell sets one on <html>); 1 when there is none. */
+const pageZoom = (): number => {
+  const z = Number.parseFloat(getComputedStyle(document.documentElement).zoom);
+  return Number.isFinite(z) && z > 0 ? z : 1;
+};
+
+const MENU_CSS = `
+.dfx {
+  position: fixed; z-index: 90; outline: none;
+  padding: 5px; border-radius: 13px;
+  background: rgba(58,58,62,.72);
+  backdrop-filter: blur(30px) saturate(180%);
+  -webkit-backdrop-filter: blur(30px) saturate(180%);
+  box-shadow:
+    inset 0 1px 1px rgba(255,255,255,.16),
+    inset 0 0 0 1px rgba(255,255,255,.06),
+    0 18px 48px -12px rgba(0,0,0,.7);
+  color: ${DF.text};
+}
+.dfx-title {
+  padding: 4px 9px 7px; font-size: 11px; font-weight: 500; letter-spacing: .01em;
+  color: ${DF.menuHead}; opacity: .8;
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.dfx-sep { display: block; height: 1px; margin: 4px 5px; background: rgba(255,255,255,.09); }
+.dfx-item {
+  display: flex; align-items: center; width: 100%;
+  min-height: 30px; padding: 0 9px; border: 0; border-radius: 8px;
+  background: transparent; color: inherit; font: inherit; font-size: 13px;
+  letter-spacing: -.005em; text-align: left; cursor: default;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  transition: background-color .12s ease, transform .12s ease;
+}
+.dfx-item:hover, .dfx-item:focus-visible {
+  background: rgba(255,255,255,.10); outline: none;
+}
+.dfx-item:active { background: rgba(255,255,255,.17); transform: scale(.99); }
+`;
 
 const ItemContextMenu: React.FC<Props> = ({ menu, onClose }) => {
   const reduce = !!useReducedMotion();
   const ref = useRef<HTMLDivElement>(null);
   const restoreFocus = useRef<HTMLElement | null>(null);
-  const [layout, setLayout] = useState<{ left: number; top: number; origin: string; width: number } | null>(null);
+  const [layout, setLayout] = useState<{ left: number; top: number; origin: string } | null>(null);
 
   /* Remember who opened the menu so focus can go back there on close. */
   useEffect(() => {
@@ -58,33 +105,27 @@ const ItemContextMenu: React.FC<Props> = ({ menu, onClose }) => {
     const el = ref.current;
     if (!el) return;
 
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const z = pageZoom();
+    const vw = window.innerWidth / z;
+    const vh = window.innerHeight / z;
     const w = el.offsetWidth;
     const h = el.offsetHeight;
+    const x = menu.x / z + GAP;
+    const y = menu.y / z + GAP;
 
-    const fitsX = menu.x + w <= vw;
-    const fitsLeft = menu.x - w >= 0;
-    const fitsY = menu.y + h <= vh;
-    const fitsUp = menu.y - h >= 0;
+    const fitsX = x + w <= vw - EDGE;
+    const fitsLeft = x - w >= EDGE;
+    const fitsY = y + h <= vh - EDGE;
+    const fitsUp = y - h >= EDGE;
 
-    let left: number;
-    if (fitsX) left = menu.x;
-    else if (fitsLeft) left = menu.x - w;
-    else left = EDGE;
+    let left = fitsX ? x : fitsLeft ? x - w : EDGE;
+    let top = fitsY ? y : fitsUp ? y - h : EDGE;
 
-    let top: number;
-    if (fitsY) top = menu.y;
-    else if (fitsUp) top = menu.y - h;
-    else top = EDGE;
-
-    /* Keep the measured box on screen without changing which corner is used
-       unless we already fell back to the clamped case. */
     left = Math.max(EDGE, Math.min(left, Math.max(EDGE, vw - w - EDGE)));
     top = Math.max(EDGE, Math.min(top, Math.max(EDGE, vh - h - EDGE)));
 
     const origin = `${fitsY ? 'top' : fitsUp ? 'bottom' : 'top'} ${fitsX ? 'left' : fitsLeft ? 'right' : 'left'}`;
-    setLayout({ left, top, origin, width: w });
+    setLayout({ left, top, origin });
   }, [menu]);
 
   const onKey = useCallback((e: KeyboardEvent) => {
@@ -152,13 +193,16 @@ const ItemContextMenu: React.FC<Props> = ({ menu, onClose }) => {
 
   if (typeof document === 'undefined') return null;
 
+  const z = pageZoom();
+
   return createPortal(
     <>
+      <style>{MENU_CSS}</style>
       {menu?.pointer && (
         <span
           className="df-ripple"
           aria-hidden="true"
-          style={{ left: menu.x, top: menu.y, animation: reduce ? 'none' : undefined }}
+          style={{ left: menu.x / z, top: menu.y / z, animation: reduce ? 'none' : undefined }}
         />
       )}
       <AnimatePresence>
@@ -169,88 +213,33 @@ const ItemContextMenu: React.FC<Props> = ({ menu, onClose }) => {
             role="menu"
             aria-label={menu.title}
             tabIndex={-1}
-            initial={reduce ? false : { opacity: 0, scale: 0.3 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.85 }}
-            transition={reduce ? { duration: 0 } : MENU_OUT}
+            className="dfx"
+            initial={reduce ? false : { opacity: 0, scale: 0.94, y: 3 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={reduce ? { opacity: 0 } : { opacity: 0, scale: 0.97, y: 2 }}
+            transition={reduce ? { duration: 0 } : { duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             style={{
-              position: 'fixed',
-              left: layout?.left ?? menu.x,
-              top: layout?.top ?? menu.y,
+              left: layout?.left ?? menu.x / z,
+              top: layout?.top ?? menu.y / z,
               transformOrigin: layout?.origin ?? 'top left',
-              width: 220,
-              padding: 6,
-              borderRadius: 14,
-              display: 'flex',
-              flexDirection: 'column',
-              zIndex: 90,
-              outline: 'none',
-              background: 'rgba(70,70,74,.55)',
-              backdropFilter: 'blur(28px) saturate(180%)',
-              WebkitBackdropFilter: 'blur(28px) saturate(180%)',
-              boxShadow: 'inset 0 1px 1px rgba(255,255,255,.22), inset 0 -1px 1px rgba(255,255,255,.06), 0 14px 40px rgba(0,0,0,.45)',
+              width: WIDTH,
               /* Hidden until measured so the first paint never jumps. */
               visibility: layout ? 'visible' : 'hidden',
             }}
             onContextMenu={(e) => e.preventDefault()}
           >
-            <div
-              style={{
-                padding: '4px 10px 8px',
-                color: DF.menuHead,
-                fontSize: 12,
-                overflow: 'hidden',
-                whiteSpace: 'nowrap',
-                textOverflow: 'ellipsis',
-              }}
-              title={menu.title}
-            >
-              {menu.title}
-            </div>
+            <div className="dfx-title" title={menu.title}>{menu.title}</div>
             {menu.items.map((item, i) => (
               <React.Fragment key={`${item.label}-${i}`}>
-                {item.divider && (
-                  <span
-                    aria-hidden="true"
-                    style={{ height: 1, margin: '4px 6px', background: DF.menuSep }}
-                  />
-                )}
-                <motion.button
+                {item.divider && <span aria-hidden="true" className="dfx-sep" />}
+                <button
                   type="button"
                   role="menuitem"
+                  className="dfx-item"
                   onClick={() => { onClose(); item.run(); }}
-                  initial={reduce ? false : { opacity: 0, x: -8 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  transition={reduce ? { duration: 0 } : { duration: 0.45, ease: [0.3, 1.6, 0.45, 1], delay: i * 0.022 }}
-                  style={{
-                    minHeight: 32,
-                    padding: '0 10px',
-                    borderRadius: 8,
-                    border: 0,
-                    background: 'transparent',
-                    color: DF.text,
-                    font: 'inherit',
-                    fontSize: 13,
-                    textAlign: 'left',
-                    cursor: 'pointer',
-                    whiteSpace: 'nowrap',
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    transition: 'background-color .2s, color .2s, transform .2s',
-                  }}
-                  onMouseEnter={(e) => {
-                    e.currentTarget.style.background = DF.text;
-                    e.currentTarget.style.color = '#000';
-                    e.currentTarget.style.transform = 'translateX(2px)';
-                  }}
-                  onMouseLeave={(e) => {
-                    e.currentTarget.style.background = 'transparent';
-                    e.currentTarget.style.color = DF.text;
-                    e.currentTarget.style.transform = 'none';
-                  }}
                 >
                   {item.label}
-                </motion.button>
+                </button>
               </React.Fragment>
             ))}
           </motion.div>

@@ -318,7 +318,10 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
                   );
                 })}
               </div>
-              <p className="mt-1.5 text-[11px] text-muted-foreground">{fileIcons.label}</p>
+              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                <img src={`/icons/pebble/folder-${fileIcons.key}.svg`} width={14} height={14} alt="" className="opacity-90" />
+                {fileIcons.label}
+              </p>
             </div>
 
             <DropdownMenuItem className="cursor-pointer gap-2 text-[13px]" onClick={() => setOverlayOpen(true)}>

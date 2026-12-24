@@ -18,26 +18,26 @@ export type PaletteKey =
 export interface Palette {
   key: PaletteKey;
   label: string;
-  /** folder body / file fold */
+  /** folder body, document body bottom */
   base: string;
-  /** folder back panel */
+  /** folder tab, document fold */
   deep: string;
-  /** top highlight */
+  /** top of the vertical body gradient */
   light: string;
-  /** folded corner of a document */
-  fold: string;
+  /** emblem colour on this body */
+  ink: string;
 }
 
 export const PALETTES: Record<PaletteKey, Palette> = {
-  slate: { key: 'slate', label: 'Pebble Slate', base: '#8E8E93', deep: '#636366', light: '#AEAEB2', fold: '#C7C7CC' },
-  blue: { key: 'blue', label: 'Pebble Blue', base: '#3B82F6', deep: '#1D4ED8', light: '#93C5FD', fold: '#93C5FD' },
-  green: { key: 'green', label: 'Pebble Green', base: '#22A06B', deep: '#15803D', light: '#86EFAC', fold: '#86EFAC' },
-  orange: { key: 'orange', label: 'Pebble Orange', base: '#F97316', deep: '#C2410C', light: '#FDBA74', fold: '#FDBA74' },
-  pink: { key: 'pink', label: 'Pebble Pink', base: '#EC4899', deep: '#BE185D', light: '#F9A8D4', fold: '#F9A8D4' },
-  purple: { key: 'purple', label: 'Pebble Purple', base: '#8B5CF6', deep: '#6D28D9', light: '#C4B5FD', fold: '#C4B5FD' },
-  red: { key: 'red', label: 'Pebble Red', base: '#EF4444', deep: '#B91C1C', light: '#FCA5A5', fold: '#FCA5A5' },
-  teal: { key: 'teal', label: 'Pebble Teal', base: '#14B8A6', deep: '#0F766E', light: '#5EEAD4', fold: '#5EEAD4' },
-  yellow: { key: 'yellow', label: 'Pebble Yellow', base: '#EAB308', deep: '#A16207', light: '#FDE047', fold: '#FDE047' },
+  slate:  { key: 'slate',  label: 'Pebble Slate',  base: '#BCBFC0', deep: '#5C6164', light: '#DADDDE', ink: '#4A4E50' },
+  blue:   { key: 'blue',   label: 'Pebble Blue',   base: '#3584E4', deep: '#1A5FB4', light: '#A4CAEE', ink: '#FFFFFF' },
+  green:  { key: 'green',  label: 'Pebble Green',  base: '#2EC27E', deep: '#26A269', light: '#8FF0A4', ink: '#0C4A30' },
+  orange: { key: 'orange', label: 'Pebble Orange', base: '#FF7800', deep: '#C64600', light: '#FFBE6F', ink: '#5B2F00' },
+  pink:   { key: 'pink',   label: 'Pebble Pink',   base: '#CB619F', deep: '#9C3D74', light: '#DD8ABA', ink: '#FFFFFF' },
+  purple: { key: 'purple', label: 'Pebble Purple', base: '#C061CB', deep: '#613583', light: '#DC8ADD', ink: '#FFFFFF' },
+  red:    { key: 'red',    label: 'Pebble Red',    base: '#E01B24', deep: '#A51D2D', light: '#F66151', ink: '#FFFFFF' },
+  teal:   { key: 'teal',   label: 'Pebble Teal',   base: '#17AFAF', deep: '#138282', light: '#99F1F1', ink: '#0B4D4D' },
+  yellow: { key: 'yellow', label: 'Pebble Yellow', base: '#F6C42D', deep: '#CD9C09', light: '#FAE38F', ink: '#5A4300' },
 };
 
 export const PALETTE_ORDER: PaletteKey[] = [
@@ -99,6 +99,14 @@ export function useIconTheme(): Palette {
   );
   return PALETTES[key] ?? PALETTES[DEFAULT_PALETTE];
 }
+
+const mix = (a: string, b: string, t: number): string => {
+  const parse = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+  const [r1, g1, b1] = parse(a);
+  const [r2, g2, b2] = parse(b);
+  const c = (x: number, y: number) => Math.round(x + (y - x) * t).toString(16).padStart(2, '0');
+  return `#${c(r1, r2)}${c(g1, g2)}${c(b1, b2)}`;
+};
 
 /* ── File types ───────────────────────────────────────────── */
 
@@ -203,12 +211,12 @@ export const KIND_COLOR: Record<FileKind, string> = {
   file: '#868E96',
 };
 
-/** Emblems are drawn in a 24×24 box translated to (12,19) on the 48 canvas. */
+/** Emblems are drawn in a 24×24 box translated to (20,20) on the 64 canvas. */
 const Stroke: React.FC<{
   color?: string; children: React.ReactNode; fill?: string; stroke?: string;
 }> = ({ color, children, fill = 'none', stroke }) => (
   <g
-    transform="translate(12 19)"
+    transform="translate(20 20)"
     fill={fill}
     stroke={stroke ?? color}
     strokeWidth="2"
@@ -222,7 +230,7 @@ const Stroke: React.FC<{
 const EMBLEMS: Record<FileKind, (color: string) => React.ReactNode> = {
   folder: () => null,
   pdf: (c) => (
-    <g transform="translate(12 19)">
+    <g transform="translate(20 20)">
       <path d="M4 1.5h9l5 5v16H4z" fill={c} />
       <path d="M8 10.5h6M8 15h6M8 19.5h4" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
     </g>
@@ -374,29 +382,36 @@ const EMBLEMS: Record<FileKind, (color: string) => React.ReactNode> = {
 /* ── Icons ────────────────────────────────────────────────── */
 
 export const FolderIcon: React.FC<{ size: number; palette: Palette; className?: string }> = ({ size, palette, className }) => (
-  <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false" className={className} style={{ flex: 'none' }}>
-    <path
-      d="M3 15.5A5.5 5.5 0 018.5 10h9.1c1.6 0 3.1.65 4.2 1.8l2 2.2H39.5a5.5 5.5 0 015.5 5.5v18a5.5 5.5 0 01-5.5 5.5h-31A5.5 5.5 0 013 37.5z"
-      fill={palette.deep}
-    />
-    <path d="M3 21h42v16.5A5.5 5.5 0 0139.5 43h-31A5.5 5.5 0 013 37.5z" fill={palette.base} />
-    <path d="M3 21h42v3.4H3z" fill={palette.light} opacity="0.55" />
-  </svg>
+  <img
+    src={`/icons/pebble/folder-${palette.key}.svg`}
+    width={size}
+    height={size}
+    alt=""
+    draggable={false}
+    className={className}
+    style={{ flex: 'none', display: 'block' }}
+  />
 );
 
 export const FileTypeIcon: React.FC<{ size: number; kind: FileKind; palette: Palette; className?: string }> = ({
   size, kind, palette, className,
 }) => {
-  const color = KIND_COLOR[kind] ?? KIND_COLOR.file;
+  const gid = `df-paper-${palette.key}`;
+  const top = mix('#FFFFFF', palette.light, 0.1);
+  const bottom = mix('#FFFFFF', palette.base, 0.18);
   return (
-    <svg width={size} height={size} viewBox="0 0 48 48" aria-hidden="true" focusable="false" className={className} style={{ flex: 'none' }}>
-      <path
-        d="M11.5 4h16.2L40 16.3V41a3 3 0 01-3 3H11.5a3 3 0 01-3-3V7a3 3 0 013-3z"
-        fill="#F4F4F6"
-      />
-      <path d="M11.5 4h16.2L40 16.3V41a3 3 0 01-3 3H11.5a3 3 0 01-3-3V7a3 3 0 013-3z" fill={palette.base} opacity="0.08" />
-      <path d="M27.7 4L40 16.3h-9.3a3 3 0 01-3-3z" fill={palette.fold} />
-      {EMBLEMS[kind]?.(color)}
+    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={className} style={{ flex: 'none' }}>
+      <defs>
+        <linearGradient id={gid} x1="0" y1="0" x2="0.15" y2="1">
+          <stop offset="0" stopColor={top} />
+          <stop offset="1" stopColor={bottom} />
+        </linearGradient>
+      </defs>
+      <path d="M18 5.5h18.5L50 19v35.5a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4V9.5a4 4 0 0 1 4-4z" fill={`url(#${gid})`} />
+      <path d="M18 5.5h18.5L50 19v35.5a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4V9.5a4 4 0 0 1 4-4z" fill="none" stroke="rgba(0,0,0,.18)" strokeWidth="1" />
+      <path d="M36.5 5.5L50 19H40.5a4 4 0 0 1-4-4z" fill={palette.deep} />
+      <path d="M18 6.2h17.5" stroke="rgba(255,255,255,.65)" strokeWidth="1.2" strokeLinecap="round" />
+      {EMBLEMS[kind]?.(KIND_COLOR[kind] ?? KIND_COLOR.file)}
     </svg>
   );
 };

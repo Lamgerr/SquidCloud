@@ -1967,7 +1967,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
               />
             ))}
             <main data-scroll-container="true" className={cn('flex-1 overscroll-y-contain overflow-y-auto', activeTab === 'files' ? 'pb-0 pt-0' : 'px-5 lg:px-8 pb-6 pt-2')}>
-              <div className={cn(activeTab === 'files' ? 'w-full' : 'mx-auto w-full max-w-[1680px]')}>
+              <div className={cn(activeTab === 'files' ? 'flex min-h-full w-full flex-col' : 'mx-auto w-full max-w-[1680px]')}>
 
               {/* ── Home overview ── */}
               {activeTab === 'home' && (

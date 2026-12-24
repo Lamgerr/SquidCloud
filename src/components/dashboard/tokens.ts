@@ -42,19 +42,19 @@ export const entranceDelay = (index: number) => Math.min(index * 35, 500);
 
 /* ── The page's own text size. The design sets titles, toolbar labels, the
       empty message and the toast to 10px on purpose; change it here. ── */
-export const UI_TEXT = '10px';
+export const UI_TEXT = '12px';
 
 export const FILES_CSS = `
 .df-root, .df-root * { box-sizing: border-box; }
 .df-root {
   --df-s: cubic-bezier(.3,1.6,.45,1);
   --df-ui: ${UI_TEXT};
-  min-height: 100%; min-width: 0; display: flex; flex-direction: column;
+  flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column;
   background: ${DF.bg}; color: ${DF.text};
   font: 14px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
   user-select: none; -webkit-user-select: none;
 }
-.df-main { padding: 0 32px 0; display: flex; flex-direction: column; }
+.df-main { padding: 0 32px 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
 
 /* buttons: transparent, radius 8, min-height 36; spring hover/press */
 .df-b {
@@ -86,7 +86,8 @@ export const FILES_CSS = `
 .df-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .df-back { width: 36px; min-width: 36px; padding: 0; font-size: var(--df-ui); }
 .df-title {
-  margin: 0; flex: 1 1 auto; min-width: 0; font-size: var(--df-ui); font-weight: 600;
+  margin: 0; flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600;
+  letter-spacing: -.011em;
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .df-head .df-b { font-size: var(--df-ui); }
@@ -96,9 +97,9 @@ export const FILES_CSS = `
 .df-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 12px; margin-top: 32px; }
 .df-grid[data-list] { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .df-listhead {
-  display: grid; grid-template-columns: 32px minmax(0, 1fr) 110px 80px; gap: 10px;
+  display: grid; grid-template-columns: 36px minmax(0, 1fr) 116px 92px 34px; gap: 10px;
   padding: 0 12px 8px; border-bottom: 1px solid ${DF.divider};
-  font-size: 12px; color: ${DF.textDim};
+  font-size: 11px; letter-spacing: .01em; color: ${DF.textDim};
 }
 .df-cell { position: relative; min-width: 0; transition: scale .45s var(--df-s); }
 .df-cell[data-menu] { scale: 1.06; }
@@ -111,23 +112,25 @@ export const FILES_CSS = `
   -webkit-touch-callout: none;
 }
 .df-cellb[data-list] {
-  grid-template-columns: 32px minmax(0, 1fr) 110px 80px;
+  grid-template-columns: 36px minmax(0, 1fr) 116px 92px 34px;
   align-content: center; justify-items: start; text-align: left; padding: 8px 12px;
 }
-.df-cellb:hover { background: ${DF.hover}; transform: translateY(-5px); }
+.df-cellb:hover { background: ${DF.hover}; transform: translateY(-3px); }
 .df-cellb[data-list]:hover { transform: none; }
-.df-cellb[data-selected] { background: ${DF.selected}; }
+.df-cellb[data-selected] { background: ${DF.selected}; box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
 .df-cellb[data-selected]:hover { background: ${DF.selected}; }
 .df-cellb:focus-visible { outline: 1px solid rgba(255,255,255,.35); outline-offset: 2px; }
-.df-glyph { transition: transform .45s var(--df-s); flex: none; }
-.df-cellb:hover .df-glyph { transform: scale(1.12) rotate(-4deg); }
-.df-cellb[data-list]:hover .df-glyph { transform: scale(1.12) rotate(-4deg); }
+.df-glyph { transition: transform .45s var(--df-s); flex: none; filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
+.df-cellb:hover .df-glyph { transform: scale(1.06); }
+.df-cellb[data-list]:hover .df-glyph { transform: scale(1.06); }
 .df-name {
   max-width: 100%; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   overflow: hidden; overflow-wrap: anywhere; min-width: 0;
 }
 .df-cellb[data-list] .df-name { -webkit-line-clamp: 1; }
-.df-when, .df-size { color: ${DF.textDim}; font-size: 13px; font-variant-numeric: tabular-nums; min-width: 0; }
+.df-when, .df-size { color: ${DF.textDim}; font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 0; white-space: nowrap; }
+.df-size { text-align: right; }
+.df-listhead > :last-child, .df-listhead > :nth-child(4) { text-align: right; }
 .df-more {
   position: absolute; right: 4px; top: 4px; width: 32px; min-width: 32px; height: 36px;
   min-height: 36px; padding: 0; opacity: 0; border-radius: 8px;
@@ -137,8 +140,23 @@ export const FILES_CSS = `
 @media (hover: none) { .df-more { opacity: 1; } }
 
 /* states */
-.df-empty { text-align: center; margin-top: 100px; color: ${DF.textDim}; font-size: var(--df-ui); }
-.df-empty-row { display: flex; align-items: center; justify-content: center; gap: 10px; }
+.df-empty {
+  flex: 1 1 auto; display: flex; flex-direction: column; align-items: center;
+  justify-content: center; gap: 6px; margin: 0; padding: 24px 0 96px;
+  text-align: center; color: ${DF.textDim};
+}
+.df-empty-art { width: 64px; height: 64px; margin-bottom: 10px; opacity: .55; }
+.df-empty-title { margin: 0; font-size: 14px; font-weight: 600; letter-spacing: -.01em; color: ${DF.text}; }
+.df-empty-hint { margin: 0; max-width: 36ch; font-size: 12.5px; line-height: 1.5; }
+.df-empty-cta {
+  margin-top: 14px; height: 34px; padding: 0 16px; border: 0; border-radius: 9px;
+  font: inherit; font-size: 12.5px; font-weight: 550; cursor: pointer;
+  color: #101012; background: ${DF.text};
+  transition: transform .45s var(--df-s), filter .2s, box-shadow .2s;
+  box-shadow: 0 6px 18px -10px rgba(0,0,0,.8);
+}
+.df-empty-cta:hover { filter: brightness(1.05); transform: translateY(-1px); }
+.df-empty-cta:active { transform: scale(.97); }
 .df-error { display: flex; align-items: center; gap: 10px; margin-top: 32px; color: ${DF.textDim}; font-size: var(--df-ui); }
 .df-error button { font-size: var(--df-ui); }
 .df-foot { flex: none; height: 96px; }
