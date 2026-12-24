@@ -1,0 +1,424 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { formatDistanceToNow } from 'date-fns';
+import { formatBytes, type FileItem as FileItemType, type FolderItem } from '@/lib/api';
+import { Check, ChevronDown } from '@/lib/icon-map';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { Cell } from './FileCells';
+import { ItemContextMenu, type MenuState } from '@/components/ItemContextMenu';
+import { FILES_CSS } from './tokens';
+
+/**
+ * The "My Files" page: header, folders-then-files grid or list, and every menu
+ * that belongs to an item. All data and handlers come from the dashboard —
+ * nothing here invents an action.
+ */
+
+export interface FilesPageProps {
+  loading: boolean;
+  error: string | null;
+  currentFolder: string;
+  folderName: string;
+  searchQuery: string;
+  filteredFolders: FolderItem[];
+  filteredFiles: FileItemType[];
+  viewMode: 'grid' | 'list' | 'compact';
+  setViewMode: (v: 'grid' | 'list' | 'compact') => void;
+  sortBy: string;
+  onSortChange: (v: string) => void;
+  onGoBack: () => void;
+  onOpenFolder: (f: FolderItem) => void;
+  onOpenFolderInCbCode: (f: FolderItem) => void;
+  onFileClick: (f: FileItemType) => void;
+  onOpenFileInCbCode: (f: FileItemType) => void;
+  onFileDownload: (f: FileItemType) => void;
+  onFileDelete: (f: FileItemType) => void;
+  onFileShare: (f: FileItemType) => void;
+  onFileMoveToFolder: (f: FileItemType) => void;
+  onFolderDelete: (f: FolderItem) => void;
+  onFolderMove: (f: FolderItem) => void;
+  onFolderShare: (f: FolderItem) => void;
+  onRefresh: () => void;
+  selectionMode: boolean;
+  selectedFiles: Set<string>;
+  onToggleSelection: () => void;
+  onToggleSelect: (id: string) => void;
+  onSelectAll: () => void;
+  onCreateFolder: () => void;
+  onUpload: () => void;
+  onClearSearch: () => void;
+  onNotes?: (f: FileItemType) => void;
+  onEmbed?: (f: FileItemType) => void;
+  onViewInfo: (f: FileItemType) => void;
+}
+
+const BATCH = 48;
+
+const SORT_LABELS: Record<string, string> = {
+  'date-desc': 'Newest',
+  'date-asc': 'Oldest',
+  'name-asc': 'Name A–Z',
+  'name-desc': 'Name Z–A',
+  'size-desc': 'Largest',
+  'size-asc': 'Smallest',
+};
+
+const typeLabel = (file: FileItemType) => {
+  const ext = file.name.split('.').pop();
+  if (ext && ext !== file.name && ext.length <= 5) return ext.toUpperCase();
+  return file.type ? file.type.split('/').pop()?.toUpperCase() || 'File' : 'File';
+};
+
+const whenOf = (iso?: string) => {
+  const d = new Date(iso || Date.now());
+  if (Number.isNaN(d.getTime())) return { rel: '', exact: '' };
+  return {
+    rel: formatDistanceToNow(d, { addSuffix: true }).replace('about ', ''),
+    exact: d.toLocaleString(),
+  };
+};
+
+type Entry =
+  | { kind: 'folder'; id: string; folder: FolderItem }
+  | { kind: 'file'; id: string; file: FileItemType };
+
+export const FilesPage: React.FC<FilesPageProps> = (p) => {
+  const {
+    loading, error, currentFolder, folderName, searchQuery,
+    filteredFolders, filteredFiles, viewMode, setViewMode, sortBy, onSortChange,
+    onGoBack, onOpenFolder, onOpenFolderInCbCode, onFileClick, onOpenFileInCbCode,
+    onFileDownload, onFileDelete, onFileShare, onFileMoveToFolder,
+    onFolderDelete, onFolderMove, onFolderShare, onRefresh,
+    selectionMode, selectedFiles, onToggleSelection, onToggleSelect, onSelectAll,
+    onCreateFolder, onUpload, onClearSearch, onNotes, onEmbed, onViewInfo,
+  } = p;
+
+  const list = viewMode === 'list';
+  const [menu, setMenu] = useState<MenuState>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [kbdIndex, setKbdIndex] = useState(-1);
+  const [anchor, setAnchor] = useState<string | null>(null);
+  const opened = useRef<{ id: string; at: number }>({ id: '', at: 0 });
+  const gridRef = useRef<HTMLDivElement>(null);
+  const lastMouseMove = useRef(0);
+  const [visible, setVisible] = useState(BATCH);
+  const sentinelRef = useRef<HTMLDivElement>(null);
+
+  /* Folders first, then files, in one flow. */
+  const entries: Entry[] = useMemo(() => [
+    ...filteredFolders.map(f => ({ kind: 'folder' as const, id: f.id, folder: f })),
+    ...filteredFiles.map(f => ({ kind: 'file' as const, id: f.id, file: f })),
+  ], [filteredFolders, filteredFiles]);
+
+  const resetKey = `${currentFolder}|${searchQuery}|${viewMode}`;
+  useEffect(() => { setVisible(BATCH); }, [resetKey]);
+
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!sentinel || !entries.length) return;
+    const io = new IntersectionObserver((rows) => {
+      if (rows[0]?.isIntersecting) {
+        setVisible(v => Math.min(v + BATCH, entries.length));
+      }
+    }, { rootMargin: '600px' });
+    io.observe(sentinel);
+    return () => io.disconnect();
+  }, [entries.length, visible]);
+
+  /* ── Menus ───────────────────────────────────────────── */
+  const fileMenu = (file: FileItemType, point: { x: number; y: number; pointer: boolean }) => {
+    const when = whenOf(file.created_at).rel;
+    setMenu({
+      ...point,
+      id: file.id,
+      title: when ? `${typeLabel(file)}, ${when}` : typeLabel(file),
+      items: [
+        { label: 'Open', run: () => onFileClick(file) },
+        { label: 'Open in CbCode', run: () => onOpenFileInCbCode(file) },
+        { label: 'Download', run: () => onFileDownload(file), divider: true },
+        { label: 'Share…', run: () => onFileShare(file) },
+        { label: 'Move to…', run: () => onFileMoveToFolder(file) },
+        { label: 'Get Info', run: () => onViewInfo(file), divider: true },
+        ...(onNotes ? [{ label: 'Notes', run: () => onNotes(file) }] : []),
+        ...(onEmbed ? [{ label: 'Embed…', run: () => onEmbed(file) }] : []),
+        { label: selectedFiles.has(file.id) ? 'Deselect' : 'Select', run: () => onToggleSelect(file.id) },
+        { label: 'Move to Trash', run: () => onFileDelete(file), divider: true },
+      ],
+    });
+  };
+
+  const folderMenu = (folder: FolderItem, point: { x: number; y: number; pointer: boolean }) => {
+    const when = whenOf(folder.created_at).rel;
+    setMenu({
+      ...point,
+      id: folder.id,
+      title: when ? `Folder, ${when}` : 'Folder',
+      items: [
+        { label: 'Open', run: () => onOpenFolder(folder) },
+        { label: 'Open in CbCode', run: () => onOpenFolderInCbCode(folder) },
+        { label: 'Share…', run: () => onFolderShare(folder), divider: true },
+        { label: 'Move to…', run: () => onFolderMove(folder) },
+        { label: 'Delete', run: () => onFolderDelete(folder), divider: true },
+      ],
+    });
+  };
+
+  const areaMenu = (point: { x: number; y: number; pointer: boolean }) => {
+    setMenu({
+      ...point,
+      title: 'This folder',
+      items: [
+        { label: 'New folder', run: () => onCreateFolder() },
+        { label: list ? 'View as grid' : 'View as list', run: () => setViewMode(list ? 'grid' : 'list') },
+      ],
+    });
+  };
+
+  /* A folder opens on a single click (as it always has); the click, the double
+     click and Enter all land here, so collapse repeats. */
+  const openFolderOnce = (folder: FolderItem) => {
+    const now = Date.now();
+    if (opened.current.id === folder.id && now - opened.current.at < 400) return;
+    opened.current = { id: folder.id, at: now };
+    onOpenFolder(folder);
+  };
+
+  const menuFromButton = (entryId: string, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    const point = { x: r.left, y: r.bottom, pointer: false };
+    const folder = filteredFolders.find(f => f.id === entryId);
+    if (folder) return folderMenu(folder, point);
+    const file = filteredFiles.find(f => f.id === entryId);
+    if (file) return fileMenu(file, point);
+  };
+
+  /* ── Keyboard: arrows move, Enter opens ──────────────── */
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
+      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
+      if (target.closest?.('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="tablist"], [role="combobox"], select')) return;
+      if (e.key === 'Enter') {
+        const control = target.closest?.('button, a[href], summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]');
+        if (control && !control.hasAttribute('data-kbd-item')) return;
+      }
+      if (Date.now() - lastMouseMove.current < 800) {
+        if (kbdIndex >= 0) setKbdIndex(-1);
+        return;
+      }
+      const total = entries.length;
+      if (!total) return;
+
+      const cols = list ? 1 : Math.max(1, Math.floor((gridRef.current?.clientWidth || 1200) / 152));
+      let next = kbdIndex < 0 ? 0 : kbdIndex;
+      switch (e.key) {
+        case 'ArrowRight': e.preventDefault(); next = Math.min(total - 1, next + 1); break;
+        case 'ArrowLeft': e.preventDefault(); next = Math.max(0, next - 1); break;
+        case 'ArrowDown': e.preventDefault(); next = Math.min(total - 1, next + cols); break;
+        case 'ArrowUp': e.preventDefault(); next = Math.max(0, next - cols); break;
+        case 'Enter': {
+          e.preventDefault();
+          const entry = entries[next];
+          if (!entry) return;
+          if (entry.kind === 'folder') onOpenFolder(entry.folder);
+          else onFileClick(entry.file);
+          return;
+        }
+      }
+      setKbdIndex(next);
+      const nodes = gridRef.current?.querySelectorAll<HTMLElement>('[data-kbd-item]');
+      const node = nodes?.[next];
+      if (node) {
+        node.focus({ preventScroll: true });
+        node.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
+    };
+    document.addEventListener('keydown', handler);
+    return () => document.removeEventListener('keydown', handler);
+  }, [entries, kbdIndex, list, onOpenFolder, onFileClick]);
+
+  const onMouseMove = useCallback(() => {
+    lastMouseMove.current = Date.now();
+    setKbdIndex(-1);
+  }, []);
+
+  const shown = entries.slice(0, visible);
+  const total = entries.length;
+  const isEmpty = !loading && !error && total === 0;
+
+  return (
+    <div className="df-root">
+      <style>{FILES_CSS}</style>
+
+      <div
+        className="df-main"
+        onMouseMove={onMouseMove}
+        onContextMenu={(e) => {
+          const el = e.target as HTMLElement;
+          if (el.closest('[data-ctx-id], [data-ctx-more], [role="menu"]')) return;
+          e.preventDefault();
+          areaMenu({ x: e.clientX, y: e.clientY, pointer: true });
+        }}
+      >
+        <header className="df-head">
+          {currentFolder && (
+            <button type="button" className="df-b df-back" onClick={onGoBack} aria-label="Back" title="Back">
+              ‹
+            </button>
+          )}
+          <h1 key={`t-${currentFolder}`} className="df-title df-in-title">{folderName}</h1>
+
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <button type="button" className="df-b" aria-label={`Sort: ${SORT_LABELS[sortBy] || 'Sort'}`}>
+                {SORT_LABELS[sortBy] || 'Sort'} <ChevronDown size={11} />
+              </button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" className="w-40">
+              {Object.entries(SORT_LABELS).map(([value, label]) => (
+                <DropdownMenuItem key={value} onClick={() => onSortChange(value)} className="text-[13px]">
+                  {label}
+                  {sortBy === value && <Check className="ml-auto h-3.5 w-3.5" />}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+
+          <button type="button" className="df-b" onClick={onToggleSelection} aria-pressed={selectionMode}>
+            {selectionMode ? 'Done' : 'Select'}
+          </button>
+
+          <button
+            type="button"
+            className="df-b df-view"
+            onClick={() => setViewMode(list ? 'grid' : 'list')}
+            aria-label={list ? 'Switch to grid view' : 'Switch to list view'}
+          >
+            {list ? 'Grid view' : 'List view'}
+          </button>
+
+          <button type="button" className="df-b df-back" onClick={onRefresh} aria-label="Refresh" title="Refresh">
+            ↻
+          </button>
+        </header>
+
+        {error && (
+          <div className="df-error" role="alert">
+            <span>{error}</span>
+            <button type="button" className="df-b" onClick={onRefresh}>Retry</button>
+          </div>
+        )}
+
+        {!error && loading && (
+          <div className="df-grid" data-list={list ? 'true' : undefined} aria-busy="true" aria-live="polite">
+            {Array.from({ length: 12 }).map((_, i) => (
+              <div key={i} className="df-skel" style={{ height: list ? 44 : 148, animationDelay: `${i * 60}ms` }} />
+            ))}
+            <span className="sr-only">Loading files…</span>
+          </div>
+        )}
+
+        {!error && !loading && total > 0 && (
+          <div key={`g-${currentFolder}-${viewMode}`} ref={gridRef}>
+            {list && (
+              <div className="df-listhead" aria-hidden="true" style={{ marginTop: 32 }}>
+                <span />
+                <span>Name</span>
+                <span>Added</span>
+                <span>Size</span>
+              </div>
+            )}
+            <div className="df-grid" data-list={list ? 'true' : undefined} style={list ? { marginTop: 0 } : undefined}>
+              {shown.map((entry, i) => {
+                if (entry.kind === 'folder') {
+                  const f = entry.folder;
+                  return (
+                    <Cell
+                      key={f.id}
+                      id={f.id}
+                      name={f.name}
+                      isFolder
+                      list={list}
+                      index={i}
+                      selected={anchor === f.id}
+                      menuOpen={menu?.id === f.id}
+                      onSelect={() => openFolderOnce(f)}
+                      onOpen={() => openFolderOnce(f)}
+                      onMenu={(pt) => folderMenu(f, pt)}
+                      onMenuFromButton={(el) => menuFromButton(f.id, el)}
+                    />
+                  );
+                }
+                const file = entry.file;
+                const when = whenOf(file.created_at);
+                const isSelected = selectedFiles.has(file.id);
+                return (
+                  <Cell
+                    key={file.id}
+                    id={file.id}
+                    name={file.name}
+                    isFolder={false}
+                    list={list}
+                    index={i}
+                    selected={isSelected || anchor === file.id}
+                    menuOpen={menu?.id === file.id}
+                    shared={file.shared}
+                    mime={file.type}
+                    when={when.rel}
+                    exactWhen={when.exact}
+                    size={formatBytes(file.size)}
+                    onSelect={() => {
+                      setAnchor(file.id);
+                      if (selectionMode) onToggleSelect(file.id);
+                    }}
+                    onOpen={() => {
+                      if (selectionMode) onToggleSelect(file.id);
+                      else onFileClick(file);
+                    }}
+                    onMenu={(pt) => fileMenu(file, pt)}
+                    onMenuFromButton={(el) => menuFromButton(file.id, el)}
+                  />
+                );
+              })}
+            </div>
+
+            {visible < total && (
+              <div ref={sentinelRef} aria-hidden="true" style={{ height: 1 }} />
+            )}
+            {visible < total && (
+              <div style={{ display: 'flex', justifyContent: 'center', padding: '16px 0' }}>
+                <button type="button" className="df-b" style={{ fontSize: 10 }} onClick={() => setVisible(v => Math.min(v + BATCH, total))}>
+                  Show more ({total - visible} left)
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {isEmpty && (
+          <p className="df-empty">
+            {searchQuery ? (
+              <span className="df-empty-row">
+                No results for “{searchQuery}”
+                <button type="button" className="df-b" style={{ fontSize: 10 }} onClick={onClearSearch}>Clear</button>
+              </span>
+            ) : (
+              <span className="df-empty-row">
+                Nothing here yet.
+                <button type="button" className="df-b" style={{ fontSize: 10 }} onClick={onUpload}>Upload</button>
+              </span>
+            )}
+          </p>
+        )}
+
+        <div className="df-foot" aria-hidden="true" />
+      </div>
+
+      <ItemContextMenu menu={menu} onClose={closeMenu} />
+    </div>
+  );
+};
+
+export default FilesPage;

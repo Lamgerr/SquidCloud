@@ -78,11 +78,11 @@ import { downloadAndSaveBlob } from '@/utils/downloadHelper';
 import { backgroundDownloadService } from '@/services/backgroundDownload';
 
 // Enterprise components
-import { ItemContextMenu, type MenuState } from '@/components/ItemContextMenu';
 import { EnterpriseSidebar } from '@/components/ui/EnterpriseSidebar';
-import { FolderListView } from '@/components/ui/FolderRow';
 import { MobileFolderList } from '@/components/ui/MobileFolderCard';
 import { LazyFileGrid } from '@/components/ui/LazyFileGrid';
+import { FilesPage } from '@/components/dashboard/FilesPage';
+import { SHELL_CSS } from '@/components/dashboard/tokens';
 import { StatsPanel } from '@/components/ui/StatsPanel';
 import { RecencyFadeWrapper } from '@/components/ui/RecencyFadeWrapper';
 import { FileViewInfoContext } from '@/contexts/FileViewInfoContext';
@@ -1917,72 +1917,46 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
             onSignOut={signOut}
             currentFolder={currentFolder}
             onNavigateToFolder={handleNavigateTo}
+            workspaces={workspaces}
+            activeWorkspaceId={activeWorkspaceId}
+            onSwitchWorkspace={handleSwitchWorkspace}
+            onCreateWorkspace={handleCreateWorkspace}
+            canAdministerWorkspace={canAdministerWorkspace}
+            onOpenCollaborators={() => setWorkspaceManageOpen(true)}
+            onOpenWorkspaceSettings={() => setWorkspaceSettingsOpen(true)}
           />
 
           {/* Main content */}
           <div className="flex-1 min-w-0 flex h-screen flex-col overflow-hidden bg-background">
-            <div className="sticky top-0 z-20 px-5 pt-2 lg:px-8">
-              <div className="lq-bar flex h-14 w-full items-center justify-between rounded-full px-2.5">
-                <div className="flex items-center gap-2.5">
-                  <button
-                    onClick={() => setIsStorageManagerOpen(true)}
-                    aria-label="Storage provider"
-                    title="Storage provider"
-                    className="sq-press inline-flex h-9 items-center gap-2 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
-                  >
-                    <HardDrive className="h-4 w-4" />
-                    <span className="max-w-[160px] truncate text-[13px] text-foreground">
-                      {activeProviderType === 'squidcloud' ? 'SquidCloud' : activeProviderId ? 'Custom Bucket' : 'SquidCloud'}
-                    </span>
-                    <ChevronsUpDown className="h-3 w-3 opacity-50" />
-                  </button>
-
-                  <DropdownMenu>
-                    <DropdownMenuTrigger asChild>
-                      <button
-                        aria-label="Workspace"
-                        title="Workspace"
-                        className="sq-press inline-flex h-9 items-center gap-2 rounded-full px-3 text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground"
-                      >
-                        <Briefcase className="h-4 w-4" />
-                        <span className="max-w-[160px] truncate text-[13px] text-foreground">{activeWorkspace?.name || '…'}</span>
-                        <ChevronsUpDown className="h-3 w-3 opacity-50" />
-                      </button>
-                    </DropdownMenuTrigger>
-                    <DropdownMenuContent align="start" className="lg-dropdown w-72 p-1.5">
-                      {workspaces.map((workspace) => (
-                        <DropdownMenuItem
-                          key={workspace.id}
-                          className="flex items-center justify-between rounded-lg py-2 cursor-pointer"
-                          onClick={() => handleSwitchWorkspace(workspace.id)}
-                        >
-                          <span className="truncate">{workspace.name}</span>
-                          {workspace.id === activeWorkspaceId && <Check className="h-4 w-4 text-primary" />}
-                        </DropdownMenuItem>
-                      ))}
-                      <DropdownMenuSeparator className="bg-border/50" />
-                      {activeWorkspaceId && canAdministerWorkspace && (
-                        <DropdownMenuItem onClick={() => setWorkspaceManageOpen(true)} className="rounded-lg py-2 cursor-pointer">
-                          <Users className="mr-2.5 h-4 w-4" /> Collaborators
-                        </DropdownMenuItem>
-                      )}
-                      {activeWorkspaceId && canAdministerWorkspace && (
-                        <DropdownMenuItem onClick={() => setWorkspaceSettingsOpen(true)} className="rounded-lg py-2 cursor-pointer">
-                          <Settings2 className="mr-2.5 h-4 w-4" /> Workspace Settings
-                        </DropdownMenuItem>
-                      )}
-                      <DropdownMenuSeparator className="bg-border/50" />
-                      <DropdownMenuItem onClick={handleCreateWorkspace} className="rounded-lg py-2 cursor-pointer">
-                        <Plus className="mr-2.5 h-4 w-4" /> Create workspace
-                      </DropdownMenuItem>
-                    </DropdownMenuContent>
-                  </DropdownMenu>
-                </div>
-                <div className="flex items-center gap-1">
-                  <SignalsBell className="h-9 w-9 rounded-full" iconClassName="h-[18px] w-[18px]" />
-                  <AIProgressSearch onClick={() => setIsSpotlightOpen(true)} />
-                </div>
-              </div>
+            <style>{SHELL_CSS}</style>
+            <div className="df-topbar">
+              <button
+                type="button"
+                className="df-topb"
+                onClick={() => setIsStorageManagerOpen(true)}
+                aria-label="Storage provider"
+                title="Storage provider"
+              >
+                {activeProviderType === 'squidcloud' ? 'SquidCloud' : activeProviderId ? 'Custom Bucket' : 'SquidCloud'} ⌄
+              </button>
+              <span style={{ flex: '1 1 auto' }} />
+              <input
+                className="df-topsearch"
+                aria-label="Search"
+                placeholder="Search   ⌘K"
+                value={rawSearch}
+                onChange={(e) => {
+                  setRawSearch(e.target.value);
+                  if (e.target.value && activeTab !== 'files') setActiveTab('files');
+                }}
+                onKeyDown={(e) => {
+                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                    e.preventDefault();
+                    setIsSpotlightOpen(true);
+                  }
+                }}
+              />
+              <SignalsBell className="df-topbell" iconClassName="h-[18px] w-[18px]" />
             </div>
             {banners.map(b => (
               <SubscriptionBanner
@@ -1992,8 +1966,8 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
                 onSnooze={snoozeNotification}
               />
             ))}
-            <main data-scroll-container="true" className="flex-1 overscroll-y-contain overflow-y-auto px-5 lg:px-8 pb-6 pt-2">
-              <div className="mx-auto w-full max-w-[1680px]">
+            <main data-scroll-container="true" className={cn('flex-1 overscroll-y-contain overflow-y-auto', activeTab === 'files' ? 'pb-0 pt-0' : 'px-5 lg:px-8 pb-6 pt-2')}>
+              <div className={cn(activeTab === 'files' ? 'w-full' : 'mx-auto w-full max-w-[1680px]')}>
 
               {/* ── Home overview ── */}
               {activeTab === 'home' && (
@@ -2014,62 +1988,43 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
 
               {/* ── Files tab ── */}
               {activeTab === 'files' && (
-                  <FilesView
-                    loading={loading}
-                    error={error}
-                    currentFolder={currentFolder}
-                    filteredFolders={filteredFolders}
-                    filteredFiles={filteredFiles}
-                    files={files}
-                    folders={folders}
-                    totalSize={totalSize}
-                    searchQuery={searchQuery}
-                    viewMode={viewMode}
-                    setViewMode={setViewMode}
-                    filterMode={filterMode}
-                    onFilterChange={setFilterMode}
-                    sortBy={sortBy}
-                    onSortChange={setSortBy}
-                    onGoBack={handleGoBack}
-                    onNavigateTo={handleNavigateTo}
-                    onOpenFolder={handleOpenFolder}
-                    onOpenFolderInCbCode={handleOpenFolderInCbCode}
-                    onFileClick={handleFileClick}
-                    onOpenFileInCbCode={handleOpenFileInCbCode}
-                    onFileDownload={handleFileDownload}
-                    onFileDelete={handleFileDelete}
-                    onFileShare={handleFileShare}
-                    onFileMoveToFolder={handleFileMoveToFolder}
-                    onFolderDelete={handleFolderDelete}
-                    onFolderMove={onFolderMove}
-                    onFolderShare={handleFolderShare}
-                    onVaultOpen={() => setShowVaultAuth(true)}
-                    onRefresh={fetchFiles}
-                    bookmarks={bookmarks}
-                    getColor={getColor}
-                    isBookmarked={isBookmarked}
-                    onToggleBookmark={toggleBookmark}
-                    onSetColor={setColor}
-                    selectionMode={selectionMode}
-                    selectedFiles={selectedFiles}
-                    onToggleSelection={() => {
-                      setSelectionMode(!selectionMode);
-                      setSelectedFiles(new Set());
-                    }}
-                    onToggleSelect={handleToggleSelect}
-                    onSelectAll={selectAll}
-                    onFileCreated={fetchFiles}
-                    onUploadComplete={fetchFiles}
-                    createDisabled={!canUpload}
-                    onCreateBlocked={handleCreateBlocked}
-                    onCreateFolder={handleCreateFolder}
-                    onNotes={handleOpenNotes}
-                    onEmbed={handleOpenEmbed}
-                    onCloneFromGitHub={() => setCloneDialogOpen(true)}
-                    onUpload={() => (canUpload ? uploadInputRef.current?.click() : handleCreateBlocked())}
-                    onClearSearch={() => setRawSearch('')}
-                    onViewInfo={handleViewInfo}
-                  />
+                <FilesPage
+                  loading={loading}
+                  error={error}
+                  currentFolder={currentFolder}
+                  folderName={currentFolder ? (folders.find(f => f.path === currentFolder)?.name || currentFolder.split('/').filter(Boolean).pop() || 'My files') : 'My files'}
+                  searchQuery={searchQuery}
+                  filteredFolders={filteredFolders}
+                  filteredFiles={filteredFiles}
+                  viewMode={viewMode === 'list' ? 'list' : 'grid'}
+                  setViewMode={setViewMode}
+                  sortBy={sortBy}
+                  onSortChange={setSortBy}
+                  onGoBack={handleGoBack}
+                  onOpenFolder={handleOpenFolder}
+                  onOpenFolderInCbCode={handleOpenFolderInCbCode}
+                  onFileClick={handleFileClick}
+                  onOpenFileInCbCode={handleOpenFileInCbCode}
+                  onFileDownload={handleFileDownload}
+                  onFileDelete={handleFileDelete}
+                  onFileShare={handleFileShare}
+                  onFileMoveToFolder={handleFileMoveToFolder}
+                  onFolderDelete={handleFolderDelete}
+                  onFolderMove={onFolderMove}
+                  onFolderShare={handleFolderShare}
+                  onRefresh={fetchFiles}
+                  selectionMode={selectionMode}
+                  selectedFiles={selectedFiles}
+                  onToggleSelection={() => { setSelectionMode(!selectionMode); setSelectedFiles(new Set()); }}
+                  onToggleSelect={handleToggleSelect}
+                  onSelectAll={selectAll}
+                  onCreateFolder={handleCreateFolder}
+                  onUpload={() => (canUpload ? uploadInputRef.current?.click() : handleCreateBlocked())}
+                  onClearSearch={() => setRawSearch('')}
+                  onNotes={handleOpenNotes}
+                  onEmbed={handleOpenEmbed}
+                  onViewInfo={handleViewInfo}
+                />
               )}
 
               {activeTab === 'shared' && (
@@ -2373,411 +2328,6 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
         onUnlocked={() => { setVaultPreviewOpen(false); window.dispatchEvent(new Event('squidcloud:vault-unlocked-for-file')); }} />
     </AppStartupBiometricCheck>
     </FileViewInfoContext.Provider>
-  );
-};
-
-// ─────────────────────────────────────────────────────────
-// FilesView (desktop)
-// ─────────────────────────────────────────────────────────
-
-interface FilesViewProps {
-  loading: boolean;
-  error: string | null;
-  currentFolder: string;
-  filteredFolders: FolderItem[];
-  filteredFiles: FileItemType[];
-  files: FileItemType[];
-  folders: FolderItem[];
-  totalSize: number;
-  searchQuery: string;
-  viewMode: 'grid' | 'list' | 'compact';
-  setViewMode: (m: 'grid' | 'list' | 'compact') => void;
-  filterMode: string;
-  onFilterChange: (f: string) => void;
-  sortBy: string;
-  onSortChange: (s: string) => void;
-  onGoBack: () => void;
-  onNavigateTo: (p: string) => void;
-  onOpenFolder: (f: FolderItem) => void;
-  onOpenFolderInCbCode: (f: FolderItem) => void;
-  onFileClick: (f: FileItemType) => void;
-  onOpenFileInCbCode: (f: FileItemType) => void;
-  onFileDownload: (f: FileItemType) => void;
-  onFileDelete: (f: FileItemType) => void;
-  onFileShare: (f: FileItemType) => void;
-  onFileMoveToFolder: (f: FileItemType) => void;
-  onFolderDelete: (f: FolderItem) => void;
-  onFolderMove: (f: FolderItem) => void;
-  onFolderShare: (f: FolderItem) => void;
-  onVaultOpen: () => void;
-  onRefresh: () => void;
-  bookmarks: any[];
-  getColor: (id: string) => string | undefined;
-  isBookmarked: (id: string) => boolean;
-  onToggleBookmark: (b: any) => void;
-  onSetColor: (id: string, color: string) => void;
-  selectionMode: boolean;
-  selectedFiles: Set<string>;
-  onToggleSelection: () => void;
-  onToggleSelect: (fileId: string) => void;
-  onSelectAll: () => void;
-  onFileCreated: () => void;
-  onUploadComplete: (f: FileItemType) => void;
-  createDisabled?: boolean;
-  onCreateBlocked?: () => void;
-  onCreateFolder?: () => void;
-  onNotes?: (f: FileItemType) => void;
-  onEmbed?: (f: FileItemType) => void;
-  onCloneFromGitHub?: () => void;
-  onUpload?: () => void;
-  onClearSearch?: () => void;
-  onViewInfo: (f: FileItemType) => void;
-}
-
-const ICON_BTN =
-  'sq-press grid h-9 w-9 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/[0.07] hover:text-foreground';
-
-const FilesView: React.FC<FilesViewProps> = ({
-  loading, error, currentFolder, filteredFolders, filteredFiles,
-  files, folders,
-  searchQuery,
-  viewMode, setViewMode,
-  filterMode, onFilterChange, sortBy, onSortChange,
-  onGoBack, onNavigateTo, onOpenFolder,
-  onOpenFolderInCbCode, onFileClick, onOpenFileInCbCode,
-  onFileDownload, onFileDelete, onFileShare, onFileMoveToFolder,
-  onFolderDelete, onFolderMove, onFolderShare, onVaultOpen, onRefresh,
-  bookmarks, getColor, isBookmarked, onToggleBookmark, onSetColor,
-  selectionMode, selectedFiles, onToggleSelection, onToggleSelect, onSelectAll,
-  onFileCreated, onUploadComplete,
-  createDisabled, onCreateBlocked, onCreateFolder,
-  onNotes, onEmbed,
-  onCloneFromGitHub,
-  onUpload, onClearSearch, onViewInfo,
-}) => {
-  const [menu, setMenu] = useState<MenuState>(null);
-  const closeMenu = useCallback(() => setMenu(null), []);
-  const openMenu = (e: React.MouseEvent) => {
-    const t = e.target as HTMLElement;
-    if (!e.currentTarget.contains(t) || t.closest('input, textarea, a[href], [role="menu"], [role="dialog"]')) return;
-    const id = t.closest<HTMLElement>('[data-ctx-file]')?.dataset.ctxFile;
-    const file = filteredFiles.find(f => f.id === id);
-    if (!file && t.closest('button, [data-kbd-item]')) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setMenu({
-      x: e.clientX, y: e.clientY,
-      title: file ? file.name : 'This folder',
-      items: file ? [
-        { label: 'Open', run: () => onFileClick(file) },
-        { label: 'Open in CbCode', run: () => onOpenFileInCbCode(file) },
-        { label: 'Download', run: () => onFileDownload(file), divider: true },
-        { label: 'Share…', run: () => onFileShare(file) },
-        { label: 'Move to…', run: () => onFileMoveToFolder(file) },
-        { label: 'Get Info', run: () => onViewInfo(file), divider: true },
-        ...(onNotes ? [{ label: 'Notes', run: () => onNotes(file) }] : []),
-        ...(onEmbed ? [{ label: 'Embed…', run: () => onEmbed(file) }] : []),
-        { label: selectedFiles.has(file.id) ? 'Deselect' : 'Select', run: () => onToggleSelect(file.id) },
-        { label: 'Move to Trash', run: () => onFileDelete(file), danger: true, divider: true },
-      ] : [
-        { label: 'New folder', run: () => onCreateFolder?.() },
-        { label: 'Upload files…', run: () => onUpload?.() },
-        { label: 'Select all', run: () => { if (!selectionMode) onToggleSelection(); onSelectAll(); }, divider: true },
-        { label: viewMode === 'list' ? 'View as grid' : 'View as list', run: () => setViewMode(viewMode === 'list' ? 'grid' : 'list') },
-        { label: 'Refresh', run: onRefresh },
-      ],
-    });
-  };
-  const [filesCollapsed, setFilesCollapsed] = useState(false);
-  const showFolders = filteredFolders.length > 0 || !currentFolder;
-  const showFiles   = filteredFiles.length > 0;
-  const totalItems = files.length + folders.length;
-
-  // Keyboard navigation state
-  const [kbdIndex, setKbdIndex] = useState(-1);
-  const kbdContainerRef = useRef<HTMLDivElement>(null);
-  const lastMouseMove = useRef(0);
-  const isKbdActive = kbdIndex >= 0;
-
-  // Combine folders + files into a single navigable list
-  const allItems = useMemo(() => {
-    const items: Array<{ id: string; type: 'folder' | 'file'; label: string }> = [];
-    if (showFolders) {
-      for (const f of filteredFolders) items.push({ id: f.id, type: 'folder' as const, label: f.name || 'Folder' });
-    }
-    if (!filesCollapsed && showFiles) {
-      for (const f of filteredFiles) items.push({ id: f.id, type: 'file' as const, label: f.name });
-    }
-    return items;
-  }, [filteredFolders, filteredFiles, showFolders, showFiles, filesCollapsed]);
-
-  // Estimate grid columns
-  const gridCols = viewMode === 'list' ? 1 : (viewMode === 'compact' ? 4 : 3);
-
-  // Document-level keyboard navigation
-  useEffect(() => {
-    const handler = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement;
-      if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) return;
-      if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Enter'].includes(e.key)) return;
-      // Menus, dialogs, lists and sliders own their arrow / Enter keys.
-      if (target.closest?.('[role="menu"], [role="dialog"], [role="alertdialog"], [role="listbox"], [role="tablist"], [role="slider"], [role="combobox"], [role="radiogroup"], select')) return;
-      // Enter on a focused button or link must activate it, not open the first file.
-      if (e.key === 'Enter') {
-        const control = target.closest?.('button, a[href], summary, [role="button"], [role="checkbox"], [role="switch"], [role="menuitem"]');
-        if (control && !control.hasAttribute('data-kbd-item')) return;
-      }
-
-      if (Date.now() - lastMouseMove.current < 800) {
-        if (kbdIndex >= 0) setKbdIndex(-1);
-        return;
-      }
-
-      const total = allItems.length;
-      if (total === 0) return;
-
-      let newIdx = kbdIndex < 0 ? 0 : kbdIndex;
-
-      switch (e.key) {
-        case 'ArrowRight':
-          e.preventDefault();
-          newIdx = Math.min(total - 1, newIdx + 1);
-          break;
-        case 'ArrowLeft':
-          e.preventDefault();
-          newIdx = Math.max(0, newIdx - 1);
-          break;
-        case 'ArrowDown':
-          e.preventDefault();
-          newIdx = Math.min(total - 1, newIdx + gridCols);
-          break;
-        case 'ArrowUp':
-          e.preventDefault();
-          newIdx = Math.max(0, newIdx - gridCols);
-          break;
-        case 'Enter':
-          e.preventDefault();
-          if (newIdx >= 0 && newIdx < total) {
-            const item = allItems[newIdx];
-            if (item.type === 'folder') {
-              const folder = filteredFolders.find(f => f.id === item.id);
-              if (folder) onOpenFolder(folder);
-            } else {
-              const file = filteredFiles.find(f => f.id === item.id);
-              if (file) onFileClick(file);
-            }
-          }
-          return;
-      }
-
-      setKbdIndex(newIdx);
-
-      const container = kbdContainerRef.current;
-      if (container) {
-        const items = container.querySelectorAll('[data-kbd-item]');
-        if (items[newIdx]) {
-          (items[newIdx] as HTMLElement).focus();
-          items[newIdx].scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-        }
-      }
-    };
-
-    document.addEventListener('keydown', handler);
-    return () => document.removeEventListener('keydown', handler);
-  }, [allItems, kbdIndex, gridCols, filteredFolders, filteredFiles, onOpenFolder, onFileClick]);
-
-  const handleKbdMouseMove = useCallback(() => {
-    lastMouseMove.current = Date.now();
-    if (kbdIndex >= 0) setKbdIndex(-1);
-  }, [kbdIndex]);
-
-  // Remove default arrow key shortcuts when kbd nav is active
-  const { removeShortcut } = useKeyboardShortcutsContext();
-  useEffect(() => {
-    if (kbdIndex >= 0) {
-      // The document-level handler will preventDefault for arrow keys
-    }
-  }, [kbdIndex]);
-
-  const sortLabels: Record<string, string> = {
-    'date-desc': 'Newest', 'date-asc': 'Oldest', 'name-asc': 'Name A–Z',
-    'name-desc': 'Name Z–A', 'size-desc': 'Largest', 'size-asc': 'Smallest',
-  };
-  const resultCount = filteredFiles.length + filteredFolders.length;
-
-  return (
-    <div className="sq-tab-enter space-y-2 pb-24" ref={kbdContainerRef} onMouseMove={handleKbdMouseMove} onContextMenuCapture={openMenu} style={{ minHeight: '70vh' }}>
-      <ItemContextMenu menu={menu} onClose={closeMenu} />
-
-      {/* ── Single dense header row: context left, actions right ── */}
-      <div className="flex min-h-[40px] items-center justify-between gap-3">
-        <div className="flex min-w-0 items-center gap-2">
-          <PathBar currentFolder={currentFolder} onNavigate={onNavigateTo} />
-          {currentFolder && (
-            <button type="button" onClick={onGoBack} aria-label="Back" title="Back" className={ICON_BTN}>
-              <I.ChevronLeft size={18} />
-            </button>
-          )}
-          {searchQuery && (
-            <span className="inline-flex h-9 min-w-0 items-center gap-2 rounded-full bg-foreground/[0.06] pl-3 pr-1 text-[13px]">
-              <I.Search size={15} className="shrink-0 text-muted-foreground" />
-              <span className="max-w-[220px] truncate">{searchQuery}</span>
-              <span className="tabular-nums text-muted-foreground">{resultCount}</span>
-              {onClearSearch && (
-                <button
-                  type="button"
-                  onClick={onClearSearch}
-                  aria-label="Clear search"
-                  title="Clear search"
-                  className="grid h-7 w-7 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/10 hover:text-foreground"
-                >
-                  <I.X size={14} />
-                </button>
-              )}
-            </span>
-          )}
-          {selectionMode && (
-            <span className="inline-flex h-9 items-center gap-1.5 rounded-full bg-foreground pl-3 pr-1 text-[13px] tabular-nums text-background" aria-live="polite">
-              <I.CircleCheck size={16} />
-              {selectedFiles.size}
-              <button
-                type="button"
-                onClick={() => onSelectAll()}
-                aria-label="Select all"
-                title="Select all"
-                className="ml-1 grid h-7 w-7 place-items-center rounded-full transition-colors hover:bg-background/15"
-              >
-                <I.Check size={15} />
-              </button>
-            </span>
-          )}
-        </div>
-
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={onToggleSelection}
-            aria-pressed={selectionMode}
-            aria-label={selectionMode ? 'Cancel selection' : 'Select'}
-            title={selectionMode ? 'Cancel selection' : 'Select'}
-            className={cn(ICON_BTN, selectionMode && 'bg-foreground/[0.1] text-foreground')}
-          >
-            {selectionMode ? <I.X size={18} /> : <I.CircleCheck size={18} />}
-          </button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" aria-label={`Sort: ${sortLabels[sortBy] || 'Sort'}`} title={`Sort: ${sortLabels[sortBy] || 'Sort'}`} className={ICON_BTN}>
-                <I.Sort size={18} />
-              </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="lg-dropdown w-44 p-1.5">
-              {Object.entries(sortLabels).map(([value, label]) => (
-                <DropdownMenuItem
-                  key={value}
-                  onClick={() => onSortChange(value)}
-                  className={cn(sortBy === value && 'bg-accent text-foreground font-medium')}
-                >
-                  {label}
-                  {sortBy === value && <Check className="ml-auto h-3.5 w-3.5" />}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <button type="button" onClick={onRefresh} aria-label="Refresh" title="Refresh" className={ICON_BTN}>
-            <I.Refresh size={18} />
-          </button>
-          <span className="ml-2">
-            <GlassSegment
-              label="View"
-              value={viewMode}
-              onChange={setViewMode}
-              options={[
-                { value: 'list', label: 'List', icon: <I.List size={17} /> },
-                { value: 'grid', label: 'Grid', icon: <I.Grid size={17} /> },
-                { value: 'compact', label: 'Compact', icon: <I.Dense size={17} /> },
-              ]}
-            />
-          </span>
-        </div>
-      </div>
-
-      {/* ── Error state ── */}
-      {error && (
-        <div role="alert" className="flex items-center gap-3 rounded-[18px] bg-red-500/10 px-4 py-3">
-          <I.Alert size={20} className="shrink-0 text-red-400" />
-          <p className="min-w-0 flex-1 truncate text-sm text-red-300">{error}</p>
-          <button type="button" onClick={onRefresh} aria-label="Retry" title="Retry" className={ICON_BTN}>
-            <I.Refresh size={18} />
-          </button>
-        </div>
-      )}
-
-      {/* ── Folders ── (back control lives in the single header row) ── */}
-      {!error && showFolders && (
-        <FolderListView
-          folders={filteredFolders}
-          loading={loading}
-          viewMode={viewMode}
-          onOpen={onOpenFolder}
-          onDelete={onFolderDelete}
-          onShare={onFolderShare}
-          onMove={onFolderMove}
-          onCreateFolder={onCreateFolder}
-        />
-      )}
-
-      {/* ── Files ── */}
-      {!error && (
-        <section className="space-y-3">
-          {(showFolders || showFiles) && (
-            <button
-              type="button"
-              onClick={() => setFilesCollapsed(!filesCollapsed)}
-              aria-expanded={!filesCollapsed}
-              aria-label="Files"
-              title={filesCollapsed ? 'Show files' : 'Hide files'}
-              className="inline-flex items-center gap-2 rounded-full py-1 pl-1 pr-3 text-muted-foreground transition-colors hover:text-foreground"
-            >
-              <I.ChevronRight size={16} className={cn('transition-transform duration-300 ease-[cubic-bezier(0.16,1,0.3,1)]', !filesCollapsed && 'rotate-90')} />
-              <I.File size={16} />
-              <span className="text-xs tabular-nums">{filteredFiles.length}</span>
-            </button>
-          )}
-          {!filesCollapsed && (
-            <LazyFileGrid
-              files={filteredFiles}
-              viewMode={viewMode}
-              loading={loading}
-              batchSize={40}
-              resetKey={`${currentFolder}|${searchQuery}`}
-              emptyState={<EmptyState searchQuery={searchQuery} onUpload={onUpload} />}
-              renderFile={(file) => (
-                <div key={file.id} data-ctx-file={file.id} className="contents">
-                <FileItem
-                  file={file}
-                  viewMode={viewMode}
-                  onOpenInCbCode={onOpenFileInCbCode}
-                  onDelete={onFileDelete}
-                  onDownload={onFileDownload}
-                  onShare={onFileShare}
-                  onMoveToFolder={onFileMoveToFolder}
-                  onClick={onFileClick}
-                  onPreview={() => onFileClick(file)}
-                  onShareRevoked={onRefresh}
-                  onShareChange={onRefresh}
-                  selectionMode={selectionMode}
-                  isSelected={selectedFiles.has(file.id)}
-                  onToggleSelect={onToggleSelect}
-                  onNotes={onNotes}
-                  onEmbed={onEmbed}
-                />
-                </div>
-              )}
-            />
-          )}
-        </section>
-      )}
-    </div>
   );
 };
 

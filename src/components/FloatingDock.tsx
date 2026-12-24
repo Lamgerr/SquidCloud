@@ -253,10 +253,10 @@ export function FloatingDock({ onUploadFiles, actions = [], dragging, hidden, di
 
   const state = disabled ? 'off' : dragging ? 'drag' : active ? 'busy' : done ? 'done' : 'idle';
   const jelly = reduce ? { duration: 0.01 } : { type: 'spring' as const, stiffness: 520, damping: 15, mass: 0.8 };
-  const enter = reduce ? { duration: 0.01 } : { type: 'spring' as const, stiffness: 240, damping: 20 };
+  const enter = reduce ? { duration: 0.01 } : { duration: 0.7, ease: [0.3, 1.6, 0.45, 1] as [number, number, number, number] };
   const tab = hidden ? -1 : 0;
-  const press = reduce ? undefined : { scaleX: 0.93, scaleY: 0.86 };
-  const hoverFx = reduce ? undefined : { scale: 1.045 };
+  const press = reduce ? undefined : { scaleX: 0.9, scaleY: 0.95 };
+  const hoverFx = reduce ? undefined : { scaleX: 1.07, scaleY: 1.04 };
 
   // The activity sheet is the single source of transfer truth. It extends when
   // work is happening, or when the user hovers/focuses the dock.
@@ -297,9 +297,9 @@ export function FloatingDock({ onUploadFiles, actions = [], dragging, hidden, di
       <motion.div
         className="sq-dock"
         aria-hidden={hidden || undefined}
-        initial={reduce ? false : { y: 70, opacity: 0, scaleX: 0.8, scaleY: 1.2 }}
-        animate={hidden ? { y: 50, opacity: 0, scale: 0.9 } : { y: 0, opacity: 1, scaleX: 1, scaleY: 1, scale: 1 }}
-        transition={{ ...enter, delay: hidden ? 0 : 0.15 }}
+        initial={reduce ? false : { y: 16, opacity: 0, scale: 0.9 }}
+        animate={hidden ? { y: 16, opacity: 0, scale: 0.9 } : { y: 0, opacity: 1, scale: 1 }}
+        transition={hidden ? { duration: 0.2 } : { ...enter, delay: 0.2 }}
         style={{ pointerEvents: hidden ? 'none' : 'auto' }}
         onMouseEnter={() => setHover(true)}
         onMouseLeave={() => setHover(false)}
@@ -456,14 +456,13 @@ export function FloatingDock({ onUploadFiles, actions = [], dragging, hidden, di
               <motion.div key="menu" className="sq-menu" role="menu" aria-label="Create" onKeyDown={onMenuKey}>
                 {items.map((a, i) => (
                   <motion.button key={a.id} ref={(el) => { itemRefs.current[i] = el; }} type="button" role="menuitem"
-                    className="sq-hit sq-item" aria-label={a.label}
-                    initial={reduce ? false : { opacity: 0, y: (i + 1) * ROW, scaleX: 0.55, scaleY: 1.55 }}
-                    animate={{ opacity: 1, y: 0, scaleX: 1, scaleY: 1 }}
-                    exit={{ opacity: 0, y: (i + 1) * ROW, scaleX: 0.6, scaleY: 0.7, transition: { duration: 0.2, delay: (items.length - 1 - i) * 0.02 } }}
-                    transition={reduce ? { duration: 0.01 } : { type: 'spring', stiffness: 320, damping: 15, mass: 0.9, delay: i * 0.04 }}
+                    className="sq-item" aria-label={a.label}
+                    initial={reduce ? false : { opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, transition: { duration: 0.12 } }}
+                    transition={reduce ? { duration: 0.01 } : { duration: 0.45, ease: [0.3, 1.6, 0.45, 1] as [number, number, number, number], delay: i * 0.04 }}
                     onClick={() => runItem(a)}>
-                    <span className="sq-tip">{a.label}</span>
-                    <motion.span className="sq-face sq-round sq-sm" whileHover={hoverFx} whileTap={press} transition={jelly}>{a.icon}</motion.span>
+                    {a.label}
                   </motion.button>
                 ))}
               </motion.div>
@@ -473,7 +472,7 @@ export function FloatingDock({ onUploadFiles, actions = [], dragging, hidden, di
             aria-label="Create" aria-haspopup="menu" aria-expanded={open} title="Create"
             tabIndex={tab} onClick={togglePlus} onPointerMove={plusGlint.onPointerMove}>
             <motion.span className="sq-face sq-round" whileHover={hoverFx} whileTap={press} transition={jelly}>
-              <Icons.Plus className="sq-ico-plus" size={22} />
+              <Icons.Plus className="sq-ico-plus" size={24} />
             </motion.span>
           </button>
         </div>
@@ -709,10 +708,36 @@ export const DOCK_CSS = `
 .sq-seg-i { position: relative; display: grid; place-items: center; }
 
 /* liquid capsule: one glass surface, both actions inside */
-.sq-dock { right: auto; left: 50%; translate: -50% 0; padding: 7px; gap: 6px; border-radius: 999px; background: rgba(62,62,66,0.5); border: 1px solid rgba(255,255,255,0.1); -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%); box-shadow: inset 0 1px 1px rgba(255,255,255,0.16), 0 16px 40px -12px rgba(0,0,0,0.6); }
-.sq-dock .sq-slot > .sq-hit > .sq-face { height: 48px; border-color: transparent; background: rgba(255,255,255,0.09); box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
-.sq-dock .sq-plus > .sq-hit > .sq-face { width: 48px; background: #f2f2f7; color: #000; }
+/* two separate buttons, pinned 20px from the bottom and 32px from the right */
+.sq-dock { right: 32px; left: auto; translate: none; padding: 0; gap: 12px; border-radius: 0;
+  background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
+.sq-dock .sq-slot > .sq-hit > .sq-face {
+  height: 52px; border-radius: 26px; border: 0;
+  background: rgba(70,70,74,.55);
+  -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.22), inset 0 -1px 1px rgba(255,255,255,.06), 0 14px 40px rgba(0,0,0,.45);
+}
+.sq-dock .sq-pill { padding: 0 24px; gap: 10px; }
+.sq-dock .sq-lab > span { font: 600 14px/1 -apple-system, BlinkMacSystemFont, Inter, sans-serif; letter-spacing: 0; }
+.sq-dock .sq-plus > .sq-hit > .sq-face { width: 52px; background: #F2F2F7; color: #000; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
 .sq-dock .sq-slot > .sq-hit > .sq-face::before { display: none; }
+/* idle: the design's "↑ Upload" is one text run, so the glyph steps aside and
+   the arrow becomes part of the label; progress states keep the ring/check. */
+.sq-dock .sq-slot[data-state="idle"] .sq-glyph { display: none; }
+.sq-dock .sq-slot[data-state="idle"] .sq-lab > span::before { content: '↑ '; }
+.sq-dock .sq-ico-plus { transition: rotate .45s cubic-bezier(.3,1.6,.45,1), color .2s; }
+.sq-dock .sq-plus[data-open="true"] .sq-ico-plus { rotate: 135deg; }
+/* the "+" menu: one glass card above, right-aligned */
+.sq-menu { right: 0; bottom: calc(100% + 12px); align-items: stretch; gap: 2px; padding: 6px;
+  min-width: 208px; border-radius: 20px; background: rgba(70,70,74,.55);
+  -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.22), inset 0 -1px 1px rgba(255,255,255,.06), 0 14px 40px rgba(0,0,0,.45); }
+.sq-dock .sq-item {
+  display: flex; align-items: center; min-height: 38px; padding: 0 16px; border-radius: 8px;
+  background: transparent; color: #F2F2F7; text-align: left; font-size: 14px; white-space: nowrap;
+  transition: background-color .2s, color .2s, transform .2s, opacity .2s;
+}
+.sq-dock .sq-item:hover, .sq-dock .sq-item:focus-visible { background: #F2F2F7; color: #000; transform: translateX(2px); }
 
 @media (prefers-reduced-motion: reduce) {
   .sq-ripple, .sq-bob, [data-state="drag"] .sq-ico-up { animation: none !important; }

@@ -137,7 +137,9 @@ html.sq-app-root {
      4K/large monitor is a page-level scale (not browser zoom — the user's
      own browser zoom still works on top of this). --sa-zoom (set below by the
      runtime) compensates the vh units so full-height panes stay correct. */
-  --sq-scale: 1;
+  /* 1.08 by default: the design is drawn for a comfortable, slightly zoomed-in
+     reading size. The S/M/L/XL control below still overrides it. */
+  --sq-scale: 1.08;
   zoom: var(--sq-scale);
 
   /* ── Depth via tone only ──
@@ -151,8 +153,8 @@ html.sq-app-root {
   ${themeBlock(DARK, fmt)}
 }
 /* Fluid steps: larger screens get a larger scale; user override wins. */
-@media (min-width: 1600px) { html.sq-app-root:not([data-scale]) { --sq-scale: 1.08; } }
-@media (min-width: 2000px) { html.sq-app-root:not([data-scale]) { --sq-scale: 1.18; } }
+@media (min-width: 1600px) { html.sq-app-root:not([data-scale]) { --sq-scale: 1.14; } }
+@media (min-width: 2000px) { html.sq-app-root:not([data-scale]) { --sq-scale: 1.22; } }
 @media (min-width: 2560px) { html.sq-app-root:not([data-scale]) { --sq-scale: 1.28; } }
 html.sq-app-root[data-scale="compact"] { --sq-scale: 0.94; }
 html.sq-app-root[data-scale="default"] { --sq-scale: 1; }
