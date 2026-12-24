@@ -51,3 +51,21 @@ then fetch it from `/assets/` and grep for expected strings.
   colour ramps. The palette picker writes `sq.ui.fileIcons` in localStorage.
 - The files pane is a flex column: `main.flex-1.overflow-y-auto` → `flex min-h-full` wrapper →
   `.df-root` (`flex: 1 1 auto`). Keep all three or the page collapses to its content height.
+
+## Dashboard design rebuild (Dec 2026)
+
+- Shell lives in `src/pages/Dashboard.tsx`: `.sq-shell.sq-canvas` (canvas background from
+  `CANVAS_CSS`) → sidebar → content column → `main[data-scroll-container]` → sticky
+  `.df-topbar` → tab body. The canvas must stay on the shell, not on the tab wrappers, or
+  the gradient restarts per panel.
+- `TabHeader` (`src/components/dashboard/TabHeader.tsx`) is the only page-title block:
+  `lg-title` + optional `count` + `lg-caption`, one primary action. Use it for new tabs.
+- My Files content is capped at `max-width: 1560px` (`.df-main`) so 1920+ windows do not
+  turn into a 12-column wall of icons.
+- Visual checks were done with a throwaway harness (`src/dev-harness.tsx` +
+  `vite.harness.config.mts` + `harness.html`) that renders the shell with fake files and
+  accepts `?still ?list ?empty ?collapse ?sel=id1,id2 ?scrolled ?debug`. It is deleted
+  before committing — recreate it from git history if a visual regression needs a rerun.
+- Deploy used the REST git-source path with the CLI token from
+  `~/.local/share/com.vercel.cli/auth.json`; poll `readyState` until `READY`/`PROMOTED`,
+  then confirm `/version.json` on the alias.
