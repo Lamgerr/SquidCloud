@@ -4,7 +4,7 @@ import { cn } from '@/lib/utils';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useKeyboardShortcutsContext } from '@/components/KeyboardShortcuts';
 import {
-  Home, FileStack, Users, Trash2, Activity, Book,
+  FileStack, Users, Trash2, Activity,
   Settings, Settings2, Star, Folder, Keyboard, LogOut, User,
   Inbox, Zap, Lock, Plus, Check, Briefcase,
   type Icon,
@@ -56,10 +56,8 @@ interface SidebarProps {
 
 type NavDef = { id: string; label: string; icon: Icon };
 
-/* Design order. "Books" is not in the design and has no page yet — it keeps its
-   nav item between File Requests and Settings. */
+/* Files first: it is where the workspace lands and where most work happens. */
 const NAV: NavDef[] = [
-  { id: 'home', label: 'Home', icon: Home },
   { id: 'files', label: 'My files', icon: Folder },
   { id: 'shared', label: 'Shared', icon: Users },
   { id: 'trash', label: 'Trash', icon: Trash2 },
@@ -67,7 +65,6 @@ const NAV: NavDef[] = [
   { id: 'secrets', label: 'Secrets', icon: Lock },
   { id: 'scripts', label: 'SquidActions', icon: Zap },
   { id: 'file-requests', label: 'File Requests', icon: Inbox },
-  { id: 'books', label: 'Books', icon: Book },
   { id: 'settings', label: 'Settings', icon: Settings },
 ];
 
@@ -174,7 +171,11 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
         title={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         className="sb-toggle"
       >
-        ☰
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+          strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <rect x="3.5" y="4.5" width="17" height="15" rx="3.2" />
+          <path d="M9.75 4.5v15" />
+        </svg>
       </button>
 
       <nav ref={navRef} aria-label="Primary" onKeyDown={onNavKeyDown} className="sb-nav">
@@ -185,7 +186,7 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
 
         {bookmarks.length > 0 && (
           <>
-            <span className="sb-div" aria-hidden="true" />
+            {!collapsed && <span className="sb-sec">Saved</span>}
             {bookmarks.map((b) => (
               <button
                 key={b.id || b.path || b.name}
@@ -221,7 +222,10 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
               {!collapsed && (
                 <>
                   <span className="sb-label">{displayName}</span>
-                  <span className="sb-caret" aria-hidden="true">⌄</span>
+                  <svg className="sb-caret" width="11" height="11" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M6 9.5l6 6 6-6" />
+                  </svg>
                 </>
               )}
             </button>
@@ -348,45 +352,61 @@ export default EnterpriseSidebar;
 const SB_CSS = `
 .sb-rail {
   display: flex; flex-shrink: 0; flex-direction: column;
-  padding: 20px 12px; background: ${DF.sidebar};
-  color: ${DF.text}; font: 14px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  padding: 18px 10px 14px;
+  background: rgba(255,255,255,.014);
+  border-right: 1px solid ${DF.hairline};
+  color: ${DF.text}; font: 13px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
   transition: width .45s cubic-bezier(.3,1.6,.45,1);
   user-select: none; -webkit-user-select: none;
 }
 .sb-toggle {
-  align-self: flex-start; width: 44px; min-height: 36px; margin-bottom: 20px;
-  border: 0; border-radius: 8px; background: transparent; color: ${DF.text};
-  font-size: 17px; line-height: 1; cursor: pointer;
-  transition: transform .45s cubic-bezier(.3,1.6,.45,1), background-color .2s;
+  align-self: flex-start; display: inline-flex; align-items: center; justify-content: center;
+  width: 32px; min-width: 32px; height: 32px; margin: 0 0 18px 4px;
+  border: 0; border-radius: 8px; background: transparent; color: ${DF.textDim};
+  cursor: pointer;
+  transition: transform .45s cubic-bezier(.3,1.6,.45,1), background-color .2s, color .2s;
 }
-.sb-toggle:hover { background: ${DF.hover}; transform: scale(1.04); }
+.sb-toggle:hover { background: ${DF.hover}; color: ${DF.text}; }
 .sb-toggle:active { transform: scale(.93); }
-.sb-nav { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; overflow-x: hidden; }
+.sb-toggle:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: 1px; }
+.sb-nav { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; overflow-x: hidden; }
 .sb-nav::-webkit-scrollbar { width: 0; height: 0; }
 .sb-row {
-  position: relative; display: flex; align-items: center; gap: 12px;
-  width: 100%; height: 36px; min-height: 36px; padding: 0 12px;
+  position: relative; display: flex; align-items: center; gap: 11px;
+  width: 100%; height: 34px; min-height: 34px; padding: 0 9px;
   border: 0; border-radius: 8px; background: transparent; color: ${DF.textDim};
   font: inherit; text-align: left; cursor: pointer;
   transition: transform .45s cubic-bezier(.3,1.6,.45,1), color .2s;
 }
-.sb-row:hover { transform: translateX(3px); color: ${DF.text}; }
-.sb-row:focus-visible { outline: 1px solid ${DF.text}; outline-offset: -1px; }
+.sb-row:hover { transform: translateX(2px); color: ${DF.text}; }
+.sb-row:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: -1px; }
 .sb-row-on { color: ${DF.text}; }
 .sb-row-icon { justify-content: center; padding: 0; }
-.sb-pill { position: absolute; inset: 0; border-radius: 8px; background: ${DF.selected}; }
+.sb-pill {
+  position: absolute; inset: 0; border-radius: 8px;
+  background: rgba(255,255,255,.075);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.07);
+}
 .sb-ico { position: relative; z-index: 1; display: grid; place-items: center; flex: none; }
+.sb-row-on .sb-ico { color: ${DF.text}; }
 .sb-label {
   position: relative; z-index: 1; flex: 1; min-width: 0; overflow: hidden;
-  white-space: nowrap; text-overflow: ellipsis; font-size: 14px;
+  white-space: nowrap; text-overflow: ellipsis; font-size: 13px; letter-spacing: -.003em;
 }
-.sb-div { height: 1px; margin: 8px 12px; background: ${DF.divider}; flex: none; }
-.sb-foot { margin-top: auto; padding-top: 8px; }
+.sb-div { height: 1px; margin: 10px 8px; background: ${DF.hairline}; flex: none; }
+.sb-sec {
+  margin: 16px 0 6px; padding: 0 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase;
+  color: rgba(255,255,255,.3);
+}
+.sb-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid ${DF.hairline}; }
 .sb-account { color: ${DF.text}; }
-.sb-caret { position: relative; z-index: 1; opacity: .5; flex: none; font-size: 10px; line-height: 1; }
+.sb-caret { position: relative; z-index: 1; opacity: .45; flex: none; }
 .sb-avatar {
-  display: grid; place-items: center; width: 24px; height: 24px; border-radius: 12px;
-  background: ${DF.avatar}; color: ${DF.text}; font-size: 11px; line-height: 1;
+  display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  background: rgba(255,255,255,.13); color: ${DF.text};
+  font-size: 10.5px; font-weight: 550; line-height: 1; letter-spacing: 0;
 }
 @media (prefers-reduced-motion: reduce) {
   .sb-rail, .sb-row, .sb-toggle { transition-duration: 0.01ms !important; }

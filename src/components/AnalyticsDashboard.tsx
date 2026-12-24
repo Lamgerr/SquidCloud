@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
+import { TabHeader } from '@/components/dashboard/TabHeader';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
@@ -513,33 +514,13 @@ const AnalyticsDashboard = () => {
   // Desktop UI
   return (
     <div className="space-y-5">
-      {/* Header */}
-      <div className="relative overflow-hidden rounded-lg bg-card border border-primary/20 p-5">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-primary/10 rounded-full blur-3xl -translate-y-1/2 translate-x-1/3" />
-        <div className="absolute bottom-0 left-0 w-32 h-32 bg-primary/5 rounded-full blur-2xl -translate-x-1/4 translate-y-1/4" />
-        <div className="relative z-10 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-lg bg-foreground">
-              <BarChart3 className="h-6 w-6 text-primary-foreground" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2.5">
-                <h1 className="text-xl font-bold text-foreground">Analytics</h1>
-              </div>
-              <p className="mt-0.5 text-sm text-muted-foreground">Monitor your storage and activity</p>
-            </div>
-          </div>
-          <Button
-            onClick={refreshAnalytics}
-            disabled={refreshing}
-            variant="outline"
-            className="gap-2 rounded-md bg-card/50 border-border text-muted-foreground hover:text-foreground hover:bg-accent"
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? 'animate-spin' : ''}`} />
-            Refresh
-          </Button>
-        </div>
-      </div>
+      <TabHeader
+        title="Analytics"
+        subtitle="Storage and activity across your workspace"
+        primaryLabel="Refresh"
+        primaryIcon={RefreshCw}
+        onPrimary={refreshAnalytics}
+      />
 
       <Tabs defaultValue="overview" className="space-y-5">
         <TabsList className="inline-flex h-10 items-center gap-1 rounded-lg bg-card/50 border border-border p-1">

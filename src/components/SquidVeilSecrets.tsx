@@ -8,6 +8,7 @@ import {
   Database, Bell, Search, Info, X, Loader2, ExternalLink, ChevronDown,
   Ban, Clock, Redo, MoreVertical, Pencil, AlertCircle,
 } from '@/lib/icon-map';
+import { TabHeader } from '@/components/dashboard/TabHeader';
 import { Button } from '@/components/ui/button';
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem,
@@ -447,18 +448,10 @@ const SquidVeilSecrets = () => {
   if (!connected) {
     return (
       <div className="space-y-5">
-        <div className="relative overflow-hidden rounded-lg bg-card border border-primary/20 p-5">
-          <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl -translate-y-1/3 translate-x-1/4" />
-          <div className="relative z-10 flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-sm">
-              <Lock className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-foreground">SquidVeil Secrets</h1>
-              <p className="mt-0.5 text-sm text-muted-foreground/80">Manage encrypted secrets, tokens, and usage monitoring.</p>
-            </div>
-          </div>
-        </div>
+        <TabHeader
+          title="SquidVeil Secrets"
+          subtitle="Manage encrypted secrets, tokens, and usage monitoring."
+        />
 
         <div className="rounded-lg bg-card/50 border border-border overflow-hidden p-6">
           <div className="flex flex-col items-center justify-center py-8 text-center">
@@ -546,77 +539,67 @@ const SquidVeilSecrets = () => {
 
   return (
     <div className="space-y-5">
-      <div className="relative overflow-hidden rounded-lg bg-card border border-primary/20 p-5">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-primary/5 rounded-full blur-3xl -translate-y-1/3 translate-x-1/4" />
-        <div className="relative z-10 flex items-center justify-between gap-3 flex-wrap">
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-primary/15 text-primary shadow-sm">
-              <Lock className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-foreground">SquidVeil Secrets</h1>
-              <p className="mt-0.5 text-sm text-muted-foreground/80">
-                {activeSecrets.length} active · {tokens.filter(t => !t.revoked_at).length} tokens
-              </p>
-            </div>
-          </div>
-          <div className="flex items-center gap-2">
-            {tab === 'secrets' && (
+      <div className="flex items-start justify-between gap-4">
+        <TabHeader
+          title="SquidVeil Secrets"
+          subtitle={`${activeSecrets.length} active · ${tokens.filter(t => !t.revoked_at).length} tokens`}
+        />
+        <div className="flex items-center gap-2">
+          {tab === 'secrets' && (
+            <button
+              onClick={() => setShowCreate(true)}
+              className="flex items-center gap-2 h-9 px-4 rounded-xl bg-primary/20 text-primary/80 border border-primary/30 hover:bg-primary/30 hover:text-primary/60 transition-all text-sm font-medium"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              New Secret
+            </button>
+          )}
+          {tab === 'tokens' && (
+            <>
+              {tokens.length > 0 && (
+                <span className="flex items-center h-9 px-3 rounded-xl bg-foreground/[0.05] text-muted-foreground/70 border border-border text-xs">
+                  {tokens.length} / {MAX_TOKENS} tokens
+                </span>
+              )}
               <button
-                onClick={() => setShowCreate(true)}
-                className="flex items-center gap-2 h-9 px-4 rounded-xl bg-primary/20 text-primary/80 border border-primary/30 hover:bg-primary/30 hover:text-primary/60 transition-all text-sm font-medium"
+                onClick={() => setShowTokenCreate(true)}
+                disabled={tokens.length >= MAX_TOKENS}
+                title={tokens.length >= MAX_TOKENS ? `You can have up to ${MAX_TOKENS} tokens. Revoke or delete one to create another.` : undefined}
+                className="flex items-center gap-2 h-9 px-4 rounded-xl bg-primary/20 text-primary/80 border border-primary/30 hover:bg-primary/30 hover:text-primary/60 transition-all text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
               >
                 <Plus className="w-3.5 h-3.5" />
-                New Secret
+                New Token
               </button>
-            )}
-            {tab === 'tokens' && (
-              <>
-                {tokens.length > 0 && (
-                  <span className="flex items-center h-9 px-3 rounded-xl bg-foreground/[0.05] text-muted-foreground/70 border border-border text-xs">
-                    {tokens.length} / {MAX_TOKENS} tokens
-                  </span>
-                )}
-                <button
-                  onClick={() => setShowTokenCreate(true)}
-                  disabled={tokens.length >= MAX_TOKENS}
-                  title={tokens.length >= MAX_TOKENS ? `You can have up to ${MAX_TOKENS} tokens. Revoke or delete one to create another.` : undefined}
-                  className="flex items-center gap-2 h-9 px-4 rounded-xl bg-primary/20 text-primary/80 border border-primary/30 hover:bg-primary/30 hover:text-primary/60 transition-all text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
-                >
-                  <Plus className="w-3.5 h-3.5" />
-                  New Token
-                </button>
-              </>
-            )}
-            {tab === 'monitor' && (
-              <button
-                onClick={fetchMonitor}
-                className="flex items-center gap-2 h-9 px-3 rounded-xl bg-foreground/[0.05] text-muted-foreground/70 border border-border hover:bg-foreground/[0.08] hover:text-muted-foreground transition-all text-xs"
-              >
-                <RefreshCw className={cn('w-3 h-3', loadingMonitor && 'animate-spin')} />
-                Refresh
-              </button>
-            )}
-            <a
-              href="/help/squidveil"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex items-center gap-1.5 h-9 px-3 rounded-xl bg-foreground/[0.05] text-muted-foreground/70 border border-border hover:bg-foreground/[0.08] hover:text-muted-foreground transition-all text-xs"
-              title="SquidVeil Documentation"
-            >
-              <ExternalLink className="w-3 h-3" />
-              Docs
-            </a>
+            </>
+          )}
+          {tab === 'monitor' && (
             <button
-              onClick={handleDisconnect}
+              onClick={fetchMonitor}
               className="flex items-center gap-2 h-9 px-3 rounded-xl bg-foreground/[0.05] text-muted-foreground/70 border border-border hover:bg-foreground/[0.08] hover:text-muted-foreground transition-all text-xs"
-              title="Disconnect token"
             >
-              <X className="w-3 h-3" />
+              <RefreshCw className={cn('w-3 h-3', loadingMonitor && 'animate-spin')} />
+              Refresh
             </button>
-          </div>
+          )}
+          <a
+            href="/help/squidveil"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center gap-1.5 h-9 px-3 rounded-xl bg-foreground/[0.05] text-muted-foreground/70 border border-border hover:bg-foreground/[0.08] hover:text-muted-foreground transition-all text-xs"
+            title="SquidVeil Documentation"
+          >
+            <ExternalLink className="w-3 h-3" />
+            Docs
+          </a>
+          <button
+            onClick={handleDisconnect}
+            className="flex items-center gap-2 h-9 px-3 rounded-xl bg-foreground/[0.05] text-muted-foreground/70 border border-border hover:bg-foreground/[0.08] hover:text-muted-foreground transition-all text-xs"
+            title="Disconnect token"
+          >
+            <X className="w-3 h-3" />
+          </button>
         </div>
-      </div>
+    </div>
 
       <div className="flex items-center gap-1 rounded-xl bg-card/50 border border-border p-1 w-fit">
         {([

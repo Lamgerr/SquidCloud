@@ -10,18 +10,43 @@
  */
 
 export const DF = {
-  bg: '#1C1C1E',
-  sidebar: '#232325',
-  field: '#2C2C2E',
-  text: '#F2F2F7',
-  textDim: '#AEAEB2',
-  selected: 'rgba(255,255,255,.13)',
-  hover: 'rgba(255,255,255,.08)',
-  divider: '#3A3A3C',
-  menuHead: '#D1D1D6',
-  menuSep: '#6C6C70',
-  avatar: '#48484A',
+  text: '#F5F5F7',
+  textDim: '#9A9AA1',
+  field: 'rgba(255,255,255,.06)',
+  fieldFocus: 'rgba(255,255,255,.10)',
+  selected: 'rgba(255,255,255,.16)',
+  hover: 'rgba(255,255,255,.055)',
+  hairline: 'rgba(255,255,255,.07)',
+  divider: 'rgba(255,255,255,.09)',
+  menuHead: '#C9C9CF',
+  menuSep: 'rgba(255,255,255,.10)',
+  avatar: 'rgba(255,255,255,.14)',
 } as const;
+
+/* The page shell paints one continuous canvas: a cool near-black that lifts
+   towards the top, a whisper of the brand lime in the far corner, a vignette
+   and a film grain. Content sits directly on it — no stacked grey panels. */
+export const CANVAS_CSS = `
+.sq-canvas {
+  position: relative; isolation: isolate;
+  background:
+    radial-gradient(1180px 620px at 50% -16%, rgba(255,255,255,.075), transparent 66%),
+    radial-gradient(820px 460px at 94% -6%, rgba(198,255,90,.05), transparent 62%),
+    linear-gradient(180deg, #131315 0%, #0D0D0F 42%, #0A0A0C 100%);
+}
+.sq-canvas > * { position: relative; z-index: 1; }
+.sq-canvas::after {
+  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  background: radial-gradient(120% 100% at 50% 0%, transparent 55%, rgba(0,0,0,.42) 100%);
+}
+.sq-canvas > .sq-grain {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none;
+  opacity: .05; mix-blend-mode: overlay;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
+  background-size: 180px 180px;
+}
+@media (prefers-reduced-transparency: reduce) { .sq-grain { display: none; } }
+`;
 
 export const GLASS_CSS =
   'background:rgba(70,70,74,.55);' +
@@ -50,24 +75,24 @@ export const FILES_CSS = `
   --df-s: cubic-bezier(.3,1.6,.45,1);
   --df-ui: ${UI_TEXT};
   flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column;
-  background: ${DF.bg}; color: ${DF.text};
+  background: transparent; color: ${DF.text};
   font: 14px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
   user-select: none; -webkit-user-select: none;
 }
-.df-main { padding: 0 32px 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; }
+.df-main { padding: 0 30px 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-width: 1560px; }
 
-/* buttons: transparent, radius 8, min-height 36; spring hover/press */
+/* buttons: bare until touched, then a quiet fill; spring press */
 .df-b {
-  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  min-height: 36px; padding: 0 10px; border: 0; border-radius: 8px;
-  background: transparent; color: inherit; font: inherit; cursor: pointer;
-  white-space: nowrap;
+  display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  height: 30px; min-height: 30px; padding: 0 9px; border: 0; border-radius: 8px;
+  background: transparent; color: ${DF.textDim}; font: inherit; font-size: 12.5px;
+  font-weight: 500; letter-spacing: -.004em; cursor: pointer; white-space: nowrap;
   transition: transform .45s var(--df-s), background-color .2s, color .2s;
 }
-.df-b:hover { background: ${DF.hover}; transform: scale(1.04); }
-.df-b:active { transform: scale(.93); }
-.df-b:focus-visible { outline: 1px solid ${DF.text}; outline-offset: 1px; }
-.df-b[aria-pressed="true"] { background: ${DF.hover}; }
+.df-b:hover { background: ${DF.hover}; color: ${DF.text}; transform: scale(1.03); }
+.df-b:active { transform: scale(.95); }
+.df-b:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: 1px; }
+.df-b[aria-pressed="true"] { background: ${DF.hover}; color: ${DF.text}; }
 .df-b.df-flat:hover, .df-b.df-flat:active { transform: none; background: transparent; }
 
 /* top bar */
@@ -83,11 +108,16 @@ export const FILES_CSS = `
 .df-bell { width: 36px; min-width: 36px; padding: 0; }
 
 /* page header */
-.df-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.df-back { width: 36px; min-width: 36px; padding: 0; font-size: var(--df-ui); }
+.df-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 0 20px; }
+.df-back { width: 30px; min-width: 30px; padding: 0; }
+.df-count {
+  margin-left: 9px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px; font-weight: 400; letter-spacing: .02em;
+  color: rgba(255,255,255,.34); font-variant-numeric: tabular-nums;
+}
 .df-title {
-  margin: 0; flex: 1 1 auto; min-width: 0; font-size: 15px; font-weight: 600;
-  letter-spacing: -.011em;
+  margin: 0; flex: 1 1 auto; min-width: 0; font-size: 18px; font-weight: 600;
+  letter-spacing: -.016em; color: rgba(255,255,255,.92);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
 .df-head .df-b { font-size: var(--df-ui); }
@@ -117,7 +147,7 @@ export const FILES_CSS = `
 }
 .df-cellb:hover { background: ${DF.hover}; transform: translateY(-3px); }
 .df-cellb[data-list]:hover { transform: none; }
-.df-cellb[data-selected] { background: ${DF.selected}; box-shadow: inset 0 0 0 1px rgba(255,255,255,.14); }
+.df-cellb[data-selected] { background: ${DF.selected}; box-shadow: inset 0 0 0 1px rgba(255,255,255,.30); }
 .df-cellb[data-selected]:hover { background: ${DF.selected}; }
 .df-cellb:focus-visible { outline: 1px solid rgba(255,255,255,.35); outline-offset: 2px; }
 .df-glyph { transition: transform .45s var(--df-s); flex: none; filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
@@ -191,28 +221,67 @@ export const FILES_CSS = `
 }
 `;
 
-/* Top bar shared by every desktop tab: provider left, search + notifications right. */
+/* Top bar shared by every desktop tab. It sits at the top of the scroll
+   container and rides over the content: at rest it is bare, once the page
+   moves under it a blurred, bottom-fading pane appears so nothing snaps. */
 export const SHELL_CSS = `
 .df-topbar {
-  display: flex; align-items: center; gap: 4px; flex-wrap: wrap;
-  padding: 20px 32px 0; margin-bottom: 24px; flex: none;
+  position: sticky; top: 0; z-index: 30;
+  display: flex; align-items: center; gap: 6px;
+  min-height: 54px; padding: 8px 22px 12px; flex: none;
 }
+/* Once the page moves, a scrim bleeds out from under the bar so nothing
+   collides with the wordmark — a dissolve rather than a hard glass edge. */
+.df-topbar::before {
+  content: ''; position: absolute; left: 0; right: 0; top: -1px; bottom: -36px;
+  z-index: -1; opacity: 0; pointer-events: none;
+  background: linear-gradient(180deg,
+    rgba(10,10,12,.97) 0%, rgba(10,10,12,.95) 40%, rgba(10,10,12,.82) 58%,
+    rgba(10,10,12,.46) 78%, rgba(10,10,12,0) 100%);
+  transition: opacity .3s ease;
+}
+.df-topbar[data-scrolled='true']::before { opacity: 1; }
+
 .df-topb, .df-topbell {
-  min-height: 36px; border: 0; border-radius: 8px; background: transparent;
-  color: ${DF.text}; font: 14px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
-  cursor: pointer; padding: 0 10px;
+  min-height: 32px; border: 0; border-radius: 9px; background: transparent;
+  color: ${DF.text}; font: 13px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  font-weight: 500; letter-spacing: -.006em;
+  cursor: pointer; padding: 0 9px;
   transition: transform .45s cubic-bezier(.3,1.6,.45,1), background-color .2s;
 }
-.df-topb:hover { background: ${DF.hover}; transform: scale(1.04); }
-.df-topb:active { transform: scale(.93); }
-.df-topbell { width: 36px; min-width: 36px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.df-topb { display: inline-flex; align-items: center; gap: 7px; }
+.df-topb:hover, .df-topbell:hover { background: ${DF.hover}; }
+.df-topb:active, .df-topbell:active { transform: scale(.96); }
+.df-topb:focus-visible, .df-topbell:focus-visible, .df-topsearch:focus-visible {
+  outline: 1px solid rgba(255,255,255,.28); outline-offset: 1px;
+}
+.df-topb-glyph { opacity: .82; flex: none; }
+.df-topb-chev { opacity: .42; flex: none; transition: transform .35s var(--df-s), opacity .2s; }
+.df-topb:hover .df-topb-chev { opacity: .72; transform: translateY(1px); }
+.df-topbell { width: 32px; min-width: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+
+.df-topsearch-wrap { position: relative; display: inline-flex; align-items: center; flex: 0 1 280px; }
+.df-topkbd {
+  position: absolute; right: 7px; pointer-events: none;
+  display: inline-flex; align-items: center; justify-content: center;
+  height: 18px; min-width: 27px; padding: 0 5px; border-radius: 5px;
+  font-size: 10px; font-weight: 500; letter-spacing: .02em; color: rgba(255,255,255,.44);
+  background: rgba(255,255,255,.07); box-shadow: inset 0 0 0 1px rgba(255,255,255,.06);
+  transition: opacity .18s, color .18s;
+}
+.df-topsearch:focus + .df-topkbd, .df-topsearch:not(:placeholder-shown) + .df-topkbd { opacity: 0; }
 .df-topsearch {
-  flex: 0 1 260px; height: 36px; padding: 0 12px; border: 0; border-radius: 10px;
+  flex: 1 1 auto; width: 100%; height: 32px; padding: 0 44px 0 11px; border: 0; border-radius: 9px;
   background: ${DF.field}; color: ${DF.text};
-  font: 14px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif; outline: none;
-  transition: background-color .2s;
+  font: 13px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif; outline: none;
+  transition: background-color .2s, box-shadow .2s;
+  box-shadow: inset 0 0 0 1px rgba(255,255,255,.04);
 }
 .df-topsearch::placeholder { color: ${DF.textDim}; }
-.df-topsearch:focus { background: #303032; }
-@media (prefers-reduced-motion: reduce) { .df-topb { transition: none; } }
+.df-topsearch { min-width: 0; }
+.df-topsearch:hover { background: rgba(255,255,255,.085); }
+.df-topsearch:focus { background: ${DF.fieldFocus}; box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
+@media (prefers-reduced-motion: reduce) {
+  .df-topb, .df-topbell, .df-topb-chev, .df-topbar::before { transition: none; }
+}
 `;

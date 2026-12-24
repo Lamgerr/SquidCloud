@@ -53,9 +53,11 @@ export const Cell: React.FC<CellProps> = ({
     }, LONG_PRESS_MS);
   };
 
+  /* Files open on a single click — the preview is the point of the grid.
+     Folders still need the second click so a stray click cannot descend. */
   const onClick = () => {
     if (longPressed.current) { longPressed.current = false; return; }
-    if (touch.current) { onOpen(); return; }
+    if (touch.current || !isFolder) { onSelect(); onOpen(); return; }
     onSelect();
   };
 

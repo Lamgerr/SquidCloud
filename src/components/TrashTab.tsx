@@ -8,6 +8,7 @@ import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
 import { cn } from '@/lib/utils';
 import { getActiveWorkspaceId } from '@/lib/api';
+import { TabHeader } from '@/components/dashboard/TabHeader';
 
 interface TrashedFile {
   id: string;
@@ -148,26 +149,11 @@ const TrashTab: React.FC<TrashTabProps> = ({ workspaceId }) => {
 
   return (
     <div className="space-y-5">
-      <div className="relative overflow-hidden rounded-2xl bg-gradient-to-br from-red-500/10 via-red-500/5 to-transparent border border-red-500/20 p-5">
-        <div className="absolute top-0 right-0 w-64 h-64 bg-red-500/5 rounded-full blur-3xl translate-x-1/3 -translate-y-1/3" />
-        <div className="relative z-10 flex items-center justify-between">
-          <div className="flex items-center gap-4">
-            <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-red-500/15 text-red-400 shadow-sm">
-              <Trash2 className="h-6 w-6" />
-            </div>
-            <div>
-              <h1 className="text-xl font-bold text-white">Trash</h1>
-              <p className="mt-0.5 text-sm text-white/50">Files auto-delete after 30 days</p>
-            </div>
-          </div>
-          {trashedFiles.length > 0 && (
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/[0.06] border border-white/10 px-3 py-1.5">
-              <Trash2 className="h-3.5 w-3.5 text-red-400" />
-              <span className="text-sm font-medium text-white">{trashedFiles.length} files</span>
-            </div>
-          )}
-        </div>
-      </div>
+      <TabHeader
+        title="Trash"
+        subtitle="Files are permanently deleted 30 days after you trash them"
+        count={trashedFiles.length}
+      />
 
       {trashedFiles.length > 0 && (
         <div className="flex items-center gap-3">

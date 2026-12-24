@@ -267,10 +267,16 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
         <header className="df-head">
           {currentFolder && (
             <button type="button" className="df-b df-back" onClick={onGoBack} aria-label="Back" title="Back">
-              ‹
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14.5 6.5L9 12l5.5 5.5" />
+              </svg>
             </button>
           )}
-          <h1 key={`t-${currentFolder}`} className="df-title df-in-title">{folderName}</h1>
+          <h1 key={`t-${currentFolder}`} className="df-title df-in-title">
+            {folderName}
+            {!loading && total > 0 && <span className="df-count">{total}</span>}
+          </h1>
 
           <DropdownMenu>
             <DropdownMenuTrigger asChild>
@@ -302,7 +308,11 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
           </button>
 
           <button type="button" className="df-b df-back" onClick={onRefresh} aria-label="Refresh" title="Refresh">
-            ↻
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.6-5.9" />
+              <path d="M20 4.5V10h-5.5" />
+            </svg>
           </button>
         </header>
 
@@ -336,6 +346,7 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
               {shown.map((entry, i) => {
                 if (entry.kind === 'folder') {
                   const f = entry.folder;
+                  const fWhen = f.created_at ? whenOf(f.created_at) : null;
                   return (
                     <Cell
                       key={f.id}
@@ -346,6 +357,8 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
                       index={i}
                       selected={anchor === f.id}
                       menuOpen={menu?.id === f.id}
+                      when={fWhen?.rel}
+                      exactWhen={fWhen?.exact}
                       onSelect={() => openFolderOnce(f)}
                       onOpen={() => openFolderOnce(f)}
                       onMenu={(pt) => folderMenu(f, pt)}

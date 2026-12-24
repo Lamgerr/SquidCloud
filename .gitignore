@@ -30,3 +30,6 @@ l0g.txt
 
 # Supabase local CLI state (project ref / metadata — not source)
 supabase/.temp/
+
+# Dev harness / local build output
+dist

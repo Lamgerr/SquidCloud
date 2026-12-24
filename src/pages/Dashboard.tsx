@@ -82,7 +82,7 @@ import { EnterpriseSidebar } from '@/components/ui/EnterpriseSidebar';
 import { MobileFolderList } from '@/components/ui/MobileFolderCard';
 import { LazyFileGrid } from '@/components/ui/LazyFileGrid';
 import { FilesPage } from '@/components/dashboard/FilesPage';
-import { SHELL_CSS } from '@/components/dashboard/tokens';
+import { SHELL_CSS, CANVAS_CSS } from '@/components/dashboard/tokens';
 import { StatsPanel } from '@/components/ui/StatsPanel';
 import { RecencyFadeWrapper } from '@/components/ui/RecencyFadeWrapper';
 import { FileViewInfoContext } from '@/contexts/FileViewInfoContext';
@@ -91,7 +91,6 @@ import ManageFileRequests from '@/components/ManageFileRequests';
 import { MoveToFolderDialog } from '@/components/MoveToFolderDialog';
 import { EnhancedShareDialog } from '@/components/EnhancedShareDialog';
 import SharedView from '@/components/SharedView';
-import Overview from '@/components/DashboardOverview';
 import SquidVeilSecrets from '@/components/SquidVeilSecrets';
 import SquidVeilSecretsMobile from '@/components/SquidVeilSecretsMobile';
 import GitHubRepoCloneDialog from '@/components/GitHubRepoCloneDialog';
@@ -245,7 +244,7 @@ EmptyState.displayName = 'EmptyState';
 // Main Dashboard
 // ─────────────────────────────────────────────────────────
 
-const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
+const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   // ── State ──────────────────────────────────────────────
   const [files, setFiles]               = useState<FileItemType[]>([]);
   const [folders, setFolders]           = useState<FolderItem[]>([]);
@@ -264,6 +263,8 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'list'
   );
   const [activeTab, setActiveTab]       = useState(defaultTab);
+  const mainScrollRef = useRef<HTMLElement>(null);
+  const [shellScrolled, setShellScrolled] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
     typeof window !== 'undefined' &&
     localStorage.getItem('squid_sidebar_collapsed') === 'true'
@@ -274,6 +275,20 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
   const [vaultUploadQueue, setVaultUploadQueue] = useState<Array<{ file: File; folder: string }>>([]);
   const [vaultUploadOpen, setVaultUploadOpen] = useState(false);
   const [vaultPreviewOpen, setVaultPreviewOpen] = useState(false);
+
+  // The top bar only shows its blurred pane once the page has moved under it.
+  useEffect(() => {
+    const el = mainScrollRef.current;
+    if (!el) return;
+    const onScroll = () => setShellScrolled(el.scrollTop > 6);
+    onScroll();
+    el.addEventListener('scroll', onScroll, { passive: true });
+    return () => el.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    mainScrollRef.current?.scrollTo({ top: 0 });
+  }, [activeTab]);
 
   // Restoring a minimized preview tab reopens its file in the viewer
   useEffect(() => {
@@ -324,6 +339,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
     if (typeof window === 'undefined') return null;
     return localStorage.getItem(ACTIVE_PROVIDER_ID_STORAGE_KEY);
   });
+  const providerLabel = activeProviderType === 'squidcloud' || !activeProviderId ? 'SquidCloud' : 'Custom Bucket';
 
   // ── Hooks ───────────────────────────────────────────────
   const { user, signOut, profile } = useAuth();
@@ -1368,22 +1384,6 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
             ))}
 
             <main className="px-3 pb-24 pt-2">
-              {activeTab === 'home' && (
-                <Overview
-                  files={files}
-                  folders={folders}
-                  totalSize={totalSize}
-                  displayName={profile?.full_name || user?.email?.split('@')[0] || 'there'}
-                  planLabel={profile?.is_premium ? (profile?.tier === 'supporter-plus' ? 'Supporter+' : 'Supporter') : 'Free'}
-                  onFileClick={handleFileClick}
-                  onOpenFolder={handleOpenFolder}
-                  onGoToTab={(t) => { setActiveTab(t); }}
-                  onSearchOpen={() => setIsSpotlightOpen(true)}
-                  onFilterChange={setFilterMode}
-                  activeFilter={filterMode}
-                />
-              )}
-
               {activeTab === 'files' && (
                 <MobileFilesView
                   loading={loading}
@@ -1562,7 +1562,6 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
                   <div data-scroll-container="true" className="flex-1 overscroll-y-contain overflow-y-auto px-3 py-3">
                     <div className="space-y-1">
                       {[
-                        { id: 'home', label: 'Home', icon: Home },
                         { id: 'files', label: 'Files', icon: FileStack },
                         { id: 'shared', label: 'Shared', icon: Users },
                         { id: 'trash', label: 'Trash', icon: Trash2 },
@@ -1903,7 +1902,9 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
       >
         <DropGlow active={isDragActive} />
 
-        <div className="sq-shell flex h-screen w-full overflow-hidden bg-background">
+        <div className="sq-shell sq-canvas flex h-screen w-full overflow-hidden">
+          <style>{CANVAS_CSS}</style>
+          <div className="sq-grain" aria-hidden="true" />
           {/* Sidebar */}
           <EnterpriseSidebar
             activeTab={activeTab}
@@ -1927,64 +1928,56 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'home' }) => {
           />
 
           {/* Main content */}
-          <div className="flex-1 min-w-0 flex h-screen flex-col overflow-hidden bg-background">
+          <div className="flex-1 min-w-0 flex h-screen flex-col overflow-hidden">
             <style>{SHELL_CSS}</style>
-            <div className="df-topbar">
-              <button
-                type="button"
-                className="df-topb"
-                onClick={() => setIsStorageManagerOpen(true)}
-                aria-label="Storage provider"
-                title="Storage provider"
-              >
-                {activeProviderType === 'squidcloud' ? 'SquidCloud' : activeProviderId ? 'Custom Bucket' : 'SquidCloud'} ⌄
-              </button>
-              <span style={{ flex: '1 1 auto' }} />
-              <input
-                className="df-topsearch"
-                aria-label="Search"
-                placeholder="Search   ⌘K"
-                value={rawSearch}
-                onChange={(e) => {
-                  setRawSearch(e.target.value);
-                  if (e.target.value && activeTab !== 'files') setActiveTab('files');
-                }}
-                onKeyDown={(e) => {
-                  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-                    e.preventDefault();
-                    setIsSpotlightOpen(true);
-                  }
-                }}
-              />
-              <SignalsBell className="df-topbell" iconClassName="h-[18px] w-[18px]" />
-            </div>
-            {banners.map(b => (
-              <SubscriptionBanner
-                key={b.id}
-                notification={b}
-                onDismiss={dismissNotification}
-                onSnooze={snoozeNotification}
-              />
-            ))}
-            <main data-scroll-container="true" className={cn('flex-1 overscroll-y-contain overflow-y-auto', activeTab === 'files' ? 'pb-0 pt-0' : 'px-5 lg:px-8 pb-6 pt-2')}>
-              <div className={cn(activeTab === 'files' ? 'flex min-h-full w-full flex-col' : 'mx-auto w-full max-w-[1680px]')}>
-
-              {/* ── Home overview ── */}
-              {activeTab === 'home' && (
-                  <Overview
-                    files={files}
-                    folders={folders}
-                    totalSize={totalSize}
-                    displayName={profile?.full_name || user?.email?.split('@')[0] || 'there'}
-                    planLabel={profile?.is_premium ? (profile?.tier === 'supporter-plus' ? 'Supporter+' : 'Supporter') : 'Free'}
-                    onFileClick={handleFileClick}
-                    onOpenFolder={handleOpenFolder}
-                    onGoToTab={setActiveTab}
-                    onSearchOpen={() => setIsSpotlightOpen(true)}
-                    onFilterChange={setFilterMode}
-                    activeFilter={filterMode}
-                  />
-              )}
+            <main
+              ref={mainScrollRef}
+              data-scroll-container="true"
+              className="flex flex-1 flex-col overscroll-y-contain overflow-y-auto"
+            >
+              <div className="df-topbar" data-scrolled={shellScrolled ? 'true' : 'false'}>
+                <button
+                  type="button"
+                  className="df-topb"
+                  onClick={() => setIsStorageManagerOpen(true)}
+                  aria-label={`Storage provider: ${providerLabel}`}
+                  title="Storage provider"
+                >
+                  <svg className="df-topb-glyph" width="15" height="15" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <ellipse cx="12" cy="6" rx="7.5" ry="3" />
+                    <path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6" />
+                    <path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
+                  </svg>
+                  {providerLabel}
+                  <svg className="df-topb-chev" width="11" height="11" viewBox="0 0 24 24" fill="none"
+                    stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                    <path d="M6 9.5l6 6 6-6" />
+                  </svg>
+                </button>
+                <span style={{ flex: '1 1 auto' }} />
+                <span className="df-topsearch-wrap">
+                <input
+                  className="df-topsearch"
+                  aria-label="Search"
+                  placeholder="Search files"
+                  value={rawSearch}
+                  onChange={(e) => {
+                    setRawSearch(e.target.value);
+                    if (e.target.value && activeTab !== 'files') setActiveTab('files');
+                  }}
+                  onKeyDown={(e) => {
+                    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                      e.preventDefault();
+                      setIsSpotlightOpen(true);
+                    }
+                  }}
+                />
+                <kbd className="df-topkbd" aria-hidden="true">⌘K</kbd>
+                </span>
+                <SignalsBell className="df-topbell" iconClassName="h-[18px] w-[18px]" />
+              </div>
+              <div className={cn(activeTab === 'files' ? 'flex w-full flex-1 flex-col' : 'mx-auto w-full max-w-[1680px] px-5 pb-8 pt-1 lg:px-[30px]')}>
 
               {/* ── Files tab ── */}
               {activeTab === 'files' && (
