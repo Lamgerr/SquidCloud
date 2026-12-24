@@ -15,8 +15,11 @@ team `team_aHowIY2wXendVJjpYVwXqphN`, prod alias `squidcloud.vercel.app`).
 
 - `.vercel/project.json` has `link: null`, so **pushing to `fresh-main` does not trigger a
   build**. Older deployments carry GitHub metadata from before the link was lost.
-- The Vercel CLI does not work here: an app/OAuth token (`vcp_…`) authenticates against the
-  REST API but has no user, so `vercel whoami` / `vercel deploy` fail with `User not found`.
+- An app/OAuth token (`vcp_…`) authenticates against the REST API but has no user, so
+  `vercel whoami` / `vercel deploy` fail with `User not found`. With an interactive
+  `vercel login` in the sandbox, `npx vercel deploy --prod --yes` works and also aliases
+  `squidcloud.vercel.app`. The build bumps the patch version itself (a local bump ships one
+  version lower than what `/version.json` reports).
 - Working deploy path — create a deployment from git via REST after pushing:
 
   ```bash
@@ -36,3 +39,15 @@ team `team_aHowIY2wXendVJjpYVwXqphN`, prod alias `squidcloud.vercel.app`).
 Chunk hashes differ from local builds. Find the live chunk name in the entry bundle, e.g.
 `curl -s https://squidcloud.vercel.app/assets/index-<hash>.js | grep -oE 'Dashboard-[A-Za-z0-9_-]+\.js'`,
 then fetch it from `/assets/` and grep for expected strings.
+
+## My Files UI notes
+
+- `html.sq-app-root` carries `zoom: var(--sq-scale)` (1.08 from 1600px). Anything positioned
+  with `position: fixed` from pointer coordinates must divide by that zoom
+  (`getComputedStyle(document.documentElement).zoom`) or it drifts further from the pointer
+  the further down the page it is opened — see `ItemContextMenu`.
+- Folder icons are the real Pebble assets in `public/icons/pebble/` (GPL-3.0, attribution in
+  that folder); documents are drawn in `src/components/dashboard/file-icons.tsx` from the same
+  colour ramps. The palette picker writes `sq.ui.fileIcons` in localStorage.
+- The files pane is a flex column: `main.flex-1.overflow-y-auto` → `flex min-h-full` wrapper →
+  `.df-root` (`flex: 1 1 auto`). Keep all three or the page collapses to its content height.
