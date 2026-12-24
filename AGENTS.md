@@ -69,3 +69,27 @@ then fetch it from `/assets/` and grep for expected strings.
 - Deploy used the REST git-source path with the CLI token from
   `~/.local/share/com.vercel.cli/auth.json`; poll `readyState` until `READY`/`PROMOTED`,
   then confirm `/version.json` on the alias.
+
+## Dashboard visual vocabulary (2026-12)
+
+One surface language now covers every sidebar tab, not just My Files:
+
+- `src/components/dashboard/tokens.ts` owns it. `PAGES_CSS` holds `.sq-page`,
+  `.sq-page-body`, `.sq-card`, `.sq-card-head`, `.sq-stat-label`,
+  `.sq-stat-value`, `.sq-rows`, `.sq-row`, `.sq-row-title`, `.sq-row-meta`,
+  `.sq-dot`, `.sq-chip`, `.sq-btn` (variants `solid` / `danger`), `.sq-tabs`,
+  `.sq-empty`, `.sq-input`.
+- `TabHeader` (title / subtitle / count / `actions` / one primary) is the only
+  page header. Do not add per-tab headers.
+- Panels are opaque (`#191C1A`), never blurred glass. Menus, the dock and the
+  context menu follow the same rule: live content must not read through.
+- Never put `bg-white/*` or `bg-card*` Tailwind utilities inside a dashboard
+  tab. `src/styles/all-pages-clean.css` matches those substrings globally with
+  `!important`, which paints the element permanently (that is what flattened
+  row hover states). Use the `.sq-*` classes or `rgba()` in a class rule.
+- `.sq-row` is used on both `<div>` and `<button>`; it sets
+  `width: 100% / text-align: left`, so a button row does not shrink-wrap.
+- The floating dock and `ItemContextMenu` are opaque surfaces with a hairline
+  border; `GLASS_CSS` is now a solid panel, not a blur.
+- List rows show compact relative times (`4d ago`) via local helpers in
+  `FilesPage.tsx` and `FileItem.tsx`; the `Added` column is only 132px wide.

@@ -71,11 +71,29 @@ const typeLabel = (file: FileItemType) => {
   return file.type ? file.type.split('/').pop()?.toUpperCase() || 'File' : 'File';
 };
 
+/** Short form so the list column never needs to clip: "4d ago", not "4 days ago". */
+const compactAgo = (d: Date): string => {
+  const seconds = (Date.now() - d.getTime()) / 1000;
+  if (seconds < 45) return 'just now';
+  const minutes = seconds / 60;
+  if (minutes < 60) return `${Math.max(1, Math.round(minutes))}m ago`;
+  const hours = minutes / 60;
+  if (hours < 24) return `${Math.round(hours)}h ago`;
+  const days = hours / 24;
+  if (days < 7) return `${Math.round(days)}d ago`;
+  if (days < 30) return `${Math.round(days / 7)}w ago`;
+  if (days < 365) return `${Math.round(days / 30)}mo ago`;
+  return `${Math.round(days / 365)}y ago`;
+};
+
 const whenOf = (iso?: string) => {
   const d = new Date(iso || Date.now());
   if (Number.isNaN(d.getTime())) return { rel: '', exact: '' };
+  const future = d.getTime() > Date.now();
   return {
-    rel: formatDistanceToNow(d, { addSuffix: true }).replace('about ', ''),
+    rel: future
+      ? formatDistanceToNow(d, { addSuffix: true }).replace('about ', '')
+      : compactAgo(d),
     exact: d.toLocaleString(),
   };
 };
@@ -339,7 +357,8 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
                 <span />
                 <span>Name</span>
                 <span>Added</span>
-                <span>Size</span>
+                <span style={{ textAlign: 'right' }}>Size</span>
+                <span />
               </div>
             )}
             <div className="df-grid" data-list={list ? 'true' : undefined} style={list ? { marginTop: 0 } : undefined}>

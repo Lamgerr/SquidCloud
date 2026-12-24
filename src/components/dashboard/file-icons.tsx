@@ -230,10 +230,10 @@ const Stroke: React.FC<{
 const EMBLEMS: Record<FileKind, (color: string) => React.ReactNode> = {
   folder: () => null,
   pdf: (c) => (
-    <g transform="translate(20 20)">
-      <path d="M4 1.5h9l5 5v16H4z" fill={c} />
-      <path d="M8 10.5h6M8 15h6M8 19.5h4" stroke="#fff" strokeWidth="1.8" strokeLinecap="round" />
-    </g>
+    <Stroke color={c}>
+      <path d="M5 2.5h10.5L19 6v15.5H5z" strokeWidth="1.9" />
+      <path d="M8.5 10.5h7M8.5 15h7M8.5 19.5h4" strokeWidth="1.9" />
+    </Stroke>
   ),
   doc: (c) => (
     <Stroke color={c}>
@@ -393,25 +393,52 @@ export const FolderIcon: React.FC<{ size: number; palette: Palette; className?: 
   />
 );
 
-export const FileTypeIcon: React.FC<{ size: number; kind: FileKind; palette: Palette; className?: string }> = ({
-  size, kind, palette, className,
+/** Relative luminance, so the emblem stays legible on pale sheets. */
+const luminance = (hex: string): number => {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+};
+
+const SHEET = 'M19 5.5h16.5L49 18.5v36a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4v-45a4 4 0 0 1 4-4z';
+const FOLD = 'M35.5 5.5L49 18.5H39.5a4 4 0 0 1-4-4z';
+
+/**
+ * Documents are cut from the same stock as the folders: a glossy body with a
+ * top-lit gradient, a folded corner and a soft inner shadow. The body takes the
+ * file type's colour so a sheet is recognisable at 28px in the list view, and
+ * the emblem is knocked out in whichever ink reads against it.
+ */
+export const FileTypeIcon: React.FC<{ size: number; kind: FileKind; className?: string }> = ({
+  size, kind, className,
 }) => {
-  const gid = `df-paper-${palette.key}`;
-  const top = mix('#FFFFFF', palette.light, 0.1);
-  const bottom = mix('#FFFFFF', palette.base, 0.18);
+  const key = kind === 'folder' ? 'file' : kind;
+  const base = KIND_COLOR[key] ?? KIND_COLOR.file;
+  const gid = `df-sheet-${key}`;
+  const sid = `df-sheet-shade-${key}`;
+  const ink = luminance(base) > 0.56 ? mix(base, '#000000', 0.74) : '#ffffff';
   return (
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={className} style={{ flex: 'none' }}>
       <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0.15" y2="1">
-          <stop offset="0" stopColor={top} />
-          <stop offset="1" stopColor={bottom} />
+        <linearGradient id={gid} x1="0" y1="0" x2="0.28" y2="1">
+          <stop offset="0" stopColor={mix('#ffffff', base, 0.52)} />
+          <stop offset="0.52" stopColor={mix('#ffffff', base, 0.12)} />
+          <stop offset="1" stopColor={base} />
+        </linearGradient>
+        <linearGradient id={sid} x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0.5" stopColor="rgba(0,0,0,0)" />
+          <stop offset="1" stopColor="rgba(0,0,0,.24)" />
         </linearGradient>
       </defs>
-      <path d="M18 5.5h18.5L50 19v35.5a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4V9.5a4 4 0 0 1 4-4z" fill={`url(#${gid})`} />
-      <path d="M18 5.5h18.5L50 19v35.5a4 4 0 0 1-4 4H18a4 4 0 0 1-4-4V9.5a4 4 0 0 1 4-4z" fill="none" stroke="rgba(0,0,0,.18)" strokeWidth="1" />
-      <path d="M36.5 5.5L50 19H40.5a4 4 0 0 1-4-4z" fill={palette.deep} />
-      <path d="M18 6.2h17.5" stroke="rgba(255,255,255,.65)" strokeWidth="1.2" strokeLinecap="round" />
-      {EMBLEMS[kind]?.(KIND_COLOR[kind] ?? KIND_COLOR.file)}
+      {/* the folder art fills its box more than a sheet does, so scale the whole
+          sheet about the centre to keep list rows optically balanced */}
+      <g transform="translate(32 32) scale(1.1) translate(-32 -32)">
+        <path d={SHEET} fill={`url(#${gid})`} />
+        <path d={SHEET} fill={`url(#${sid})`} />
+        <path d={SHEET} fill="none" stroke={mix(base, '#000000', 0.22)} strokeWidth="1" />
+        <path d={FOLD} fill={mix(base, '#000000', 0.34)} />
+        <path d="M17 6.6h16" stroke="rgba(255,255,255,.55)" strokeWidth="1.4" strokeLinecap="round" />
+        {EMBLEMS[key]?.(ink)}
+      </g>
     </svg>
   );
 };
@@ -423,5 +450,5 @@ export const EntryIcon: React.FC<{
   const palette = useIconTheme();
   return isFolder
     ? <FolderIcon size={size} palette={palette} className={className} />
-    : <FileTypeIcon size={size} kind={fileKind(name, mime)} palette={palette} className={className} />;
+    : <FileTypeIcon size={size} kind={fileKind(name, mime)} className={className} />;
 };

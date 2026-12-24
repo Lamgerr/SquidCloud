@@ -1,5 +1,4 @@
 import React from 'react';
-import { Button } from '@/components/ui/button';
 import type { Icon } from '@/lib/icon-map';
 
 interface TabHeaderProps {
@@ -9,6 +8,8 @@ interface TabHeaderProps {
   primaryLabel?: string;
   primaryIcon?: Icon;
   onPrimary?: () => void;
+  /** Extra controls that belong on the title line, right of the primary action. */
+  actions?: React.ReactNode;
 }
 
 /**
@@ -23,6 +24,7 @@ export const TabHeader: React.FC<TabHeaderProps> = ({
   primaryLabel,
   primaryIcon: PrimaryIcon,
   onPrimary,
+  actions,
 }) => {
   return (
     <div className="flex items-center justify-between gap-4">
@@ -30,18 +32,23 @@ export const TabHeader: React.FC<TabHeaderProps> = ({
         <h1 className="lg-title">
           {title}
           {typeof count === 'number' && (
-            <span className="ml-2 align-middle font-mono text-[11px] font-normal tabular-nums text-muted-foreground">
+            <span className="ml-2 align-middle font-mono text-[11px] font-normal tabular-nums opacity-45">
               {count}
             </span>
           )}
         </h1>
         {subtitle && <p className="lg-caption mt-1">{subtitle}</p>}
       </div>
-      {primaryLabel && onPrimary && (
-        <Button onClick={onPrimary} className="shrink-0 gap-2">
-          {PrimaryIcon && <PrimaryIcon className="h-4 w-4" />}
-          {primaryLabel}
-        </Button>
+      {(actions || (primaryLabel && onPrimary)) && (
+        <div className="flex shrink-0 items-center gap-1">
+          {actions}
+          {primaryLabel && onPrimary && (
+            <button type="button" className="sq-btn" data-variant="solid" onClick={onPrimary}>
+              {PrimaryIcon && <PrimaryIcon className="h-3.5 w-3.5" />}
+              {primaryLabel}
+            </button>
+          )}
+        </div>
       )}
     </div>
   );

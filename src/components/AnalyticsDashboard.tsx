@@ -64,26 +64,22 @@ interface MetricCardProps {
 }
 
 const MetricCard: React.FC<MetricCardProps> = ({ title, value, change, icon, className = '' }) => (
-  <div className={`rounded-lg bg-card/50 border border-border p-5 ${className}`}>
-    <div className="flex items-center justify-between">
-      <div className="space-y-2">
-        <p className="text-[11px] uppercase tracking-[0.1em] text-muted-foreground/70">{title}</p>
-        <div className="flex items-center gap-2">
-          <h3 className="text-2xl font-bold text-foreground">{value}</h3>
-          {change !== undefined && (
-            <span className={cn(
-              'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium',
-              change >= 0 ? 'bg-emerald-500/15 text-emerald-400' : 'bg-red-500/15 text-red-400'
-            )}>
-              {change >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-              {Math.abs(change)}%
-            </span>
-          )}
-        </div>
+  <div className={`sq-card ${className}`}>
+    <div className="flex items-start justify-between gap-3">
+      <div className="min-w-0">
+        <p className="sq-stat-label">{title}</p>
+        <h3 className="sq-stat-value">{value}</h3>
+        {change !== undefined && (
+          <span
+            className="mt-2 inline-flex items-center gap-1 text-[11px]"
+            style={{ color: change >= 0 ? 'rgba(255,255,255,.62)' : 'rgba(229,121,111,.85)' }}
+          >
+            {change >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+            {Math.abs(change)}%
+          </span>
+        )}
       </div>
-      <div className="h-11 w-11 rounded-lg bg-muted/50 border border-border/50 flex items-center justify-center text-muted-foreground">
-        {icon}
-      </div>
+      <span className="text-white/35">{icon}</span>
     </div>
   </div>
 );
@@ -274,14 +270,14 @@ const AnalyticsDashboard = () => {
                     </div>
                   </div>
                 </div>
-                <div className="rounded-lg bg-card/50 border border-border p-4">
+                <div className="sq-card">
                   <div className="flex items-center gap-2 mb-3">
                     <Eye className="h-4 w-4 text-primary" />
                     <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">Views</span>
                   </div>
                   <div className="text-2xl font-bold text-foreground">{activityMetrics?.views || 0}</div>
                 </div>
-                <div className="rounded-lg bg-card/50 border border-border p-4">
+                <div className="sq-card">
                   <div className="flex items-center gap-2 mb-3">
                     <Download className="h-4 w-4 text-primary" />
                     <span className="text-[10px] uppercase tracking-wider text-muted-foreground/70">Downloads</span>
@@ -290,9 +286,9 @@ const AnalyticsDashboard = () => {
                 </div>
               </div>
 
-              <div className="rounded-lg bg-card/50 border border-border p-4">
-                <h3 className="text-sm font-medium text-foreground mb-4 flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-primary" />
+              <div className="sq-card">
+                <h3 className="sq-card-head mb-4">
+                  <Activity className="h-4 w-4 text-white/40" />
                   Activity Over Time
                 </h3>
                 <ResponsiveContainer width="100%" height={200}>
@@ -311,9 +307,9 @@ const AnalyticsDashboard = () => {
                 </ResponsiveContainer>
               </div>
 
-              <div className="rounded-lg bg-card/50 border border-border p-4">
-                <h3 className="text-sm font-medium text-foreground mb-4 flex items-center gap-2">
-                  <PieChart className="h-4 w-4 text-primary" />
+              <div className="sq-card">
+                <h3 className="sq-card-head mb-4">
+                  <PieChart className="h-4 w-4 text-white/40" />
                   Storage
                 </h3>
                 {storageMetrics?.totalStorage === -1 ? (
@@ -351,8 +347,8 @@ const AnalyticsDashboard = () => {
                 ))}
               </div>
 
-              <div className="rounded-lg bg-card/50 border border-border p-4">
-                <h3 className="text-sm font-medium text-foreground mb-4">File Types</h3>
+              <div className="sq-card">
+                <h3 className="sq-card-head mb-4">File Types</h3>
                 <div className="space-y-3">
                   {fileTypeData.slice(0, 5).map((item, index) => (
                     <div key={item.name} className="flex items-center justify-between">
@@ -366,8 +362,8 @@ const AnalyticsDashboard = () => {
                 </div>
               </div>
 
-              <div className="rounded-lg bg-card/50 border border-border p-4">
-                <h3 className="text-sm font-medium text-foreground mb-4">Storage by Type</h3>
+              <div className="sq-card">
+                <h3 className="sq-card-head mb-4">Storage by Type</h3>
                 <ResponsiveContainer width="100%" height={200}>
                   <BarChart data={storageByTypeData}>
                     <XAxis dataKey="name" tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 10 }} axisLine={false} />
@@ -403,8 +399,8 @@ const AnalyticsDashboard = () => {
                 })}
               </div>
 
-              <div className="rounded-lg bg-card/50 border border-border p-4">
-                <h3 className="text-sm font-medium text-foreground mb-4">Popular Files</h3>
+              <div className="sq-card">
+                <h3 className="sq-card-head mb-4">Popular Files</h3>
                 <div className="space-y-2">
                   {activityMetrics?.popularFiles.slice(0, 5).map((file, index) => (
                     <div key={index} className="flex items-center justify-between p-3 rounded-xl bg-card/50 border border-border/60">
@@ -418,8 +414,8 @@ const AnalyticsDashboard = () => {
                 </div>
               </div>
 
-              <div className="rounded-lg bg-card/50 border border-border p-4">
-                <h3 className="text-sm font-medium text-foreground mb-4">Access Patterns (24h)</h3>
+              <div className="sq-card">
+                <h3 className="sq-card-head mb-4">Access Patterns (24h)</h3>
                 <ResponsiveContainer width="100%" height={150}>
                   <BarChart data={activityMetrics?.accessPatterns || []}>
                     <XAxis dataKey="hour" tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 10 }} axisLine={false} />
@@ -454,8 +450,8 @@ const AnalyticsDashboard = () => {
                 })}
               </div>
 
-              <div className="rounded-lg bg-card/50 border border-border p-4">
-                <h3 className="text-sm font-medium text-foreground mb-4 flex items-center gap-2">
+              <div className="sq-card">
+                <h3 className="sq-card-head mb-4">
                   <Wifi className="h-4 w-4 text-primary" />
                   System Health
                 </h3>
@@ -470,10 +466,9 @@ const AnalyticsDashboard = () => {
                       {isHealth ? (
                         <span className={cn(
                           'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
-                          value === 'excellent' ? 'bg-emerald-500/15 text-emerald-400' :
-                          value === 'good' ? 'bg-primary/15 text-primary' :
-                          value === 'fair' ? 'bg-yellow-500/15 text-yellow-400' :
-                          'bg-red-500/15 text-red-400'
+                          value === 'excellent' || value === 'good' ? 'bg-white/8 text-white/70' :
+                          value === 'fair' ? 'bg-white/6 text-white/55' :
+                          'bg-[rgba(229,121,111,.14)] text-[rgba(229,121,111,.9)]'
                         )}>{value as string}</span>
                       ) : (
                         <span className="text-sm font-medium text-foreground">{value as string}</span>
@@ -483,8 +478,8 @@ const AnalyticsDashboard = () => {
                 </div>
               </div>
 
-            <div className="rounded-lg bg-card/50 border border-border p-4">
-              <h3 className="text-sm font-medium text-foreground mb-4">Upload Volume · 14 days</h3>
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">Upload Volume · 14 days</h3>
               <ResponsiveContainer width="100%" height={150}>
                 <RechartsLineChart data={performanceMetrics?.bandwidthUsage || []}>
                   <XAxis dataKey="date" tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 10 }} axisLine={false} />
@@ -513,35 +508,39 @@ const AnalyticsDashboard = () => {
 
   // Desktop UI
   return (
-    <div className="space-y-5">
+    <div className="sq-page">
       <TabHeader
         title="Analytics"
         subtitle="Storage and activity across your workspace"
-        primaryLabel="Refresh"
-        primaryIcon={RefreshCw}
-        onPrimary={refreshAnalytics}
+        actions={
+          <button type="button" className="sq-btn" onClick={refreshAnalytics} disabled={refreshing}>
+            <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
+            Refresh
+          </button>
+        }
       />
 
-      <Tabs defaultValue="overview" className="space-y-5">
-        <TabsList className="inline-flex h-10 items-center gap-1 rounded-lg bg-card/50 border border-border p-1">
-          <TabsTrigger value="overview" className="rounded-xl text-[13px] text-muted-foreground data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:shadow-sm">Overview</TabsTrigger>
-          <TabsTrigger value="storage" className="rounded-xl text-[13px] text-muted-foreground data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:shadow-sm">Storage</TabsTrigger>
-          <TabsTrigger value="activity" className="rounded-xl text-[13px] text-muted-foreground data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:shadow-sm">Activity</TabsTrigger>
-          <TabsTrigger value="performance" className="rounded-xl text-[13px] text-muted-foreground data-[state=active]:bg-primary/15 data-[state=active]:text-primary data-[state=active]:shadow-sm">Performance</TabsTrigger>
+      <div className="sq-page-body">
+      <Tabs defaultValue="overview" className="flex flex-col gap-5">
+        <TabsList className="sq-tabs">
+          <TabsTrigger value="overview" >Overview</TabsTrigger>
+          <TabsTrigger value="storage" >Storage</TabsTrigger>
+          <TabsTrigger value="activity" >Activity</TabsTrigger>
+          <TabsTrigger value="performance" >Performance</TabsTrigger>
         </TabsList>
 
         <TabsContent value="overview" className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-            <MetricCard title="Total Files" value={storageMetrics?.fileCount || 0} change={activityMetrics?.filesGrowth ?? 0} icon={<BarChart3 className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Storage Used" value={formatBytes(storageMetrics?.usedStorage || 0)} change={storageMetrics?.storageGrowth || 0} icon={<HardDrive className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Total Views" value={activityMetrics?.views || 0} icon={<Eye className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Downloads" value={activityMetrics?.downloads || 0} icon={<Download className="h-5 w-5 text-primary" />} />
+            <MetricCard title="Total Files" value={storageMetrics?.fileCount || 0} change={activityMetrics?.filesGrowth ?? 0} icon={<BarChart3 className="h-4 w-4" />} />
+            <MetricCard title="Storage Used" value={formatBytes(storageMetrics?.usedStorage || 0)} change={storageMetrics?.storageGrowth || 0} icon={<HardDrive className="h-4 w-4" />} />
+            <MetricCard title="Total Views" value={activityMetrics?.views || 0} icon={<Eye className="h-4 w-4" />} />
+            <MetricCard title="Downloads" value={activityMetrics?.downloads || 0} icon={<Download className="h-4 w-4" />} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div className="rounded-lg bg-card/50 border border-border p-5">
-              <h3 className="text-sm font-medium text-foreground mb-4 flex items-center gap-2">
-                <Activity className="h-4 w-4 text-primary" />
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">
+                <Activity className="h-4 w-4 text-white/40" />
                 Activity Over Time
               </h3>
               <ResponsiveContainer width="100%" height={300}>
@@ -557,15 +556,15 @@ const AnalyticsDashboard = () => {
                   <YAxis tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '12px' }} />
                   <Area type="monotone" dataKey="uploads" stackId="1" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.1} />
-                  <Area type="monotone" dataKey="downloads" stackId="1" stroke="#10b981" fill="#10b981" fillOpacity={0.1} />
-                  <Area type="monotone" dataKey="views" stackId="1" stroke="#f59e0b" fill="#f59e0b" fillOpacity={0.1} />
+                  <Area type="monotone" dataKey="downloads" stackId="1" stroke="hsl(var(--primary) / 0.55)" fill="hsl(var(--primary) / 0.55)" fillOpacity={0.1} />
+                  <Area type="monotone" dataKey="views" stackId="1" stroke="hsl(var(--primary) / 0.28)" fill="hsl(var(--primary) / 0.28)" fillOpacity={0.1} />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
 
-            <div className="rounded-lg bg-card/50 border border-border p-5">
-              <h3 className="text-sm font-medium text-foreground mb-4 flex items-center gap-2">
-                <PieChart className="h-4 w-4 text-primary" />
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">
+                <PieChart className="h-4 w-4 text-white/40" />
                 Storage Distribution
               </h3>
               {storageMetrics?.totalStorage === -1 ? (
@@ -592,14 +591,14 @@ const AnalyticsDashboard = () => {
 
         <TabsContent value="storage" className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-            <MetricCard title="Total Storage" value={storageMetrics?.totalStorage === -1 ? "Unlimited" : formatBytes(storageMetrics?.totalStorage || 0)} icon={<HardDrive className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Used Storage" value={formatBytes(storageMetrics?.usedStorage || 0)} change={storageMetrics?.storageGrowth || 0} icon={<BarChart3 className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Available Storage" value={storageMetrics?.availableStorage === -1 ? "Unlimited" : formatBytes(storageMetrics?.availableStorage || 0)} icon={<CheckCircle className="h-5 w-5 text-primary" />} />
+            <MetricCard title="Total Storage" value={storageMetrics?.totalStorage === -1 ? "Unlimited" : formatBytes(storageMetrics?.totalStorage || 0)} icon={<HardDrive className="h-4 w-4" />} />
+            <MetricCard title="Used Storage" value={formatBytes(storageMetrics?.usedStorage || 0)} change={storageMetrics?.storageGrowth || 0} icon={<BarChart3 className="h-4 w-4" />} />
+            <MetricCard title="Available Storage" value={storageMetrics?.availableStorage === -1 ? "Unlimited" : formatBytes(storageMetrics?.availableStorage || 0)} icon={<CheckCircle className="h-4 w-4" />} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div className="rounded-lg bg-card/50 border border-border p-5">
-              <h3 className="text-sm font-medium text-foreground mb-4">File Types Distribution</h3>
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">File Types Distribution</h3>
               <ResponsiveContainer width="100%" height={300}>
                 <RechartsPieChart>
                   <Pie data={fileTypeData} cx="50%" cy="50%" labelLine={false} label={({ name, value }) => `${name}: ${value}`} outerRadius={80} dataKey="value">
@@ -609,8 +608,8 @@ const AnalyticsDashboard = () => {
                 </RechartsPieChart>
               </ResponsiveContainer>
             </div>
-            <div className="rounded-lg bg-card/50 border border-border p-5">
-              <h3 className="text-sm font-medium text-foreground mb-4">Storage by File Type</h3>
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">Storage by File Type</h3>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={storageByTypeData}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border) / 0.6)" />
@@ -626,15 +625,15 @@ const AnalyticsDashboard = () => {
 
         <TabsContent value="activity" className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <MetricCard title="Uploads" value={activityMetrics?.uploads || 0} change={activityMetrics?.filesGrowth ?? 0} icon={<Upload className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Downloads" value={activityMetrics?.downloads || 0} icon={<Download className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Shares" value={activityMetrics?.shares || 0} icon={<Share2 className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Views" value={activityMetrics?.views || 0} icon={<Eye className="h-5 w-5 text-primary" />} />
+            <MetricCard title="Uploads" value={activityMetrics?.uploads || 0} change={activityMetrics?.filesGrowth ?? 0} icon={<Upload className="h-4 w-4" />} />
+            <MetricCard title="Downloads" value={activityMetrics?.downloads || 0} icon={<Download className="h-4 w-4" />} />
+            <MetricCard title="Shares" value={activityMetrics?.shares || 0} icon={<Share2 className="h-4 w-4" />} />
+            <MetricCard title="Views" value={activityMetrics?.views || 0} icon={<Eye className="h-4 w-4" />} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div className="rounded-lg bg-card/50 border border-border p-5">
-              <h3 className="text-sm font-medium text-foreground mb-4">Access Patterns (24h)</h3>
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">Access Patterns (24h)</h3>
               <ResponsiveContainer width="100%" height={300}>
                 <BarChart data={activityMetrics?.accessPatterns || []}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border) / 0.6)" />
@@ -645,8 +644,8 @@ const AnalyticsDashboard = () => {
                 </BarChart>
               </ResponsiveContainer>
             </div>
-            <div className="rounded-lg bg-card/50 border border-border p-5">
-              <h3 className="text-sm font-medium text-foreground mb-4">Popular Files</h3>
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">Popular Files</h3>
               <div className="space-y-2">
                 {activityMetrics?.popularFiles.slice(0, 5).map((file, index) => (
                   <div key={index} className="flex items-center justify-between p-3 rounded-xl bg-card/50 border border-border/60">
@@ -664,16 +663,16 @@ const AnalyticsDashboard = () => {
 
         <TabsContent value="performance" className="space-y-5">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
-            <MetricCard title="API Response" value={performanceMetrics && performanceMetrics.apiResponseMs >= 0 ? `${performanceMetrics.apiResponseMs} ms` : '—'} icon={<Gauge className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Uploaded · 30d" value={formatBytes(performanceMetrics?.uploadBytes30d || 0)} icon={<Upload className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Share Downloads" value={performanceMetrics?.shareDownloads || 0} icon={<Download className="h-5 w-5 text-primary" />} />
-            <MetricCard title="Active Shares" value={performanceMetrics?.activeShares || 0} icon={<Share2 className="h-5 w-5 text-primary" />} />
+            <MetricCard title="API Response" value={performanceMetrics && performanceMetrics.apiResponseMs >= 0 ? `${performanceMetrics.apiResponseMs} ms` : '—'} icon={<Gauge className="h-4 w-4" />} />
+            <MetricCard title="Uploaded · 30d" value={formatBytes(performanceMetrics?.uploadBytes30d || 0)} icon={<Upload className="h-4 w-4" />} />
+            <MetricCard title="Share Downloads" value={performanceMetrics?.shareDownloads || 0} icon={<Download className="h-4 w-4" />} />
+            <MetricCard title="Active Shares" value={performanceMetrics?.activeShares || 0} icon={<Share2 className="h-4 w-4" />} />
           </div>
 
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            <div className="rounded-lg bg-card/50 border border-border p-5">
-              <h3 className="text-sm font-medium text-foreground mb-4 flex items-center gap-2">
-                <Wifi className="h-4 w-4 text-emerald-400" />
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">
+                <Wifi className="h-4 w-4 text-white/40" />
                 System Health
               </h3>
               <div className="space-y-3">
@@ -688,10 +687,9 @@ const AnalyticsDashboard = () => {
                     {isBadge ? (
                       <span className={cn(
                         'inline-flex items-center rounded-full px-2.5 py-0.5 text-xs font-medium',
-                        value === 'excellent' ? 'bg-emerald-500/15 text-emerald-400' :
-                        value === 'good' ? 'bg-primary/15 text-primary' :
-                        value === 'fair' ? 'bg-yellow-500/15 text-yellow-400' :
-                        'bg-red-500/15 text-red-400'
+                        value === 'excellent' || value === 'good' ? 'bg-white/8 text-white/70' :
+                        value === 'fair' ? 'bg-white/6 text-white/55' :
+                        'bg-[rgba(229,121,111,.14)] text-[rgba(229,121,111,.9)]'
                       )}>{value as string}</span>
                     ) : (
                       <span className="text-sm font-medium text-foreground">{value as string}</span>
@@ -700,8 +698,8 @@ const AnalyticsDashboard = () => {
                 ))}
               </div>
             </div>
-            <div className="rounded-lg bg-card/50 border border-border p-5">
-              <h3 className="text-sm font-medium text-foreground mb-4">Upload Volume · 14 days</h3>
+            <div className="sq-card">
+              <h3 className="sq-card-head mb-4">Upload Volume · 14 days</h3>
               <ResponsiveContainer width="100%" height={300}>
                 <RechartsLineChart data={performanceMetrics?.bandwidthUsage || []}>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border) / 0.6)" />
@@ -716,15 +714,15 @@ const AnalyticsDashboard = () => {
         </TabsContent>
       </Tabs>
 
-      <div className="rounded-lg bg-primary/10 border border-primary/20 p-4">
-        <div className="flex items-start gap-3">
-          <HardDrive className="h-5 w-5 text-primary mt-0.5 flex-shrink-0" />
-          <div>
-            <h4 className="text-sm font-medium text-foreground">Unlimited storage</h4>
-            <p className="text-sm text-muted-foreground mt-1">
-              Every plan includes unlimited capacity. Your files stay encrypted end to end.
-            </p>
-          </div>
+      </div>
+
+      <div className="sq-card" style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
+        <HardDrive className="h-4 w-4 shrink-0 text-white/35" />
+        <div>
+          <h4 className="sq-card-head">Unlimited storage</h4>
+          <p className="sq-row-meta" style={{ marginTop: 4 }}>
+            <span>Every plan includes unlimited capacity. Your files stay encrypted end to end.</span>
+          </p>
         </div>
       </div>
     </div>

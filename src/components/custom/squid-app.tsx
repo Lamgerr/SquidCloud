@@ -244,6 +244,7 @@ html.sq-app-root { --radius-card: 8px; --radius-file: 6px; --blur-sm: 0px; --blu
 html.sq-app-root .h-screen { height: calc(100vh / var(--sa-zoom, 1)); }
 html.sq-app-root .min-h-screen { min-height: calc(100vh / var(--sa-zoom, 1)); }
 html.sq-app-root .max-h-screen { max-height: calc(100vh / var(--sa-zoom, 1)); }
+html.sq-app-root .sq-viewport-min { min-height: calc(100vh / var(--sa-zoom, 1)); }
 
 /* Text must stay selectable where people copy from it (docs, keys, endpoints, code).
    The app sets user-select:none on <body>; the dashboard keeps that, these pages do not. */

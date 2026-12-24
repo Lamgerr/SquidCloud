@@ -44,7 +44,6 @@ import {
   DropdownMenuSeparator, DropdownMenuTrigger
 } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent } from '@/components/ui/sheet';
-import { SettingsCard, SettingsDivider } from '@/components/SettingsRow';
 
 // Dashboard sub-components
 import FileItem from '@/components/FileItem';
@@ -82,7 +81,7 @@ import { EnterpriseSidebar } from '@/components/ui/EnterpriseSidebar';
 import { MobileFolderList } from '@/components/ui/MobileFolderCard';
 import { LazyFileGrid } from '@/components/ui/LazyFileGrid';
 import { FilesPage } from '@/components/dashboard/FilesPage';
-import { SHELL_CSS, CANVAS_CSS } from '@/components/dashboard/tokens';
+import { SHELL_CSS, CANVAS_CSS, PAGES_CSS } from '@/components/dashboard/tokens';
 import { StatsPanel } from '@/components/ui/StatsPanel';
 import { RecencyFadeWrapper } from '@/components/ui/RecencyFadeWrapper';
 import { FileViewInfoContext } from '@/contexts/FileViewInfoContext';
@@ -1511,28 +1510,37 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
                 </div>
               )}
               {activeTab === 'settings' && (
-                <SettingsCard>
-                  <button onClick={() => navigate('/settings/account')} className="flex w-full items-center gap-2.5 px-3 h-10 hover:bg-accent/50 text-left transition-colors group">
-                    <User className="w-4 h-4 text-muted-foreground/70 flex-shrink-0" />
-                    <span className="text-[13px] flex-1 font-medium text-foreground">Account</span>
-                    <span className="text-[11px] text-muted-foreground/50">Profile, password &amp; passkey</span>
-                    <ChevronRight className="w-3 h-3 text-muted-foreground/30 transition-transform group-hover:translate-x-0.5" />
-                  </button>
-                  <SettingsDivider />
-                  <button onClick={() => navigate('/developer-api')} className="flex w-full items-center gap-2.5 px-3 h-10 hover:bg-accent/50 text-left transition-colors group">
-                    <Key className="w-4 h-4 text-muted-foreground/70 flex-shrink-0" />
-                    <span className="text-[13px] flex-1 font-medium text-foreground">API Keys</span>
-                    <span className="text-[11px] text-muted-foreground/50">Webhooks &amp; developer tools</span>
-                    <ChevronRight className="w-3 h-3 text-muted-foreground/30 transition-transform group-hover:translate-x-0.5" />
-                  </button>
-                  <SettingsDivider />
-                  <button onClick={signOut} className="flex w-full items-center gap-2.5 px-3 h-10 hover:bg-destructive/10 text-left transition-colors group rounded-b-2xl">
-                    <LogOut className="w-4 h-4 text-destructive/70 flex-shrink-0" />
-                    <span className="text-[13px] flex-1 font-medium text-destructive">Sign out</span>
-                    <span className="text-[11px] text-destructive/50">End current session</span>
-                    <ChevronRight className="w-3 h-3 text-destructive/30 transition-transform group-hover:translate-x-0.5" />
-                  </button>
-                </SettingsCard>
+                <>
+                  <TabHeader title="Settings" subtitle="Account, developer tools and this session" />
+                  <div className="sq-page-body">
+                    <div className="sq-rows">
+                    <button type="button" className="sq-row" onClick={() => navigate('/settings/account')}>
+                      <User className="h-4 w-4 shrink-0 opacity-45" />
+                      <div className="sq-row-main">
+                        <div className="sq-row-title">Account</div>
+                        <div className="sq-row-meta"><span>Profile, password & passkey</span></div>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 opacity-25" />
+                    </button>
+                    <button type="button" className="sq-row" onClick={() => navigate('/developer-api')}>
+                      <Key className="h-4 w-4 shrink-0 opacity-45" />
+                      <div className="sq-row-main">
+                        <div className="sq-row-title">API Keys</div>
+                        <div className="sq-row-meta"><span>Webhooks & developer tools</span></div>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 opacity-25" />
+                    </button>
+                    <button type="button" className="sq-row" onClick={signOut}>
+                      <LogOut className="h-4 w-4 shrink-0 opacity-45" />
+                      <div className="sq-row-main">
+                        <div className="sq-row-title" style={{ color: "rgba(229,121,111,.9)" }}>Sign out</div>
+                        <div className="sq-row-meta"><span>End current session</span></div>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 opacity-25" />
+                    </button>
+                    </div>
+                  </div>
+                </>
               )}
             </main>
 
@@ -1904,7 +1912,6 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
 
         <div className="sq-shell sq-canvas flex h-screen w-full overflow-hidden">
           <style>{CANVAS_CSS}</style>
-          <div className="sq-grain" aria-hidden="true" />
           {/* Sidebar */}
           <EnterpriseSidebar
             activeTab={activeTab}
@@ -1930,6 +1937,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
           {/* Main content */}
           <div className="flex-1 min-w-0 flex h-screen flex-col overflow-hidden">
             <style>{SHELL_CSS}</style>
+            <style>{PAGES_CSS}</style>
             <main
               ref={mainScrollRef}
               data-scroll-container="true"
@@ -1977,7 +1985,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
                 </span>
                 <SignalsBell className="df-topbell" iconClassName="h-[18px] w-[18px]" />
               </div>
-              <div className={cn(activeTab === 'files' ? 'flex w-full flex-1 flex-col' : 'mx-auto w-full max-w-[1680px] px-5 pb-8 pt-1 lg:px-[30px]')}>
+              <div className={cn(activeTab === 'files' ? 'flex w-full flex-1 flex-col' : 'sq-page')}>
 
               {/* ── Files tab ── */}
               {activeTab === 'files' && (
@@ -2084,31 +2092,37 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
               )}
 
               {activeTab === 'settings' && (
-                <div className="max-w-2xl">
-                  <h1 className="lg-title mb-4 px-1">Settings</h1>
-                  <SettingsCard>
-                    <button onClick={() => navigate('/settings/account')} className="flex w-full items-center gap-3 px-4 h-12 hover:bg-accent/50 text-left transition-colors group">
-                      <User className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                      <span className="text-sm flex-1 font-medium text-foreground">Account</span>
-                      <span className="text-xs text-muted-foreground">Profile, password &amp; security</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5" />
+                <>
+                  <TabHeader title="Settings" subtitle="Account, developer tools and this session" />
+                  <div className="sq-page-body">
+                    <div className="sq-rows">
+                    <button type="button" className="sq-row" onClick={() => navigate('/settings/account')}>
+                      <User className="h-4 w-4 shrink-0 opacity-45" />
+                      <div className="sq-row-main">
+                        <div className="sq-row-title">Account</div>
+                        <div className="sq-row-meta"><span>Profile, password & security</span></div>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 opacity-25" />
                     </button>
-                    <SettingsDivider />
-                    <button onClick={() => navigate('/developer-api')} className="flex w-full items-center gap-3 px-4 h-12 hover:bg-accent/50 text-left transition-colors group">
-                      <Key className="w-4 h-4 text-muted-foreground flex-shrink-0" />
-                      <span className="text-sm flex-1 font-medium text-foreground">API Keys</span>
-                      <span className="text-xs text-muted-foreground">Webhooks &amp; developer tools</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-muted-foreground/40 transition-transform group-hover:translate-x-0.5" />
+                    <button type="button" className="sq-row" onClick={() => navigate('/developer-api')}>
+                      <Key className="h-4 w-4 shrink-0 opacity-45" />
+                      <div className="sq-row-main">
+                        <div className="sq-row-title">API Keys</div>
+                        <div className="sq-row-meta"><span>Webhooks & developer tools</span></div>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 opacity-25" />
                     </button>
-                    <SettingsDivider />
-                    <button onClick={signOut} className="flex w-full items-center gap-3 px-4 h-12 hover:bg-red-500/10 text-left transition-colors group rounded-b-2xl">
-                      <LogOut className="w-4 h-4 text-red-400/60 flex-shrink-0" />
-                      <span className="text-sm flex-1 font-medium text-red-400">Sign out</span>
-                      <span className="text-xs text-red-400/70">End current session</span>
-                      <ChevronRight className="w-3.5 h-3.5 text-red-400/50 transition-transform group-hover:translate-x-0.5" />
+                    <button type="button" className="sq-row" onClick={signOut}>
+                      <LogOut className="h-4 w-4 shrink-0 opacity-45" />
+                      <div className="sq-row-main">
+                        <div className="sq-row-title" style={{ color: "rgba(229,121,111,.9)" }}>Sign out</div>
+                        <div className="sq-row-meta"><span>End current session</span></div>
+                      </div>
+                      <ChevronRight className="h-3.5 w-3.5 opacity-25" />
                     </button>
-                  </SettingsCard>
-                </div>
+                    </div>
+                  </div>
+                </>
               )}
             </div>
           </main>

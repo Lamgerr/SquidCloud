@@ -177,7 +177,7 @@ const DragDropUpload: React.FC<DragDropUploadProps> = ({
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
-      className="w-full h-full min-h-[calc(100vh-4rem)] transition-colors duration-200"
+      className="sq-viewport-min w-full h-full transition-colors duration-200"
     >
       {children}
     </div>

@@ -54,13 +54,9 @@ const MENU_CSS = `
 .dfx {
   position: fixed; z-index: 90; outline: none;
   padding: 5px; border-radius: 13px;
-  background: rgba(58,58,62,.72);
-  backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  box-shadow:
-    inset 0 1px 1px rgba(255,255,255,.16),
-    inset 0 0 0 1px rgba(255,255,255,.06),
-    0 18px 48px -12px rgba(0,0,0,.7);
+  background: #191C1A;
+  border: 1px solid rgba(255,255,255,.09);
+  box-shadow: 0 22px 44px rgba(0,0,0,.6);
   color: ${DF.text};
 }
 .dfx-title {

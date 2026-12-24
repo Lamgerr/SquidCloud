@@ -447,24 +447,21 @@ const SquidVeilSecrets = () => {
 
   if (!connected) {
     return (
-      <div className="space-y-5">
+      <div className="sq-page">
         <TabHeader
           title="SquidVeil Secrets"
           subtitle="Manage encrypted secrets, tokens, and usage monitoring."
         />
 
-        <div className="rounded-lg bg-card/50 border border-border overflow-hidden p-6">
-          <div className="flex flex-col items-center justify-center py-8 text-center">
-            <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-primary/10 text-primary mb-4">
-              <KeyRound className="h-7 w-7" />
-            </div>
-            <h2 className="text-lg font-semibold text-foreground mb-1">Create your first token</h2>
-            <p className="text-sm text-muted-foreground/80 mb-6 max-w-md">
-              SquidVeil issues an <span className="text-primary">sv_</span> access token for your account.
-              It is shown only once — store it somewhere safe. The token is then used automatically by this
-              dashboard. You can hold up to 3 tokens.
+        <div className="sq-card" style={{ maxWidth: 520 }}>
+          <div>
+            <h2 className="sq-card-head" style={{ fontSize: 14, marginBottom: 6 }}>Create your first token</h2>
+            <p style={{ margin: 0, fontSize: 13, lineHeight: 1.55, color: 'rgba(255,255,255,.45)' }}>
+              SquidVeil issues a <span style={{ color: 'rgba(255,255,255,.75)' }}>sv_</span> access token for
+              your account. It is shown only once, so store it somewhere safe. This dashboard then uses it
+              automatically. You can hold up to 3 tokens.
             </p>
-            <div className="w-full max-w-sm space-y-3">
+            <div className="w-full space-y-3" style={{ marginTop: 16 }}>
               <div className="relative">
                 <input
                   type="text"
@@ -472,7 +469,7 @@ const SquidVeilSecrets = () => {
                   onChange={e => setBootstrapName(e.target.value)}
                   placeholder="Token name (e.g. dashboard-admin)"
                   maxLength={100}
-                  className="w-full h-11 rounded-xl border border-border bg-foreground/[0.05] px-4 pr-10 text-sm text-foreground placeholder:text-muted-foreground/60 outline-none focus:border-primary/50 transition-colors"
+                  className="w-full h-9 rounded-lg border border-white/10 bg-white/[0.04] px-3 pr-9 text-[13px] text-[#F5F5F7] placeholder:text-white/30 outline-none focus:border-white/25 transition-colors"
                   onKeyDown={e => e.key === 'Enter' && !bootstrapping && handleBootstrap()}
                 />
                 <Fingerprint className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground/60 pointer-events-none" />
@@ -480,13 +477,13 @@ const SquidVeilSecrets = () => {
               <Button
                 onClick={handleBootstrap}
                 disabled={bootstrapping || !bootstrapName.trim()}
-                className="w-full h-11 rounded-xl bg-primary/20 text-primary/80 border border-primary/30 hover:bg-primary/30 hover:text-primary/60 gap-1.5 disabled:opacity-40"
+                className="w-full h-9 rounded-lg bg-[#F3F3F3] text-black hover:bg-white gap-1.5 disabled:opacity-40"
               >
                 {bootstrapping ? <Loader2 className="w-4 h-4 animate-spin" /> : <KeyRound className="w-4 h-4" />}
                 {bootstrapping ? 'Creating token...' : 'Create my first token'}
               </Button>
               {bootstrapError && (
-                <div className="flex items-start gap-2 rounded-xl border border-amber-500/20 bg-amber-500/5 px-4 py-3 text-left">
+                <div className="flex items-start gap-2 px-1 py-1 text-left">
                   <AlertTriangle className="w-4 h-4 text-amber-400 flex-shrink-0 mt-0.5" />
                   <p className="text-xs text-amber-300/80 leading-relaxed">{bootstrapError}</p>
                 </div>
@@ -601,7 +598,7 @@ const SquidVeilSecrets = () => {
         </div>
     </div>
 
-      <div className="flex items-center gap-1 rounded-xl bg-card/50 border border-border p-1 w-fit">
+      <div className="sq-tabs">
         {([
           { id: 'secrets', label: 'Secrets', icon: Lock },
           { id: 'tokens', label: 'Tokens', icon: KeyRound },
@@ -624,7 +621,7 @@ const SquidVeilSecrets = () => {
       </div>
 
       {tab === 'secrets' && (
-        <div className="rounded-lg bg-card/50 border border-border overflow-hidden">
+        <div className="sq-card" style={{ padding: 0 }}>
           {loading ? (
             <div className="flex items-center justify-center py-16">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
@@ -684,7 +681,7 @@ const SquidVeilSecrets = () => {
                         </div>
                       )}
                       {expanded[secret.name] && (
-                        <div className="mt-2 rounded-xl bg-card/50 border border-border p-3 space-y-1.5">
+                        <div className="mt-2 sq-card" style={{ padding: 12 }}>
                           {loadingVersions === secret.name ? (
                             <Loader2 className="w-4 h-4 animate-spin text-primary" />
                           ) : (versions[secret.name] || []).length === 0 ? (
@@ -785,7 +782,7 @@ const SquidVeilSecrets = () => {
       )}
 
       {tab === 'tokens' && (
-        <div className="rounded-lg bg-card/50 border border-border overflow-hidden">
+        <div className="sq-card" style={{ padding: 0 }}>
           {loadingTokens ? (
             <div className="flex items-center justify-center py-16">
               <Loader2 className="h-6 w-6 animate-spin text-primary" />
@@ -917,7 +914,7 @@ const SquidVeilSecrets = () => {
                   { label: 'VeilRefs (24h)', value: monitor.activity_24h.veilrefs, icon: Fingerprint, color: 'sky' },
                   { label: 'Failed auth (24h)', value: monitor.activity_24h.failed_auth, icon: ShieldAlert, color: monitor.activity_24h.failed_auth > 0 ? 'red' : 'white' },
                 ] as { label: string; value: number; icon: any; color: string }[]).map(card => (
-                  <div key={card.label} className="rounded-lg bg-card/50 border border-border p-4">
+                  <div key={card.label} className="sq-card">
                     <div className={cn(
                       'flex h-8 w-8 items-center justify-center rounded-lg mb-3',
                       card.color === 'red' ? 'bg-red-500/10 text-red-400' : card.color === 'emerald' ? 'bg-emerald-500/10 text-emerald-400' : card.color === 'sky' ? 'bg-sky-500/10 text-sky-400' : 'bg-primary/10 text-primary',
@@ -973,7 +970,7 @@ const SquidVeilSecrets = () => {
                 </div>
 
                 <div className="space-y-3">
-                  <div className="rounded-lg bg-card/50 border border-border p-5">
+                  <div className="sq-card">
                     <div className="flex items-center gap-2 mb-3">
                       <ShieldCheck className="w-4 h-4 text-emerald-400" />
                       <h3 className="text-sm font-semibold text-foreground">Audit chain</h3>
@@ -993,7 +990,7 @@ const SquidVeilSecrets = () => {
                     </p>
                   </div>
 
-                  <div className="rounded-lg bg-card/50 border border-border p-5">
+                  <div className="sq-card">
                     <div className="flex items-center gap-2 mb-3">
                       <Gauge className="w-4 h-4 text-primary" />
                       <h3 className="text-sm font-semibold text-foreground">Posture</h3>
@@ -1049,7 +1046,7 @@ const SquidVeilSecrets = () => {
               )}
 
               {monitor.recent_events.length > 0 && (
-                <div className="rounded-lg bg-card/50 border border-border p-5">
+                <div className="sq-card">
                   <div className="flex items-center gap-2 mb-3">
                     <History className="w-4 h-4 text-primary" />
                     <h3 className="text-sm font-semibold text-foreground">Recent events</h3>

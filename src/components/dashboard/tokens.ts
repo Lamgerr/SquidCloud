@@ -23,36 +23,22 @@ export const DF = {
   avatar: 'rgba(255,255,255,.14)',
 } as const;
 
-/* The page shell paints one continuous canvas: a cool near-black that lifts
-   towards the top, a whisper of the brand lime in the far corner, a vignette
-   and a film grain. Content sits directly on it — no stacked grey panels. */
+/* The shell paints one flat, matte surface. No glow, no vignette, no grain:
+   depth comes from hairlines and tone steps, and the icons carry the colour. */
 export const CANVAS_CSS = `
 .sq-canvas {
   position: relative; isolation: isolate;
-  background:
-    radial-gradient(1180px 620px at 50% -16%, rgba(255,255,255,.075), transparent 66%),
-    radial-gradient(820px 460px at 94% -6%, rgba(198,255,90,.05), transparent 62%),
-    linear-gradient(180deg, #131315 0%, #0D0D0F 42%, #0A0A0C 100%);
+  background: var(--sa-bg, #090b0a);
 }
 .sq-canvas > * { position: relative; z-index: 1; }
-.sq-canvas::after {
-  content: ''; position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  background: radial-gradient(120% 100% at 50% 0%, transparent 55%, rgba(0,0,0,.42) 100%);
-}
-.sq-canvas > .sq-grain {
-  position: absolute; inset: 0; z-index: 0; pointer-events: none;
-  opacity: .05; mix-blend-mode: overlay;
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.82' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 180px 180px;
-}
-@media (prefers-reduced-transparency: reduce) { .sq-grain { display: none; } }
 `;
 
+/* One opaque surface for menus and sheets. Blur over live content is what
+   makes an interface look like a render, so the panels are solid instead. */
 export const GLASS_CSS =
-  'background:rgba(70,70,74,.55);' +
-  'backdrop-filter:blur(28px) saturate(180%);' +
-  '-webkit-backdrop-filter:blur(28px) saturate(180%);' +
-  'box-shadow:inset 0 1px 1px rgba(255,255,255,.22),inset 0 -1px 1px rgba(255,255,255,.06),0 14px 40px rgba(0,0,0,.45)';
+  'background:#191C1A;' +
+  'border:1px solid rgba(255,255,255,.09);' +
+  'box-shadow:0 22px 44px rgba(0,0,0,.6)';
 
 /* ── Motion: cubic-bezier(.3,1.6,.45,1) for transforms, .2s for colour ── */
 
@@ -124,10 +110,10 @@ export const FILES_CSS = `
 .df-head .df-view { padding: 0 12px; }
 
 /* items */
-.df-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 12px; margin-top: 32px; }
+.df-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 12px; margin-top: 32px; padding-bottom: 96px; }
 .df-grid[data-list] { grid-template-columns: minmax(0, 1fr); gap: 2px; }
 .df-listhead {
-  display: grid; grid-template-columns: 36px minmax(0, 1fr) 116px 92px 34px; gap: 10px;
+  display: grid; grid-template-columns: 36px minmax(0, 1fr) minmax(92px, 132px) 88px 34px; gap: 12px;
   padding: 0 12px 8px; border-bottom: 1px solid ${DF.divider};
   font-size: 11px; letter-spacing: .01em; color: ${DF.textDim};
 }
@@ -142,7 +128,8 @@ export const FILES_CSS = `
   -webkit-touch-callout: none;
 }
 .df-cellb[data-list] {
-  grid-template-columns: 36px minmax(0, 1fr) 116px 92px 34px;
+  grid-template-columns: 36px minmax(0, 1fr) minmax(92px, 132px) 88px 34px;
+  gap: 12px;
   align-content: center; justify-items: start; text-align: left; padding: 8px 12px;
 }
 .df-cellb:hover { background: ${DF.hover}; transform: translateY(-3px); }
@@ -158,7 +145,10 @@ export const FILES_CSS = `
   overflow: hidden; overflow-wrap: anywhere; min-width: 0;
 }
 .df-cellb[data-list] .df-name { -webkit-line-clamp: 1; }
-.df-when, .df-size { color: ${DF.textDim}; font-size: 12.5px; font-variant-numeric: tabular-nums; min-width: 0; white-space: nowrap; }
+.df-when, .df-size {
+  color: ${DF.textDim}; font-size: 12.5px; font-variant-numeric: tabular-nums;
+  min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
 .df-size { text-align: right; }
 .df-listhead > :last-child, .df-listhead > :nth-child(4) { text-align: right; }
 .df-more {
@@ -283,5 +273,102 @@ export const SHELL_CSS = `
 .df-topsearch:focus { background: ${DF.fieldFocus}; box-shadow: inset 0 0 0 1px rgba(255,255,255,.10); }
 @media (prefers-reduced-motion: reduce) {
   .df-topb, .df-topbell, .df-topb-chev, .df-topbar::before { transition: none; }
+}
+`;
+
+/* Every non-files tab reads from this one vocabulary: the same page column,
+   the same quiet buttons, the same hairline rows. Nothing borrows a shadcn
+   card, so the tabs cannot drift from My Files. */
+export const PAGES_CSS = `
+.sq-page {
+  --sq-text: ${DF.text}; --sq-dim: ${DF.textDim};
+  width: 100%; max-width: 1560px; padding: 0 30px 48px;
+  display: flex; flex-direction: column; min-width: 0;
+  font: 13px/1.45 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  color: var(--sq-text);
+}
+.sq-page-body { display: flex; flex-direction: column; gap: 18px; margin-top: 24px; min-width: 0; }
+
+.sq-btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 30px; min-height: 30px; padding: 0 10px;
+  border: 1px solid transparent; border-radius: 8px; background: transparent;
+  color: var(--sq-dim); font: 500 12.5px/1 inherit; letter-spacing: -.004em;
+  cursor: pointer; white-space: nowrap;
+  transition: background-color .18s, color .18s, transform .4s cubic-bezier(.3,1.6,.45,1);
+}
+.sq-btn:hover { background: rgba(255,255,255,.06); color: var(--sq-text); }
+.sq-btn:active { transform: scale(.97); }
+.sq-btn:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: 1px; }
+.sq-btn[data-variant='solid'] { background: #e8e7e1; color: #101210; }
+.sq-btn[data-variant='solid']:hover { background: #f5f4ef; color: #101210; }
+.sq-btn[data-variant='danger'] { color: rgba(229,121,111,.82); }
+.sq-btn[data-variant='danger']:hover { background: rgba(229,121,111,.12); color: #ff9d93; }
+.sq-btn:disabled, .sq-btn[aria-disabled='true'] { opacity: .45; pointer-events: none; }
+
+.sq-tabs { display: inline-flex; align-items: center; gap: 2px; padding: 3px; border-radius: 9px; background: rgba(255,255,255,.045); align-self: flex-start; }
+.sq-tabs > button {
+  height: 26px; padding: 0 10px; border: 0; border-radius: 7px; background: transparent;
+  color: var(--sq-dim); font: 500 12px/1 inherit; cursor: pointer;
+  transition: background-color .18s, color .18s;
+}
+.sq-tabs > button:hover { color: var(--sq-text); }
+.sq-tabs > button[data-active='true'],
+.sq-tabs > button[data-state='active'] { background: rgba(255,255,255,.10); color: var(--sq-text); }
+
+.sq-rows { border-top: 1px solid ${DF.hairline}; }
+.sq-row {
+  display: flex; align-items: center; gap: 14px;
+  width: 100%; text-align: left;
+  padding: 11px 12px; border: 0; border-bottom: 1px solid ${DF.hairline}; border-radius: 8px;
+  background: none; color: inherit; font: inherit; cursor: pointer;
+  transition: background-color .18s;
+}
+.sq-row:hover { background: rgba(255,255,255,.035); }
+.sq-row-main { min-width: 0; flex: 1 1 auto; }
+.sq-row-title { font-size: 13.5px; font-weight: 500; letter-spacing: -.01em; color: var(--sq-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sq-row-meta { margin-top: 3px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sq-dim); min-width: 0; }
+.sq-row-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sq-row-actions { display: flex; align-items: center; gap: 2px; flex: none; }
+.sq-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .45; flex: none; }
+
+.sq-chip {
+  display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: 6px;
+  background: rgba(255,255,255,.07); color: var(--sq-dim);
+  font-size: 10.5px; font-weight: 500; letter-spacing: .06em; text-transform: uppercase;
+}
+.sq-input {
+  height: 32px; padding: 0 10px; border: 1px solid rgba(255,255,255,.08); border-radius: 8px;
+  background: rgba(255,255,255,.04); color: var(--sq-text); font: inherit; font-size: 12.5px;
+  outline: none; transition: border-color .18s, background-color .18s;
+}
+.sq-input::placeholder { color: rgba(255,255,255,.30); }
+.sq-input:focus { border-color: rgba(255,255,255,.22); background: rgba(255,255,255,.06); }
+
+.sq-card { border: 1px solid ${DF.hairline}; border-radius: 10px; padding: 16px 18px; min-width: 0; }
+.sq-card-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--sq-text); }
+.sq-stat-label { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--sq-dim); }
+.sq-stat-value {
+  margin-top: 6px; font-size: 22px; font-weight: 550; letter-spacing: -.02em;
+  color: var(--sq-text); font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+
+.sq-empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 56px 0; text-align: center; color: var(--sq-dim); }
+.sq-empty-title { font-size: 13.5px; font-weight: 600; letter-spacing: -.01em; color: var(--sq-text); }
+.sq-empty-hint { max-width: 40ch; font-size: 12.5px; line-height: 1.5; }
+
+.sq-grid-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 12px; }
+
+/* Legacy Tailwind fills and accents that survive inside a tab collapse into the
+   single surface language, so no page can grow a second card style. */
+.sq-page .bg-card\/50, .sq-page .bg-card\/80, .sq-page .bg-card { background-color: transparent; }
+.sq-page .border-border, .sq-page .border-border\/60, .sq-page .border-border\/70 { border-color: rgba(255,255,255,.07); }
+.sq-page .bg-primary\/10, .sq-page .bg-primary\/15 { background-color: rgba(255,255,255,.05); }
+.sq-page .border-primary\/20 { border-color: rgba(255,255,255,.09); }
+.sq-page .text-primary { color: rgba(255,255,255,.72); }
+.sq-page .hover\:bg-card\/50:hover { background-color: rgba(255,255,255,.035); }
+
+@media (max-width: 900px) {
+  .sq-page { padding: 0 16px 40px; }
 }
 `;

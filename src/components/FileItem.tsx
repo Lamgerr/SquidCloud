@@ -2,6 +2,7 @@ import React, { useState, useRef, useCallback } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { formatBytes, FileItem as FileItemType } from '@/lib/api';
 import { FileText, Image, Video, Music, Archive, File, MoreVertical, Star, Share2 } from '@/lib/icon-map';
+import { EntryIcon } from '@/components/dashboard/file-icons';
 import { cn } from '@/lib/utils';
 import { useIsMobile } from '@/hooks/use-mobile';
 import FileActionMenu from './FileActionMenu';
@@ -57,8 +58,18 @@ const getFileConfig = (name: string, type: string) => {
 const whenOf = (file: FileItemType) => {
   const d = new Date(file.created_at || Date.now());
   if (Number.isNaN(d.getTime())) return { rel: '', exact: '', iso: undefined as string | undefined };
+  const seconds = (Date.now() - d.getTime()) / 1000;
+  const rel = seconds < 0
+    ? formatDistanceToNow(d, { addSuffix: true }).replace('about ', '')
+    : seconds < 45 ? 'just now'
+    : seconds < 3600 ? `${Math.max(1, Math.round(seconds / 60))}m ago`
+    : seconds < 86400 ? `${Math.round(seconds / 3600)}h ago`
+    : seconds < 604800 ? `${Math.round(seconds / 86400)}d ago`
+    : seconds < 2592000 ? `${Math.round(seconds / 604800)}w ago`
+    : seconds < 31536000 ? `${Math.round(seconds / 2592000)}mo ago`
+    : `${Math.round(seconds / 31536000)}y ago`;
   return {
-    rel: formatDistanceToNow(d, { addSuffix: true }).replace('about ', ''),
+    rel,
     exact: d.toLocaleString(),
     iso: d.toISOString(),
   };
@@ -268,8 +279,8 @@ const FileItem: React.FC<FileItemProps> = ({
         data-selected={isSelected ? 'true' : undefined}
         tabIndex={-1}
         className={cn(
-          'group grid grid-cols-[1fr_100px_140px_36px] md:grid-cols-[1fr_110px_150px_100px_36px] items-center px-3 h-10 rounded-[var(--radius-file)] cursor-pointer transition-colors duration-100 select-none border border-transparent',
-          'hover:bg-accent/50',
+          'group grid grid-cols-[1fr_96px_132px_32px] md:grid-cols-[1fr_104px_140px_92px_32px] items-center px-3 h-11 rounded-lg cursor-pointer transition-colors duration-100 select-none border border-transparent',
+          'hover:bg-accent/40',
           isSelected && 'bg-accent border-foreground/40 hover:bg-accent'
         )}
         onClick={handleClick}
@@ -282,16 +293,16 @@ const FileItem: React.FC<FileItemProps> = ({
       >
         <div className="flex items-center gap-3 min-w-0 pr-3">
           {/* Icon swaps for the selection box on hover / in selection mode */}
-          <div className="relative w-7 h-7 shrink-0">
+          <div className="relative w-6 h-6 shrink-0">
             <div
               className={cn(
-                'absolute inset-0 rounded-md bg-muted/50 border border-border/70 flex items-center justify-center transition-opacity duration-100',
+                'absolute inset-0 flex items-center justify-center transition-opacity duration-100',
                 onToggleSelect && (selectionMode || isSelected)
                   ? 'opacity-0'
                   : onToggleSelect ? 'group-hover:opacity-0 group-focus-within:opacity-0' : ''
               )}
             >
-              <IconComponent className="w-3.5 h-3.5 text-muted-foreground" />
+              <EntryIcon size={22} name={file.name} mime={file.type} isFolder={false} />
             </div>
             {onToggleSelect && (
               <div className="absolute inset-0 flex items-center justify-center">
@@ -299,7 +310,7 @@ const FileItem: React.FC<FileItemProps> = ({
               </div>
             )}
           </div>
-          <span className="text-[13px] font-medium text-foreground truncate" title={file.name}>
+          <span className="text-[13.5px] font-medium tracking-[-.01em] text-foreground truncate" title={file.name}>
             {file.name}
           </span>
           {file.shared && (
@@ -310,15 +321,15 @@ const FileItem: React.FC<FileItemProps> = ({
           )}
         </div>
 
-        <span className="text-[11px] text-muted-foreground hidden md:block uppercase tracking-wider font-mono">
+        <span className="text-[10.5px] text-muted-foreground/80 hidden md:block uppercase tracking-[.06em] font-mono">
           {cfg.label}
         </span>
 
-        <time dateTime={when.iso} title={when.exact} className="text-xs text-muted-foreground truncate tabular-nums">
+        <time dateTime={when.iso} title={when.exact} className="text-[12px] text-muted-foreground truncate tabular-nums">
           {when.rel}
         </time>
 
-        <span className="text-xs text-muted-foreground font-mono tabular-nums">
+        <span className="text-[12px] text-muted-foreground text-right tabular-nums">
           {formatBytes(file.size)}
         </span>
 

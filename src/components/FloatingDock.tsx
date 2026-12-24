@@ -712,14 +712,17 @@ export const DOCK_CSS = `
 .sq-dock { right: 32px; left: auto; translate: none; padding: 0; gap: 12px; border-radius: 0;
   background: none; border: 0; -webkit-backdrop-filter: none; backdrop-filter: none; box-shadow: none; }
 .sq-dock .sq-slot > .sq-hit > .sq-face {
-  height: 52px; border-radius: 26px; border: 0;
-  background: rgba(70,70,74,.55);
-  -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
-  box-shadow: inset 0 1px 1px rgba(255,255,255,.22), inset 0 -1px 1px rgba(255,255,255,.06), 0 14px 40px rgba(0,0,0,.45);
+  height: 52px; border-radius: 26px; border: 1px solid rgba(255,255,255,.09);
+  background: #191C1A;
+  box-shadow: 0 14px 34px rgba(0,0,0,.55);
 }
 .sq-dock .sq-pill { padding: 0 24px; gap: 10px; }
 .sq-dock .sq-lab > span { font: 600 14px/1 -apple-system, BlinkMacSystemFont, Inter, sans-serif; letter-spacing: 0; }
-.sq-dock .sq-plus > .sq-hit > .sq-face { width: 52px; background: #F2F2F7; color: #000; box-shadow: 0 14px 40px rgba(0,0,0,.45); }
+.sq-dock .sq-plus > .sq-hit > .sq-face { width: 52px; background: #F2F2F7; color: #000; box-shadow: 0 14px 34px rgba(0,0,0,.55); }
+/* an unavailable action stays quiet: a dim disc, not a white circle at 45% */
+.sq-slot[data-state="off"] .sq-face { opacity: 1; }
+.sq-dock .sq-slot[data-state="off"] > .sq-hit > .sq-face { background: #151817; color: rgba(255,255,255,.38); border-color: rgba(255,255,255,.06); }
+.sq-dock .sq-plus[data-state="off"] > .sq-hit > .sq-face { background: rgba(255,255,255,.07); color: rgba(255,255,255,.40); }
 .sq-dock .sq-slot > .sq-hit > .sq-face::before { display: none; }
 /* idle: the design's "↑ Upload" is one text run, so the glyph steps aside and
    the arrow becomes part of the label; progress states keep the ring/check. */
@@ -729,9 +732,8 @@ export const DOCK_CSS = `
 .sq-dock .sq-plus[data-open="true"] .sq-ico-plus { rotate: 135deg; }
 /* the "+" menu: one glass card above, right-aligned */
 .sq-menu { right: 0; bottom: calc(100% + 12px); align-items: stretch; gap: 2px; padding: 6px;
-  min-width: 208px; border-radius: 20px; background: rgba(70,70,74,.55);
-  -webkit-backdrop-filter: blur(28px) saturate(180%); backdrop-filter: blur(28px) saturate(180%);
-  box-shadow: inset 0 1px 1px rgba(255,255,255,.22), inset 0 -1px 1px rgba(255,255,255,.06), 0 14px 40px rgba(0,0,0,.45); }
+  min-width: 208px; border-radius: 14px; background: #191C1A; border: 1px solid rgba(255,255,255,.09);
+  box-shadow: 0 22px 44px rgba(0,0,0,.6); }
 .sq-dock .sq-item {
   display: flex; align-items: center; min-height: 38px; padding: 0 16px; border-radius: 8px;
   background: transparent; color: #F2F2F7; text-align: left; font-size: 14px; white-space: nowrap;
