@@ -1376,12 +1376,12 @@ export const downloadV4Preview = async (
 
   // Adaptive: fetch one chunk at a time and stop as soon as a complete v4
   // frame can be decrypted. Most previews need only the first chunk.
-  const budget = Math.max(1, Math.min(maxChunks, metadata.chunks.length));
+  const budget = Math.max(1, Math.min(Number(maxChunks) || 1, metadata.chunks.length));
   const fetched: any[] = [];
   for (let i = 0; i < budget; i++) {
     const c = metadata.chunks[i];
-    const data = await downloadChunk(c, 0, options?.shareId);
-    fetched.push({ ...c, index: i, data });
+    // downloadChunk resolves to { index, data } with `data` base64-encoded.
+    fetched.push(await downloadChunk(c, 0, options?.shareId));
     const bytes = fetched.map(x => base64ToArrayBuffer(x.data));
     const total = bytes.reduce((n, b) => n + b.byteLength, 0);
     const joined = new Uint8Array(total);
@@ -1412,7 +1412,18 @@ export const downloadV4Preview = async (
       // Not enough bytes yet — fetch the next chunk.
     }
   }
-  throw new Error('No complete v4 chunk available for preview');
+  // The first chunks held no whole frame (or the index is unusual): fall back to
+  // the full download so the preview still opens, just less instantly.
+  const blob = await downloadFileWithRes54(
+    fileId,
+    options?.shareId ? { shareId: options.shareId } : undefined,
+  );
+  return {
+    blob,
+    totalChunks: metadata.chunks.length,
+    downloadedChunks: metadata.chunks.length,
+    isPartial: false,
+  };
 };
 
 export async function resolveFileKeyForShare(fileId: string, encryptionKey: string | null): Promise<string | null> {

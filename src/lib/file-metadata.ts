@@ -102,7 +102,10 @@ function normaliseChunks(raw: any, fileSize: number): ParsedChunk[] {
         size: asNumber(c?.size) ?? fallbackSize,
         offset: asNumber(c?.offset) ?? index * fallbackSize,
         sha256: asString(c?.sha256) ?? asString(c?.sha) ?? '',
-        repo: asString(c?.repo) ?? asString(c?.bucket) ?? undefined,
+        // `bucket` is a location detail passed alongside `repo`, never a substitute for it:
+        // treating it as the repo sent B2 chunks down the cluster path with a bucket name as
+        // the repository, and every download came back as a network failure.
+        repo: asString(c?.repo) ?? undefined,
         path: asString(c?.path) ?? asString(c?.key) ?? undefined,
         accountId: asNumber(c?.accountId),
         clusterId: asString(c?.clusterId),

@@ -1,14 +1,10 @@
 import React, { useSyncExternalStore } from 'react';
 
 /**
- * File-type icon theme for the My Files browser.
- *
- * One squircle-ish folder and one paper-and-fold document per file type, tinted
- * by a palette (the Pebble colour variants). Icons are drawn here as original
- * vectors — the upstream Pebble icon theme is GPL-3.0 and cannot be bundled
- * into this product — but the palette names and the visual language match it,
- * and every glyph lives in `EMBLEMS`, so real assets can be dropped in later
- * without touching the pages.
+ * Icon theme for the My Files browser: the Pebble folder art for folders and
+ * the theme's own mimetype art for files, both shipped from `public/icons/pebble`
+ * (see the README there for provenance and licence). Nothing is drawn in code,
+ * so the browser never mixes hand-rolled vectors with the theme.
  */
 
 export type PaletteKey =
@@ -100,14 +96,6 @@ export function useIconTheme(): Palette {
   return PALETTES[key] ?? PALETTES[DEFAULT_PALETTE];
 }
 
-const mix = (a: string, b: string, t: number): string => {
-  const parse = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
-  const [r1, g1, b1] = parse(a);
-  const [r2, g2, b2] = parse(b);
-  const c = (x: number, y: number) => Math.round(x + (y - x) * t).toString(16).padStart(2, '0');
-  return `#${c(r1, r2)}${c(g1, g2)}${c(b1, b2)}`;
-};
-
 /* ── File types ───────────────────────────────────────────── */
 
 export type FileKind =
@@ -182,34 +170,6 @@ export function fileKind(name: string, mime?: string | null): FileKind {
   }
   return 'file';
 }
-
-export const KIND_COLOR: Record<FileKind, string> = {
-  folder: '#8E8E93',
-  pdf: '#E5484D',
-  doc: '#2F6FED',
-  sheet: '#1F9D55',
-  slides: '#F76B15',
-  csv: '#12A594',
-  text: '#7C7C82',
-  markdown: '#6E56CF',
-  json: '#C99A06',
-  code: '#0B7285',
-  image: '#8E4EC6',
-  design: '#D6409F',
-  video: '#E93D82',
-  audio: '#F5A524',
-  archive: '#A1704A',
-  font: '#7048E8',
-  database: '#1098AD',
-  app: '#495057',
-  email: '#3E63DD',
-  calendar: '#E8590C',
-  key: '#C9A227',
-  model: '#5C7CFA',
-  map: '#2B8A3E',
-  link: '#4C6EF5',
-  file: '#868E96',
-};
 
 /** Emblems are drawn in a 24×24 box translated to (20,20) on the 64 canvas. */
 const Stroke: React.FC<{
@@ -393,53 +353,29 @@ export const FolderIcon: React.FC<{ size: number; palette: Palette; className?: 
   />
 );
 
-/** Relative luminance, so the emblem stays legible on pale sheets. */
-const luminance = (hex: string): number => {
-  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+/** Pebble mimetype art, one asset per kind (`public/icons/pebble/files`). */
+const FILE_ART: Record<FileKind, string> = {
+  folder: 'file', pdf: 'pdf', doc: 'doc', sheet: 'sheet', slides: 'slides',
+  csv: 'csv', text: 'text', markdown: 'markdown', json: 'json', code: 'code',
+  image: 'image', design: 'design', video: 'video', audio: 'audio',
+  archive: 'archive', font: 'font', database: 'database', app: 'app',
+  email: 'email', calendar: 'file', key: 'key', model: 'model',
+  map: 'image', link: 'link', file: 'file',
 };
 
-const SHEET = 'M16 4h24l15 15v35a6 6 0 0 1-6 6H16a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6z';
-const FOLD = 'M40 4l15 15H46a6 6 0 0 1-6-6z';
-
-/**
- * Documents are cut from the same stock as the folders: a glossy body with a
- * top-lit gradient, a folded corner and a soft inner shadow. The body takes the
- * file type's colour so a sheet is recognisable at 28px in the list view, and
- * the emblem is knocked out in whichever ink reads against it.
- */
 export const FileTypeIcon: React.FC<{ size: number; kind: FileKind; className?: string }> = ({
   size, kind, className,
-}) => {
-  const key = kind === 'folder' ? 'file' : kind;
-  const base = KIND_COLOR[key] ?? KIND_COLOR.file;
-  const gid = `df-sheet-${key}`;
-  const sid = `df-sheet-shade-${key}`;
-  const ink = luminance(base) > 0.56 ? mix(base, '#000000', 0.74) : '#ffffff';
-  return (
-    <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden="true" focusable="false" className={className} style={{ flex: 'none' }}>
-      <defs>
-        <linearGradient id={gid} x1="0" y1="0" x2="0.28" y2="1">
-          <stop offset="0" stopColor={mix('#ffffff', base, 0.52)} />
-          <stop offset="0.52" stopColor={mix('#ffffff', base, 0.12)} />
-          <stop offset="1" stopColor={base} />
-        </linearGradient>
-        <linearGradient id={sid} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0.5" stopColor="rgba(0,0,0,0)" />
-          <stop offset="1" stopColor="rgba(0,0,0,.24)" />
-        </linearGradient>
-      </defs>
-      <g>
-        <path d={SHEET} fill={`url(#${gid})`} />
-        <path d={SHEET} fill={`url(#${sid})`} />
-        <path d={SHEET} fill="none" stroke={mix(base, '#000000', 0.22)} strokeWidth="1" />
-        <path d={FOLD} fill={mix(base, '#000000', 0.34)} />
-        <path d="M18 7.2h16" stroke="rgba(255,255,255,.5)" strokeWidth="1.7" strokeLinecap="round" />
-        {EMBLEMS[key]?.(ink)}
-      </g>
-    </svg>
-  );
-};
+}) => (
+  <img
+    src={`/icons/pebble/files/${FILE_ART[kind] ?? 'file'}.svg`}
+    width={size}
+    height={size}
+    alt=""
+    draggable={false}
+    className={className}
+    style={{ flex: 'none', display: 'block' }}
+  />
+);
 
 /** One icon per entry, so pages do not branch on folder-vs-file. */
 export const EntryIcon: React.FC<{
