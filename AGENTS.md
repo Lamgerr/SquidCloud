@@ -116,3 +116,13 @@ One surface language now covers every sidebar tab, not just My Files:
   grid cells wrap mid-word.
 - `.sa-code.inline code` needs `flex: 1 1 auto; min-width: 0` for long URLs,
   otherwise `CopyLine` overflows its panel on the Developer API page.
+- Full-screen overlays are the same trap in `dvh`: `.pv-root` (preview modal)
+  is `calc(100dvh / var(--sq-scale, 1))`, not `100dvh`, or its bottom edge
+  hangs below the window.
+- `src/components/ui/input.tsx` must stay a `React.forwardRef`: `CbCode` calls
+  `searchInputRef.current.focus()`, and React 18 drops `ref` on plain function
+  components (console warning, focus silently lost).
+- `shellScrolled` (the frosted top bar) is driven by `onScroll` on the `<main>`
+  scroller, not a `useEffect` bound once to `mainScrollRef`: the desktop layout
+  mounts after the first commit, so the ref was null and the listener never
+  attached — the bar stayed flat no matter how far the page scrolled.
