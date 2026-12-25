@@ -4,20 +4,19 @@ import { Github, ShieldCheck, ArrowUpRight } from 'lucide-react';
 import SquidLogo from '@/components/ui/SquidLogo';
 
 /* ════════════════════════════════════════════════════════════════
-   SHARED FOOTER — sapphire system. Same routes and labels as before;
-   the GitHub mark now points at the real repository.
+   SHARED FOOTER — house monochrome. Same routes and labels as before;
+   the GitHub mark points at the real repository.
    ════════════════════════════════════════════════════════════════ */
 
 const REPO = 'https://github.com/Lamgerr/SquidCloud';
 
 const C = {
-  canvas: '#05070f',
-  hair: 'rgba(255,255,255,0.09)',
-  paper: '#eef1fb',
-  dim: '#98a2c0',
-  faint: '#6b7597',
-  sapphire: '#8fa7ff',
-  cyan: '#38d9f0',
+  canvas: '#0a0a0a',
+  hair: 'rgba(255,255,255,0.08)',
+  paper: '#f5f5f7',
+  dim: '#a1a1a6',
+  faint: '#6e6e73',
+  accent: '#f5f5f7',
 };
 
 const DISPLAY = { fontFamily: 'Manrope, system-ui, sans-serif' };
@@ -61,7 +60,7 @@ export default function Footer() {
     >
       <style>{`
         .sqf-glow { position:absolute; inset:auto -20% -70% -20%; height:420px; pointer-events:none;
-          background: radial-gradient(closest-side, rgba(79,107,255,.28), transparent 72%); filter: blur(4px); }
+          background: radial-gradient(closest-side, rgba(255,255,255,.10), transparent 72%); filter: blur(4px); }
         .sqf-pulse { animation: sqf-pulse 2.4s ease-in-out infinite; }
         @keyframes sqf-pulse { 0%,100% { opacity:1; } 50% { opacity:.3; } }
         .sqf-link { color:${C.dim}; transition: color .18s ease, transform .18s ease; display:inline-block; }
@@ -69,7 +68,7 @@ export default function Footer() {
         .sqf-chip { display:inline-flex; align-items:center; gap:8px; height:34px; padding:0 14px; border-radius:99px;
           border:1px solid ${C.hair}; color:${C.dim}; font-size:12.5px; font-weight:600;
           transition: color .18s ease, border-color .18s ease, background .18s ease; }
-        .sqf-chip:hover { color:${C.paper}; border-color: rgba(143,167,255,.45); background: rgba(79,107,255,.12); }
+        .sqf-chip:hover { color:${C.paper}; border-color: rgba(255,255,255,.28); background: rgba(255,255,255,.07); }
         .sqf-wrap { width:100%; max-width:1180px; margin-inline:auto; padding:56px 24px; }
         .sqf-chips { display:flex; flex-wrap:wrap; align-items:center; gap:8px; }
         .sqf-bottom { display:flex; flex-direction:column; align-items:flex-start; gap:14px;
@@ -85,14 +84,14 @@ export default function Footer() {
         <div className="grid gap-10 md:grid-cols-[1.5fr_repeat(3,1fr)]">
           <div className="flex flex-col gap-5">
             <Link to="/" className="flex items-center gap-3" aria-label="SquidCloud home">
-              <SquidLogo size={30} />
+              <SquidLogo size={30} mono />
               <span className="text-[17px] font-bold tracking-[-0.02em]" style={DISPLAY}>SquidCloud</span>
             </Link>
             <p className="max-w-[290px] text-[13.5px] leading-relaxed" style={{ color: C.dim }}>
               Cloud storage that can't read your files. Encrypted on your device, before anything uploads.
             </p>
             <p className="flex items-center gap-2 text-[10px] uppercase tracking-[0.2em]" style={{ ...MONO, color: C.faint }}>
-              <span className="sqf-pulse inline-block h-1.5 w-1.5 rounded-full" style={{ background: C.cyan }} />
+              <span className="sqf-pulse inline-block h-1.5 w-1.5 rounded-full" style={{ background: C.accent }} />
               Zero-knowledge · server keys: none
             </p>
             <div className="sqf-chips">
@@ -128,7 +127,7 @@ export default function Footer() {
           <div className="sqf-bottom-row">
             <Link to="/terms" className="sqf-link">Terms</Link>
             <Link to="/privacy" className="sqf-link">Privacy</Link>
-            <a href={REPO} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5" style={{ color: C.sapphire }}>
+            <a href={REPO} target="_blank" rel="noreferrer noopener" className="inline-flex items-center gap-1.5" style={{ color: C.accent }}>
               GitHub <ArrowUpRight size={13} />
             </a>
           </div>

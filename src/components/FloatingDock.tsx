@@ -717,7 +717,7 @@ export const DOCK_CSS = `
   box-shadow: 0 14px 34px rgba(0,0,0,.55);
 }
 .sq-dock .sq-pill { padding: 0 24px; gap: 10px; }
-.sq-dock .sq-lab > span { font: 600 14px/1 -apple-system, BlinkMacSystemFont, Inter, sans-serif; letter-spacing: 0; }
+.sq-dock .sq-lab > span { font: 600 14px/1 var(--font-ui); letter-spacing: 0; }
 .sq-dock .sq-plus > .sq-hit > .sq-face { width: 52px; background: #F2F2F7; color: #000; box-shadow: 0 14px 34px rgba(0,0,0,.55); }
 /* an unavailable action stays quiet: a dim disc, not a white circle at 45% */
 .sq-slot[data-state="off"] .sq-face { opacity: 1; }
@@ -728,7 +728,7 @@ export const DOCK_CSS = `
    the arrow becomes part of the label; progress states keep the ring/check. */
 .sq-dock .sq-slot[data-state="idle"] .sq-glyph { display: none; }
 .sq-dock .sq-slot[data-state="idle"] .sq-lab > span::before { content: '↑ '; }
-.sq-dock .sq-ico-plus { transition: rotate .45s cubic-bezier(.3,1.6,.45,1), color .2s; }
+.sq-dock .sq-ico-plus { transition: rotate .45s var(--ease-out), color .2s; }
 .sq-dock .sq-plus[data-open="true"] .sq-ico-plus { rotate: 135deg; }
 /* the "+" menu: one glass card above, right-aligned */
 .sq-menu { right: 0; bottom: calc(100% + 12px); align-items: stretch; gap: 2px; padding: 6px;

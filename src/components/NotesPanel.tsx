@@ -35,7 +35,7 @@ interface NotesPanelProps {
 const NP_CSS = `
 .np { display:flex; flex-direction:column; height:100%; min-height:0;
   background:#111312; color:#F5F5F7;
-  font:13px/1.5 -apple-system, BlinkMacSystemFont, Inter, sans-serif; }
+  font:13px/1.5 var(--font-ui); }
 .np-head { display:flex; align-items:center; gap:11px; padding:14px 14px 12px 16px; flex:none;
   border-bottom:1px solid rgba(255,255,255,.07); }
 .np-mark { display:flex; align-items:center; justify-content:center; width:32px; height:32px; flex:none;
@@ -52,7 +52,7 @@ const NP_CSS = `
   background:rgba(255,255,255,.08); box-shadow:inset 0 0 0 1px rgba(255,255,255,.05); }
 .np-ico { display:inline-flex; align-items:center; justify-content:center; width:28px; height:28px;
   flex:none; border:0; border-radius:8px; background:transparent; cursor:pointer;
-  color:rgba(255,255,255,.5); transition:background-color .18s, color .18s, transform .3s cubic-bezier(.3,1.6,.45,1); }
+  color:rgba(255,255,255,.5); transition:background-color .18s, color .18s, transform .3s var(--ease-out); }
 .np-ico:hover { background:rgba(255,255,255,.08); color:#fff; }
 .np-ico:active { transform:scale(.94); }
 .np-ico:focus-visible { outline:1px solid rgba(255,255,255,.35); outline-offset:2px; }
@@ -78,7 +78,7 @@ const NP_CSS = `
 .np-add { display:inline-flex; align-items:center; gap:5px; height:28px; padding:0 12px;
   border:1px solid rgba(255,255,255,.14); border-radius:8px; cursor:pointer;
   background:rgba(255,255,255,.1); color:#fff; font:600 11.5px/1 inherit;
-  transition:background-color .18s, opacity .18s, transform .3s cubic-bezier(.3,1.6,.45,1); }
+  transition:background-color .18s, opacity .18s, transform .3s var(--ease-out); }
 .np-add:hover:not(:disabled) { background:rgba(255,255,255,.17); }
 .np-add:active:not(:disabled) { transform:scale(.96); }
 .np-add:disabled { opacity:.38; cursor:default; }

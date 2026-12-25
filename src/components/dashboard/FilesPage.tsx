@@ -36,6 +36,7 @@ export interface FilesPageProps {
   sortBy: string;
   onSortChange: (v: string) => void;
   onGoBack: () => void;
+  onNavigateToFolder?: (path: string) => void;
   onOpenFolder: (f: FolderItem) => void;
   onOpenFolderInCbCode: (f: FolderItem) => void;
   onFileClick: (f: FileItemType) => void;
@@ -113,7 +114,7 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
   const {
     loading, error, currentFolder, folderName, searchQuery,
     filteredFolders, filteredFiles, viewMode, setViewMode, sortBy, onSortChange,
-    onGoBack, onOpenFolder, onOpenFolderInCbCode, onFileClick, onOpenFileInCbCode,
+    onGoBack, onNavigateToFolder, onOpenFolder, onOpenFolderInCbCode, onFileClick, onOpenFileInCbCode,
     onFileDownload, onFileDelete, onFileShare, onFileMoveToFolder,
     onFolderDelete, onFolderMove, onFolderShare, onRefresh,
     selectionMode, selectedFiles, onToggleSelection, onToggleSelect, onSelectAll,
@@ -313,6 +314,27 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
               </button>
             )}
             <div className="df-head-t">
+              {currentFolder && (
+                <nav className="df-crumbs" aria-label="Folder path">
+                  <button type="button" onClick={() => onNavigateToFolder?.('')}>All files</button>
+                  {currentFolder.split('/').filter(Boolean).map((seg, i, all) => {
+                    const path = all.slice(0, i + 1).join('/');
+                    const last = i === all.length - 1;
+                    return (
+                      <span key={path}>
+                        <span className="df-crumb-sep" aria-hidden="true">/</span>
+                        <button
+                          type="button"
+                          aria-current={last ? 'page' : undefined}
+                          onClick={() => onNavigateToFolder?.(path)}
+                        >
+                          {seg}
+                        </button>
+                      </span>
+                    );
+                  })}
+                </nav>
+              )}
               <h1 key={`t-${currentFolder}`} className="df-title df-in-title">{folderName}</h1>
               <p className="df-sub">
                 {loading ? 'Loading…' : `${total} ${total === 1 ? 'item' : 'items'}`}

@@ -7,28 +7,38 @@ import { useToast } from '@/hooks/use-toast';
 import { cn } from '@/lib/utils';
 
 const SC_CSS = `
-.sc-actions{display:flex;justify-content:center;margin-bottom:20px}
-.sc-new{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 14px;
-  border:1px solid var(--sa-line,#1f2221);border-radius:8px;
-  background:var(--sa-bg-2,#0e1110);color:var(--sa-text,#e8e7e1);
-  font:400 12px/1 var(--sa-f,-apple-system,sans-serif);cursor:pointer}
-.sc-new:hover{background:var(--sa-bg-3,#141816)}
-.sc-new svg{width:15px;height:15px}
+/* One primary, one secondary — the same shapes the dashboard header uses. */
+.sc-new{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;
+  border:1px solid transparent;border-radius:9px;
+  background:var(--sa-text,#f5f5f7);color:#0a0a0a;
+  font:600 12.5px/1 var(--sa-f,-apple-system,sans-serif);cursor:pointer;
+  box-shadow:0 8px 20px -12px rgba(0,0,0,.9)}
+.sc-new:hover{background:#fff}
+.sc-new svg{width:13px;height:13px;opacity:.8}
 .sc-skeleton{padding:16px;display:grid;gap:1px}
 .sc-skeleton>div{height:56px;border-radius:8px;background:var(--sa-bg-2,#0e1110);animation:sc-pulse 1.4s ease-in-out infinite}
 @keyframes sc-pulse{0%,100%{opacity:1}50%{opacity:.45}}
+/* An empty tab still has to answer "what now?". The panel holds the answer
+   instead of letting the copy float in the middle of an empty page. */
 .sc-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;
-  padding:88px 24px;text-align:center}
-.sc-empty-mark{display:grid;place-items:center;width:48px;height:48px;margin-bottom:16px;
-  border:1px solid var(--sa-line,#1f2221);border-radius:12px;color:var(--sa-mute,#8d8f89)}
-.sc-empty-mark svg{width:20px;height:20px}
-.sc-empty-t{margin:0 0 4px;font-size:14px;font-weight:400;color:var(--sa-text,#e8e7e1)}
-.sc-empty-s{margin:0 0 24px;max-width:380px;font-size:12px;line-height:1.6;color:var(--sa-mute,#8d8f89)}
+  max-width:460px;margin:8px 0 0;padding:44px 32px;text-align:center;
+  border:1px solid var(--sa-line,#1f2221);border-radius:14px;background:rgba(255,255,255,.012)}
+.sc-empty-mark{display:grid;place-items:center;width:44px;height:44px;margin-bottom:16px;
+  border:1px solid var(--sa-line,#1f2221);border-radius:11px;color:var(--sa-mute,#8d8f89)}
+.sc-empty-mark svg{width:19px;height:19px}
+.sc-empty-t{margin:0 0 5px;font-size:14px;font-weight:500;color:var(--sa-text,#e8e7e1)}
+.sc-empty-s{margin:0 0 22px;max-width:360px;font-size:12px;line-height:1.6;color:var(--sa-mute,#8d8f89)}
 .sc-empty-actions{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}
-.sc-docs{display:inline-flex;align-items:center;height:34px;padding:0 14px;
-  border:1px solid var(--sa-line,#1f2221);border-radius:8px;background:transparent;
-  color:var(--sa-mute,#8d8f89);font:400 12px/1 var(--sa-f,-apple-system,sans-serif);cursor:pointer}
-.sc-docs:hover{color:var(--sa-text,#e8e7e1);background:var(--sa-bg-2,#0e1110)}
+.sc-empty-primary{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 12px;
+  border:1px solid transparent;border-radius:9px;background:#f5f5f7;color:#0a0a0a;
+  font:600 12px/1 var(--font-ui);cursor:pointer}
+.sc-empty-primary svg{width:13px;height:13px}
+.sc-empty-primary:hover{background:#fff}
+.sc-docs{display:inline-flex;align-items:center;height:30px;padding:0 10px;
+  border:1px solid rgba(255,255,255,.075);border-radius:9px;background:rgba(255,255,255,.028);
+  color:rgba(255,255,255,.66);font:500 12px/1 var(--font-ui);cursor:pointer}
+.sc-docs:hover{color:var(--sa-text,#f5f5f7);background:rgba(255,255,255,.07);border-color:rgba(255,255,255,.13)}
+.sc-docs:focus-visible,.sc-empty-primary:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
 .sc-list{border:1px solid var(--sa-line,#1f2221);border-radius:14px;overflow:hidden}
 .sc-row{display:flex;align-items:center;gap:12px;padding:0 16px;height:56px;
   border-bottom:1px solid var(--sa-line,#1f2221);cursor:pointer;outline:none}
@@ -135,17 +145,15 @@ const Scripts: React.FC = () => {
       title="SquidActions"
       subtitle={`${scripts.length} pipelines · ${totalRuns} runs`}
       wide
-    >
-      <style>{SC_CSS}</style>
-      <div className="sc-actions">
-        <button
-          onClick={() => navigate('/scripts/new')}
-          className="sc-new"
-        >
+      bare
+      actions={
+        <button onClick={() => navigate('/scripts/new')} className="sc-new">
           <Plus />
           New pipeline
         </button>
-      </div>
+      }
+    >
+      <style>{SC_CSS}</style>
 
       {loading && (
         <div className="sc-skeleton">
@@ -163,11 +171,9 @@ const Scripts: React.FC = () => {
             Automate your storage — move files, send notifications, and run workflows when events happen.
           </p>
           <div className="sc-empty-actions">
-            <button
-              onClick={() => navigate('/scripts/new')}
-              className="sc-new"
-            >
-              <Plus /> New pipeline
+            <button onClick={() => navigate('/scripts/new')} className="sc-empty-primary">
+              <Plus />
+              New pipeline
             </button>
             <button
               onClick={() => window.open('/docs/squidactions-ai-skill.md', '_blank')}

@@ -1,18 +1,30 @@
-/* Global consistency layer for every route except /, /pricing and /checkout.
-   Scoped by [data-sq-clean="on"] set in App.tsx. It neutralises the hardcoded
-   GitHub/navy palettes and white tints, and enforces the same quiet monochrome
-   language used by Auth, Dashboard and AccountSettings. */
+/* One visual language for every route (scoped by [data-sq-clean="on"] in App.tsx).
+   ─────────────────────────────────────────────────────────────────────────────
+   This layer exists for exactly one job: legacy screens still hardcode the old
+   GitHub/navy hex colours and white tints from before the design system. It maps
+   those literals onto the neutral tokens.
+
+   It deliberately does NOT touch:
+     · semantic tokens (bg-primary / text-primary / border-primary, destructive)
+     · radii, shadows, heading weight, padding
+   Those belong to the component and to the token sheet in index.css. Overriding
+   them here is what made one screen's buttons look nothing like another's.
+   ───────────────────────────────────────────────────────────────────────────── */
 
 :root[data-sq-clean="on"] {
-  --ap-bg: var(--sa-bg, #090b0a);
-  --ap-bg-2: var(--sa-bg-2, #0e1110);
-  --ap-bg-3: var(--sa-bg-3, #141816);
-  --ap-bg-4: var(--sa-bg-4, #1b201d);
-  --ap-ink: var(--sa-text, #e8e7e1);
-  --ap-mute: var(--sa-mute, #8d8f89);
-  --ap-dim: var(--sa-dim, #62655f);
-  --ap-line: var(--sa-line, #1f2221);
-  --ap-rim: var(--sa-rim, #2f3230);
+  --ap-bg: var(--sa-bg, #0a0a0a);
+  --ap-bg-2: var(--sa-bg-2, #111111);
+  --ap-bg-3: var(--sa-bg-3, #171717);
+  --ap-bg-4: var(--sa-bg-4, #1e1e1e);
+  --ap-ink: var(--sa-text, #f5f5f7);
+  --ap-ink-2: var(--sa-text-2, #c3c3c9);
+  --ap-mute: var(--sa-mute, #8d8d92);
+  --ap-dim: var(--sa-dim, #626267);
+  --ap-line: var(--sa-line, #242424);
+  --ap-rim: var(--sa-line-2, #333333);
+  --ap-ok: var(--sa-ok, #7ec699);
+  --ap-warn: var(--sa-warn, #d9b26a);
+  --ap-err: var(--sa-err, #e5796f);
   color-scheme: dark;
 }
 
@@ -38,15 +50,13 @@
   background-color: var(--ap-bg-3) !important;
 }
 
-/* Blue / violet / green accents -> neutral. Status dots keep their meaning but
-   are desaturated to the house ink. */
+/* Decorative hues (blue / sky / violet / purple) -> house ink. These were never
+   semantic, they were the old brand palette leaking through. */
 :root[data-sq-clean="on"] [class*="bg-blue-"],
 :root[data-sq-clean="on"] [class*="bg-sky-"],
+:root[data-sq-clean="on"] [class*="bg-indigo-"],
 :root[data-sq-clean="on"] [class*="bg-violet-"],
 :root[data-sq-clean="on"] [class*="bg-purple-"],
-:root[data-sq-clean="on"] [class*="bg-emerald-"],
-:root[data-sq-clean="on"] [class*="bg-green-"],
-:root[data-sq-clean="on"] [class*="bg-primary"],
 :root[data-sq-clean="on"] [class*="bg-[#58"],
 :root[data-sq-clean="on"] [class*="bg-[#4F"] {
   background-color: var(--ap-bg-4) !important;
@@ -55,198 +65,85 @@
 }
 :root[data-sq-clean="on"] [class*="text-blue-"],
 :root[data-sq-clean="on"] [class*="text-sky-"],
+:root[data-sq-clean="on"] [class*="text-indigo-"],
 :root[data-sq-clean="on"] [class*="text-violet-"],
 :root[data-sq-clean="on"] [class*="text-purple-"],
-:root[data-sq-clean="on"] [class*="text-emerald-"],
-:root[data-sq-clean="on"] [class*="text-green-"],
-:root[data-sq-clean="on"] [class*="text-white/"],
 :root[data-sq-clean="on"] [class*="text-[#58"],
-:root[data-sq-clean="on"] [class*="text-[#4F"],
-:root[data-sq-clean="on"] [class*="text-primary"] {
-  color: var(--ap-ink) !important;
+:root[data-sq-clean="on"] [class*="text-[#4F"] {
+  color: var(--ap-ink-2) !important;
 }
 :root[data-sq-clean="on"] [class*="border-blue-"],
 :root[data-sq-clean="on"] [class*="border-sky-"],
+:root[data-sq-clean="on"] [class*="border-indigo-"],
 :root[data-sq-clean="on"] [class*="border-violet-"],
 :root[data-sq-clean="on"] [class*="border-purple-"],
-:root[data-sq-clean="on"] [class*="border-emerald-"],
-:root[data-sq-clean="on"] [class*="border-green-"],
-:root[data-sq-clean="on"] [class*="border-white/"],
 :root[data-sq-clean="on"] [class*="border-[#2"],
-:root[data-sq-clean="on"] [class*="border-[#3"],
-:root[data-sq-clean="on"] [class*="border-primary"] {
+:root[data-sq-clean="on"] [class*="border-[#3"] {
   border-color: var(--ap-line) !important;
 }
 
-/* Generic text neutrals. */
+/* Status hues keep their meaning, at house saturation. Flattening them (as this
+   file used to) is why "connected" and "failed" read the same. */
+:root[data-sq-clean="on"] [class*="text-green-"],
+:root[data-sq-clean="on"] [class*="text-emerald-"] { color: var(--ap-ok) !important; }
+:root[data-sq-clean="on"] [class*="text-red-"] { color: var(--ap-err) !important; }
+:root[data-sq-clean="on"] [class*="text-amber-"],
+:root[data-sq-clean="on"] [class*="text-yellow-"] { color: var(--ap-warn) !important; }
+:root[data-sq-clean="on"] [class*="bg-green-"],
+:root[data-sq-clean="on"] [class*="bg-emerald-"] {
+  background-color: rgba(126, 198, 153, 0.16) !important;
+  color: var(--ap-ok) !important;
+}
+:root[data-sq-clean="on"] [class*="bg-red-"] {
+  background-color: rgba(229, 121, 111, 0.16) !important;
+  color: var(--ap-err) !important;
+}
+:root[data-sq-clean="on"] [class*="bg-amber-"],
+:root[data-sq-clean="on"] [class*="bg-yellow-"] {
+  background-color: rgba(217, 178, 106, 0.16) !important;
+  color: var(--ap-warn) !important;
+}
+
+/* Literal whites used on dark surfaces (legacy `text-[#E8E7E1]` etc). */
+:root[data-sq-clean="on"] [class*="text-[#E"],
+:root[data-sq-clean="on"] [class*="text-[#F"] {
+  color: var(--ap-ink) !important;
+}
 :root[data-sq-clean="on"] [class*="text-[#8"],
 :root[data-sq-clean="on"] [class*="text-[#7"],
-:root[data-sq-clean="on"] [class*="text-[#4"],
-:root[data-sq-clean="on"] [class*="text-muted-foreground"] {
+:root[data-sq-clean="on"] [class*="text-[#6"] {
   color: var(--ap-mute) !important;
-}
-
-/* Cards/panels: one hairline, one tier, no stacked glass. */
-:root[data-sq-clean="on"] :is([class*="rounded-xl"], [class*="rounded-2xl"], [class*="rounded-3xl"], [class*="rounded-[20px]"]) {
-  border-radius: 16px !important;
-}
-:root[data-sq-clean="on"] :is([class*="shadow-sm"], [class*="shadow-lg"], [class*="shadow-2xl"], [class*="shadow-["] ) {
-  box-shadow: none !important;
-}
-
-/* One focus treatment everywhere. */
-:root[data-sq-clean="on"] :is(button, a, input, select, textarea, [role="button"], [role="tab"]):focus-visible {
-  outline: 1px solid var(--ap-ink) !important;
-  outline-offset: 2px !important;
-}
-
-/* Quiet headings. */
-:root[data-sq-clean="on"] :is(h1, h2, h3) {
-  font-weight: 400 !important;
-  letter-spacing: -0.03em !important;
 }
 
 /* Preserve functional exceptions: QR tile must stay scannable. */
 :root[data-sq-clean="on"] .tv-qr-card { background: #fff !important; }
 
-/* Literal fallbacks: tokens are not guaranteed on pages that don't mount AppTheme. */
-:root[data-sq-clean="on"] [class*="bg-[#58"],
-:root[data-sq-clean="on"] [class*="hover:bg-[#58"],
-:root[data-sq-clean="on"] [class*="bg-[#4F"],
-:root[data-sq-clean="on"] [class*="bg-blue-"],
-:root[data-sq-clean="on"] [class*="bg-primary"] {
-  background-color: #1b201d !important;
-  color: #e8e7e1 !important;
-}
-:root[data-sq-clean="on"] [class*="text-white"],
-:root[data-sq-clean="on"] [class*="text-[#E"],
-:root[data-sq-clean="on"] [class*="text-[#F"] {
-  color: #e8e7e1 !important;
-}
-:root[data-sq-clean="on"] [class*="border-white"],
-:root[data-sq-clean="on"] [class*="border-[#2"],
-:root[data-sq-clean="on"] [class*="border-[#3"] {
-  border-color: #1f2221 !important;
-}
-
-/* Final literal mapping - last wins, avoids any theme token resolution. */
-:root[data-sq-clean="on"] [class*="bg-[#0"],
-:root[data-sq-clean="on"] [class*="bg-[#1"],
-:root[data-sq-clean="on"] [class*="bg-black/"],
-:root[data-sq-clean="on"] [class*="bg-card"],
-:root[data-sq-clean="on"] [class*="bg-white/"],
-:root[data-sq-clean="on"] [class*="bg-muted/"] {
-  background-color: #0e1110 !important;
-  background-image: none !important;
-}
-:root[data-sq-clean="on"] [class*="bg-white"]:not(.tv-qr-card) {
-  background-color: #141816 !important;
-}
-
-/* ── Content-page layouts: calm, centred, one hairline, no stacked boxes ── */
-:root[data-sq-clean="on"]:is(
-  [data-sq-page="help"], [data-sq-page="cli"], [data-sq-page="squidfs"],
-  [data-sq-page="support"], [data-sq-page="terms"], [data-sq-page="privacy"],
-  [data-sq-page="legal"], [data-sq-page="signals"], [data-sq-page="storage"],
-  [data-sq-page="scripts"], [data-sq-page="webhooks"], [data-sq-page="extensions"],
-  [data-sq-page="beta"], [data-sq-page="profile"], [data-sq-page="repo"],
-  [data-sq-page="workspace"], [data-sq-page="r"], [data-sq-page="s"],
-  [data-sq-page="share"], [data-sq-page="file"], [data-sq-page="embed"],
-  [data-sq-page="cc"], [data-sq-page="analytics"], [data-sq-page="security"]
-) body {
-  background-image: none !important;
-}
-:root[data-sq-clean="on"]:is(
-  [data-sq-page="help"], [data-sq-page="cli"], [data-sq-page="squidfs"],
-  [data-sq-page="support"], [data-sq-page="terms"], [data-sq-page="privacy"],
-  [data-sq-page="legal"], [data-sq-page="signals"], [data-sq-page="storage"],
-  [data-sq-page="scripts"], [data-sq-page="webhooks"], [data-sq-page="extensions"],
-  [data-sq-page="beta"], [data-sq-page="profile"], [data-sq-page="repo"],
-  [data-sq-page="workspace"], [data-sq-page="r"], [data-sq-page="s"],
-  [data-sq-page="share"], [data-sq-page="file"], [data-sq-page="embed"],
-  [data-sq-page="cc"], [data-sq-page="analytics"], [data-sq-page="security"]
-) [class*="rounded-xl"],
-:root[data-sq-clean="on"]:is(
-  [data-sq-page="help"], [data-sq-page="cli"], [data-sq-page="squidfs"],
-  [data-sq-page="support"], [data-sq-page="terms"], [data-sq-page="privacy"],
-  [data-sq-page="legal"], [data-sq-page="signals"], [data-sq-page="storage"],
-  [data-sq-page="scripts"], [data-sq-page="webhooks"], [data-sq-page="extensions"],
-  [data-sq-page="beta"], [data-sq-page="profile"], [data-sq-page="repo"],
-  [data-sq-page="workspace"], [data-sq-page="r"], [data-sq-page="s"],
-  [data-sq-page="share"], [data-sq-page="file"], [data-sq-page="embed"],
-  [data-sq-page="cc"], [data-sq-page="analytics"], [data-sq-page="security"]
-) [class*="rounded-2xl"] {
-  border: 1px solid #1f2221 !important;
-  background-color: #0e1110 !important;
-  box-shadow: none !important;
-}
-:root[data-sq-clean="on"]:is(
-  [data-sq-page="help"], [data-sq-page="cli"], [data-sq-page="squidfs"],
-  [data-sq-page="support"], [data-sq-page="terms"], [data-sq-page="privacy"],
-  [data-sq-page="legal"], [data-sq-page="signals"], [data-sq-page="storage"],
-  [data-sq-page="scripts"], [data-sq-page="webhooks"], [data-sq-page="extensions"],
-  [data-sq-page="beta"], [data-sq-page="profile"], [data-sq-page="repo"],
-  [data-sq-page="workspace"], [data-sq-page="r"], [data-sq-page="s"],
-  [data-sq-page="share"], [data-sq-page="file"], [data-sq-page="embed"],
-  [data-sq-page="cc"]
-) [class*="p-5"],
-:root[data-sq-clean="on"]:is(
-  [data-sq-page="help"], [data-sq-page="cli"], [data-sq-page="squidfs"],
-  [data-sq-page="support"], [data-sq-page="terms"], [data-sq-page="privacy"],
-  [data-sq-page="legal"], [data-sq-page="signals"], [data-sq-page="storage"],
-  [data-sq-page="scripts"], [data-sq-page="webhooks"], [data-sq-page="extensions"],
-  [data-sq-page="beta"], [data-sq-page="profile"], [data-sq-page="repo"],
-  [data-sq-page="workspace"], [data-sq-page="r"], [data-sq-page="s"],
-  [data-sq-page="share"], [data-sq-page="file"], [data-sq-page="embed"],
-  [data-sq-page="cc"]
-) [class*="p-6"] {
-  padding: 20px !important;
-}
-
-/* Dialog backdrops must stay translucent - earlier opaque mapping flattened them. */
+/* Dialog backdrops must stay translucent. */
 :root[data-sq-clean="on"] [class*="fixed"][class*="inset-0"][class*="bg-black/"] {
-  background-color: rgba(3, 4, 3, 0.62) !important;
-  backdrop-filter: blur(6px) !important;
-  -webkit-backdrop-filter: blur(6px) !important;
+  background-color: rgba(0, 0, 0, 0.66) !important;
+  backdrop-filter: blur(8px) !important;
+  -webkit-backdrop-filter: blur(8px) !important;
 }
 
-/* Inputs get a quiet hairline, never a bright white focus ring. */
-:root[data-sq-clean="on"] :is(input, textarea, select):focus,
-:root[data-sq-clean="on"] :is(input, textarea, select):focus-visible {
-  outline: none !important;
-  box-shadow: none !important;
+/* One focus treatment. Visible, quiet, never removed. */
+:root[data-sq-clean="on"] :is(button, a, [role="button"], [role="tab"], [role="menuitem"]):focus-visible {
+  outline: 2px solid hsl(var(--ring) / 0.8) !important;
+  outline-offset: 2px !important;
 }
-:root[data-sq-clean="on"] :is(input, textarea, select) {
-  box-shadow: none !important;
-}
-:root[data-sq-clean="on"] [class*="ring-white"],
-:root[data-sq-clean="on"] [class*="ring-2"],
-:root[data-sq-clean="on"] [class*="ring-primary"] {
-  --tw-ring-color: transparent !important;
-  box-shadow: none !important;
-}
-
-/* Selection and focus inside text fields must never paint a white/lime ring. */
-:root[data-sq-clean="on"] :is(input, textarea, select, [contenteditable="true"])::selection,
-:root[data-sq-clean="on"] :is(input, textarea, select, [contenteditable="true"])::-moz-selection {
-  background: #2f3230 !important;
-  color: #e8e7e1 !important;
-}
-:root[data-sq-clean="on"] :is(input, textarea, select, [contenteditable="true"]):focus,
 :root[data-sq-clean="on"] :is(input, textarea, select, [contenteditable="true"]):focus-visible {
-  outline: 0 !important;
-  outline-offset: 0 !important;
-  box-shadow: none !important;
-  -webkit-box-shadow: none !important;
-  --tw-ring-color: transparent !important;
-  --tw-ring-shadow: 0 0 #0000 !important;
-  border-color: #2f3230 !important;
+  outline: none !important;
+  border-color: var(--ap-rim) !important;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07) !important;
+}
+:root[data-sq-clean="on"] :is(input, textarea, select, [contenteditable="true"])::selection {
+  background: hsl(var(--foreground) / 0.28) !important;
+  color: var(--ap-ink) !important;
 }
 :root[data-sq-clean="on"] input:-webkit-autofill,
 :root[data-sq-clean="on"] input:-webkit-autofill:focus {
-  -webkit-text-fill-color: #e8e7e1 !important;
-  -webkit-box-shadow: 0 0 0 1000px #0e1110 inset !important;
-  caret-color: #e8e7e1 !important;
+  -webkit-text-fill-color: var(--ap-ink) !important;
+  -webkit-box-shadow: 0 0 0 1000px var(--ap-bg-2) inset !important;
+  caret-color: var(--ap-ink) !important;
 }
 
 /* Markdown lists are normalised into real <ul>/<ol> nodes before sanitising;
@@ -254,4 +151,4 @@
 .fv-list { margin: 0 0 14px; padding-left: 22px; }
 .fv-list li { list-style: disc; margin: 0 0 6px; }
 ol.fv-list li { list-style: decimal; }
-.fv-list li::marker { color: rgba(232, 231, 225, 0.45); }
+.fv-list li::marker { color: rgba(245, 245, 247, 0.45); }

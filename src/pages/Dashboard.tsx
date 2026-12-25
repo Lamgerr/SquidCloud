@@ -81,7 +81,7 @@ import { EnterpriseSidebar } from '@/components/ui/EnterpriseSidebar';
 import { MobileFolderList } from '@/components/ui/MobileFolderCard';
 import { LazyFileGrid } from '@/components/ui/LazyFileGrid';
 import { FilesPage } from '@/components/dashboard/FilesPage';
-import { SHELL_CSS, CANVAS_CSS, PAGES_CSS } from '@/components/dashboard/tokens';
+import { SHELL_CSS, CANVAS_CSS, PAGES_CSS, UI_CSS } from '@/components/dashboard/tokens';
 import { StatsPanel } from '@/components/ui/StatsPanel';
 import { RecencyFadeWrapper } from '@/components/ui/RecencyFadeWrapper';
 import { FileViewInfoContext } from '@/contexts/FileViewInfoContext';
@@ -243,6 +243,11 @@ EmptyState.displayName = 'EmptyState';
 // Main Dashboard
 // ─────────────────────────────────────────────────────────
 
+/* Tabs whose component already renders its own `.sq-page` container. Wrapping
+   those in `.sq-page` again doubled the inset and pushed their content 33px
+   right of the Files header. */
+const TAB_OWNS_PAGE = new Set(['trash', 'shared', 'analytics', 'secrets']);
+
 const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   // ── State ──────────────────────────────────────────────
   const [files, setFiles]               = useState<FileItemType[]>([]);
@@ -262,6 +267,14 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'list'
   );
   const [activeTab, setActiveTab]       = useState(defaultTab);
+  // Tab chords (`g` then a letter) live in the global shortcut provider; the
+  // rail prints them on hover, so they have to actually work.
+  const { on: onShortcut } = useKeyboardShortcutsContext();
+  useEffect(() => {
+    const tabs = ['files', 'shared', 'trash', 'scripts', 'file-requests', 'analytics', 'settings'];
+    const offs = tabs.map(t => onShortcut(`goto:${t}`, () => setActiveTab(t)));
+    return () => offs.forEach(off => off());
+  }, [onShortcut]);
   const mainScrollRef = useRef<HTMLElement>(null);
   const [shellScrolled, setShellScrolled] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
@@ -899,8 +912,11 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
 
   const handleOpenFolder = useCallback((folder: FolderItem) => {
     haptics.light();
-    handleNavigateTo(folder.path);
-  }, [handleNavigateTo]);
+    // Older rows may predate the stored path column; deriving it keeps the
+    // folder openable instead of dropping the user back to the root.
+    const path = folder.path || [currentFolder, folder.name].filter(Boolean).join('/');
+    handleNavigateTo(path);
+  }, [handleNavigateTo, currentFolder]);
 
   const openCbCode = useCallback((folderId: string | null, fileName?: string) => {
     const targetFolder = folderId || 'current';
@@ -1397,6 +1413,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
                   setViewMode={setViewMode}
                   onRefresh={fetchFiles}
                   onGoBack={handleGoBack}
+                  onNavigateToFolder={handleNavigateTo}
                   onOpenFolder={handleOpenFolder}
                   onOpenFolderInCbCode={handleOpenFolderInCbCode}
                   onFileClick={handleFileClick}
@@ -1937,6 +1954,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
           <div className="flex-1 min-w-0 flex h-screen flex-col overflow-hidden">
             <style>{SHELL_CSS}</style>
             <style>{PAGES_CSS}</style>
+            <style>{UI_CSS}</style>
             <main
               ref={mainScrollRef}
               data-scroll-container="true"
@@ -1988,7 +2006,13 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
                 </span>
                 <SignalsBell className="df-topbell" iconClassName="h-[17px] w-[17px]" />
               </div>
-              <div className={cn(activeTab === 'files' ? 'flex w-full flex-1 flex-col' : 'sq-page')}>
+              <div className={cn(
+                activeTab === 'files'
+                  ? 'flex w-full flex-1 flex-col'
+                  : TAB_OWNS_PAGE.has(activeTab)
+                    ? 'sq-tab-host'   // the tab renders its own .sq-page container
+                    : 'sq-page',
+              )}>
 
               {/* ── Files tab ── */}
               {activeTab === 'files' && (
@@ -2005,6 +2029,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
                   sortBy={sortBy}
                   onSortChange={setSortBy}
                   onGoBack={handleGoBack}
+                  onNavigateToFolder={handleNavigateTo}
                   onOpenFolder={handleOpenFolder}
                   onOpenFolderInCbCode={handleOpenFolderInCbCode}
                   onFileClick={handleFileClick}

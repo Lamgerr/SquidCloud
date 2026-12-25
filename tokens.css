@@ -1,0 +1,73 @@
+/* SquidCloud design tokens — see design.md for the rationale.
+ * Imported by src/index.css before @tailwind so every layer shares the names. */
+
+:root {
+  /* ── Surfaces ───────────────────────────────────────────── */
+  --color-paper: oklch(3.9% 0 0);
+  --color-paper-2: oklch(6.7% 0 0);
+  --color-paper-3: oklch(9% 0 0);
+  --color-paper-4: oklch(12% 0 0);
+
+  /* ── Ink ────────────────────────────────────────────────── */
+  --color-ink: oklch(96.5% 0 0);
+  --color-ink-2: oklch(72% 0 0);
+  --color-ink-3: oklch(56% 0 0);
+  --color-ink-4: oklch(38% 0 0);
+
+  /* ── Lines & state ──────────────────────────────────────── */
+  --color-rule: oklch(14% 0 0);
+  --color-rule-2: oklch(20% 0 0);
+  --color-accent: oklch(96.5% 0 0);
+  --color-accent-ink: oklch(6.7% 0 0);
+  --color-focus: oklch(76% 0 0);
+  --color-danger: oklch(63% 0.13 25);
+  --color-ok: oklch(70% 0.02 150);
+
+  /* ── Type ───────────────────────────────────────────────── */
+  --font-ui: 'Geist Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --text-page: 18px;
+  --text-section: 13px;
+  --text-body: 13px;
+  --text-ui: 12.5px;
+  --text-meta: 11px;
+  --text-label: 10.5px;
+
+  --tracking-page: -0.011em;
+  --tracking-label: 0.08em;
+
+  /* ── Space (4pt) ────────────────────────────────────────── */
+  --space-3xs: 2px;
+  --space-2xs: 4px;
+  --space-xs: 6px;
+  --space-sm: 8px;
+  --space-md: 12px;
+  --space-lg: 16px;
+  --space-xl: 24px;
+  --space-2xl: 32px;
+  --space-3xl: 48px;
+
+  /* ── Shape ──────────────────────────────────────────────── */
+  --radius-control: 9px;
+  --radius-panel: 10px;
+  --radius-pill: 999px;
+  --row-h: 44px;
+  --row-h-2: 56px;
+  --control-h: 30px;
+
+  /* ── Motion ─────────────────────────────────────────────── */
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --dur-state: 120ms;
+  --dur-enter: 180ms;
+  --dur-overlay: 260ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-state: 1ms;
+    --dur-enter: 150ms;
+    --dur-overlay: 150ms;
+  }
+}

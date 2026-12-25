@@ -7,7 +7,7 @@ import { useKeyboardShortcutsContext } from '@/components/KeyboardShortcuts';
 import {
   FileStack, Users, Trash2, Activity,
   Settings, Settings2, Star, Folder, Keyboard, LogOut, User,
-  Inbox, Zap, Lock, Plus, Check, Briefcase,
+  Inbox, Zap, Plus, Check, Briefcase,
   type Icon,
 } from '@/lib/icon-map';
 import SwitchAccountSheet from '@/components/SwitchAccountSheet';
@@ -51,18 +51,34 @@ interface SidebarProps {
   onOpenWorkspaceSettings?: () => void;
 }
 
-type NavDef = { id: string; label: string; icon: Icon };
+type NavDef = { id: string; label: string; icon: Icon; hint?: string };
 
-/* Files first: it is where the workspace lands and where most work happens. */
-const NAV: NavDef[] = [
-  { id: 'files', label: 'My files', icon: Folder },
-  { id: 'shared', label: 'Shared', icon: Users },
-  { id: 'trash', label: 'Trash', icon: Trash2 },
-  { id: 'analytics', label: 'Analytics', icon: Activity },
-  { id: 'secrets', label: 'Secrets', icon: Lock },
-  { id: 'scripts', label: 'SquidActions', icon: Zap },
-  { id: 'file-requests', label: 'File Requests', icon: Inbox },
-  { id: 'settings', label: 'Settings', icon: Settings },
+/* Files first: it is where the workspace lands and where most work happens.
+   The three clusters are the mental model — find, automate, administer —
+   so the rail stays scannable as tabs are added. */
+const NAV_GROUPS: { label: string; items: NavDef[] }[] = [
+  {
+    label: 'Library',
+    items: [
+      { id: 'files', label: 'My files', icon: Folder, hint: 'G F' },
+      { id: 'shared', label: 'Shared', icon: Users, hint: 'G S' },
+      { id: 'trash', label: 'Trash', icon: Trash2, hint: 'G T' },
+    ],
+  },
+  {
+    label: 'Automate',
+    items: [
+      { id: 'scripts', label: 'SquidActions', icon: Zap, hint: 'G A' },
+      { id: 'file-requests', label: 'File Requests', icon: Inbox, hint: 'G R' },
+    ],
+  },
+  {
+    label: 'Workspace',
+    items: [
+      { id: 'analytics', label: 'Analytics', icon: Activity, hint: 'G N' },
+      { id: 'settings', label: 'Settings', icon: Settings, hint: 'G ,' },
+    ],
+  },
 ];
 
 const ICON_TAP = { type: 'spring' as const, stiffness: 600, damping: 16 };
@@ -94,6 +110,7 @@ function Row({
         <item.icon size={18} strokeWidth={1.5} />
       </motion.span>
       {!collapsed && <span className="sb-label">{item.label}</span>}
+      {!collapsed && item.hint && <span className="sb-hint" aria-hidden="true">{item.hint}</span>}
     </button>
   );
 }
@@ -195,9 +212,14 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
       </button>
 
       <nav ref={navRef} aria-label="Primary" onKeyDown={onNavKeyDown} className="sb-nav">
-        {NAV.map((item) => (
-          <Row key={item.id} item={item} active={activeTab === item.id} collapsed={collapsed}
-            onSelect={onTabChange} reduce={reduce} />
+        {NAV_GROUPS.map((group) => (
+          <div key={group.label} className="sb-group">
+            {!collapsed && <div className="sb-group-l">{group.label}</div>}
+            {group.items.map((item) => (
+              <Row key={item.id} item={item} active={activeTab === item.id} collapsed={collapsed}
+                onSelect={onTabChange} reduce={reduce} />
+            ))}
+          </div>
         ))}
 
         {bookmarks.length > 0 && (
@@ -380,8 +402,8 @@ const SB_CSS = `
   padding: 18px 10px 14px;
   background: rgba(255,255,255,.014);
   border-right: 1px solid ${DF.hairline};
-  color: ${DF.text}; font: 13px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
-  transition: width .45s cubic-bezier(.3,1.6,.45,1);
+  color: ${DF.text}; font: 13px/1.4 var(--font-ui);
+  transition: width .45s var(--ease-out);
   user-select: none; -webkit-user-select: none;
 }
 .sb-toggle {
@@ -389,29 +411,50 @@ const SB_CSS = `
   width: 32px; min-width: 32px; height: 32px; margin: 0 0 18px 4px;
   border: 0; border-radius: 8px; background: transparent; color: ${DF.textDim};
   cursor: pointer;
-  transition: transform .45s cubic-bezier(.3,1.6,.45,1), background-color .2s, color .2s;
+  transition: transform .45s var(--ease-out), background-color .2s, color .2s;
 }
 .sb-toggle:hover { background: ${DF.hover}; color: ${DF.text}; }
 .sb-toggle:active { transform: scale(.93); }
 .sb-toggle:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: 1px; }
-.sb-nav { display: flex; flex-direction: column; gap: 1px; overflow-y: auto; overflow-x: hidden; }
+.sb-nav { display: flex; flex-direction: column; gap: 14px; overflow-y: auto; overflow-x: hidden; }
 .sb-nav::-webkit-scrollbar { width: 0; height: 0; }
+.sb-group { display: flex; flex-direction: column; gap: 1px; }
+.sb-group-l {
+  padding: 0 9px; margin-bottom: 4px;
+  font: 500 var(--text-label)/1.2 var(--font-mono);
+  letter-spacing: var(--tracking-label); text-transform: uppercase;
+  color: rgba(255,255,255,.28);
+}
 .sb-row {
   position: relative; display: flex; align-items: center; gap: 11px;
-  width: 100%; height: 34px; min-height: 34px; padding: 0 9px;
-  border: 0; border-radius: 8px; background: transparent; color: ${DF.textDim};
+  width: 100%; height: 32px; min-height: 32px; padding: 0 9px;
+  border: 0; border-radius: var(--radius-control); background: transparent; color: ${DF.textDim};
   font: inherit; text-align: left; cursor: pointer;
-  transition: transform .45s cubic-bezier(.3,1.6,.45,1), color .2s;
+  transition: color var(--dur-state) var(--ease-out), background-color var(--dur-state) var(--ease-out);
 }
-.sb-row:hover { transform: translateX(2px); color: ${DF.text}; }
-.sb-row:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: -1px; }
+.sb-row:hover { color: ${DF.text}; background: rgba(255,255,255,.035); }
+.sb-row:focus-visible { outline: 2px solid var(--color-focus); outline-offset: -2px; }
 .sb-row-on { color: ${DF.text}; }
+.sb-row-on .sb-label { font-weight: 500; }
 .sb-row-icon { justify-content: center; padding: 0; }
+/* The active tab is marked by a paper edge, not a filled pill: the eye can
+   find it from anywhere in the rail without a second surface. */
 .sb-pill {
-  position: absolute; inset: 0; border-radius: 8px;
-  background: rgba(255,255,255,.075);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.07);
+  position: absolute; inset: 0; border-radius: var(--radius-control);
+  background: rgba(255,255,255,.055);
 }
+.sb-pill::before {
+  content: ''; position: absolute; left: 0; top: 50%; transform: translateY(-50%);
+  width: 2px; height: 15px; border-radius: 2px; background: var(--color-accent);
+}
+/* Shortcut hint: the rail teaches its own navigation on hover/focus. */
+.sb-hint {
+  position: relative; z-index: 1; margin-left: auto; flex: none;
+  font: 400 10px/1 var(--font-mono); letter-spacing: .04em;
+  color: rgba(255,255,255,.22); opacity: 0;
+  transition: opacity var(--dur-state) var(--ease-out);
+}
+.sb-row:hover .sb-hint, .sb-row:focus-visible .sb-hint { opacity: 1; }
 .sb-ico { position: relative; z-index: 1; display: grid; place-items: center; flex: none; }
 .sb-row-on .sb-ico { color: ${DF.text}; }
 .sb-label {

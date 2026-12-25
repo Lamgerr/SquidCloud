@@ -77,13 +77,16 @@ async function invoke<T = any>(options: InvokeOptions): Promise<T> {
   });
   if (error) throw new Error(error.message);
   if (data?.error) throw new Error(data.error);
-  return data as T;
+  // An empty body (204) deserialises to null; callers destructure the result,
+  // so hand back an empty object instead of letting them throw.
+  return (data ?? {}) as T;
 }
 
 // ── Script CRUD ─────────────────────────────────────────────
 
 export async function listScripts(): Promise<{ scripts: SquidScript[] }> {
-  return invoke({ action: 'list-scripts' });
+  const data = await invoke<{ scripts?: SquidScript[] }>({ action: 'list-scripts' });
+  return { scripts: data.scripts ?? [] };
 }
 
 export async function getScript(scriptId: string): Promise<{ script: SquidScript }> {

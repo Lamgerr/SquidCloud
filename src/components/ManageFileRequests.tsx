@@ -360,13 +360,14 @@ const FR_CSS = `
   background: rgba(255,255,255,.14);
   transition: background-color .18s;
 }
-.fr-switch[data-on='true'] { background: rgba(126,200,143,.85); }
+/* on = paper, off = rail: a control, not a status light */
+.fr-switch[data-on='true'] { background: rgba(245,245,247,.9); }
 .fr-switch-knob {
   position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
   background: #0c0d0c; box-shadow: 0 1px 2px rgba(0,0,0,.4);
   transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .18s;
 }
-.fr-switch[data-on='true'] .fr-switch-knob { transform: translateX(13px); background: #10231a; }
+.fr-switch[data-on='true'] .fr-switch-knob { transform: translateX(13px); background: #0a0a0a; }
 .fr-switch:focus-visible { outline: 1px solid rgba(255,255,255,.4); outline-offset: 2px; }
 .fr-expand { gap: 5px; padding: 0 8px !important; }
 .fr-expand-label { font-size: 12px; }

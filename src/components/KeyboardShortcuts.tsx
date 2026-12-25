@@ -41,6 +41,7 @@ const SHORTCUTS: ShortcutDef[] = [
   { key: 'select-all', label: 'Select All', description: 'Select all files', icon: <Command className="w-4 h-4" />, category: 'general', keys: ['Ctrl', 'A'] },
   { key: 'command-palette', label: 'Command Palette', description: 'Open command palette', icon: <Command className="w-4 h-4" />, category: 'navigation', keys: ['Ctrl', 'K'] },
   { key: 'escape', label: 'Close Modal', description: 'Close active modal or panel', icon: <X className="w-4 h-4" />, category: 'general', keys: ['Esc'] },
+  { key: 'goto', label: 'Jump to a tab', description: 'Press G then F, S, T, A, R, N or ,', icon: <ArrowUp className="w-4 h-4" />, category: 'navigation', keys: ['G', 'F'] },
   { key: 'shortcuts', label: 'Show Shortcuts', description: 'Open keyboard shortcut reference', icon: <Keyboard className="w-4 h-4" />, category: 'general', keys: ['?'] },
   { key: 'fullscreen', label: 'Toggle Fullscreen', description: 'Enter or exit native fullscreen', icon: <Maximize className="w-4 h-4" />, category: 'general', keys: ['Ctrl', 'Alt', 'Shift', 'J'] },
   { key: 'game-modal', label: 'Arcade Lounge', description: 'Open the game suggestions modal', icon: <Gamepad2 className="w-4 h-4" />, category: 'general', keys: ['Ctrl', 'Shift', 'B'] },
@@ -93,11 +94,39 @@ export function KeyboardShortcutsProvider({ children }: { children: React.ReactN
     }
   }, []);
 
+  /* `g` then a letter jumps between tabs. The sidebar prints these hints on
+     hover, so the rail teaches its own navigation instead of hiding it in a
+     modal. The chord expires after 1.2s so a stray `g` cannot swallow the
+     next keystroke. */
+  const chordRef = useRef<{ at: number } | null>(null);
+  const GOTO: Record<string, string> = {
+    f: 'files', s: 'shared', t: 'trash', a: 'scripts',
+    r: 'file-requests', n: 'analytics', ',': 'settings',
+  };
+
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement;
       if (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable) {
         return;
+      }
+
+      if (!e.metaKey && !e.ctrlKey && !e.altKey) {
+        const chord = chordRef.current;
+        chordRef.current = null;
+        if (chord && Date.now() - chord.at < 1200) {
+          const tab = GOTO[e.key.toLowerCase()];
+          if (tab) {
+            e.preventDefault();
+            e.stopPropagation();
+            triggerAction(`goto:${tab}`);
+            return;
+          }
+        }
+        if (e.key.toLowerCase() === 'g') {
+          chordRef.current = { at: Date.now() };
+          return;
+        }
       }
 
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'b') {

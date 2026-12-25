@@ -19,6 +19,7 @@ const fid = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0'
 const FOLDERS: Row[] = ['Design', 'Invoices 2026', 'Product shots', 'Contracts', 'Archive'].map((name, i) => ({
   id: id('fld'),
   name,
+  path: name,
   parent_id: null,
   user_id: UID,
   workspace_id: WS,

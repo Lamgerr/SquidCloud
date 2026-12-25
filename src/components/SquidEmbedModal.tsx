@@ -46,7 +46,7 @@ const DEFAULT_CONFIG: EmbedConfig = {
 const EM_CSS = `
 .em { display:flex; flex-direction:column; height:100%; min-height:0;
   background:#111312; color:#F5F5F7;
-  font:13px/1.5 -apple-system, BlinkMacSystemFont, Inter, sans-serif; }
+  font:13px/1.5 var(--font-ui); }
 .em * { box-sizing:border-box; }
 .em-head { display:flex; align-items:center; gap:11px; padding:13px 14px 12px 16px; flex:none;
   border-bottom:1px solid rgba(255,255,255,.07); }

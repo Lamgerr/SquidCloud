@@ -221,7 +221,7 @@ const TrashTab: React.FC<TrashTabProps> = ({ workspaceId }) => {
                       >
                         {daysLeft}d left
                       </span>
-                      <button type="button" className="sq-btn" onClick={() => restoreFile(file.id)}>
+                      <button type="button" className="sq-btn" data-variant="chip" onClick={() => restoreFile(file.id)}>
                         <RotateCcw className="h-3.5 w-3.5" />
                         Restore
                       </button>

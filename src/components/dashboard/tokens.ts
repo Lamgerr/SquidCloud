@@ -40,7 +40,7 @@ export const GLASS_CSS =
   'border:1px solid rgba(255,255,255,.09);' +
   'box-shadow:0 22px 44px rgba(0,0,0,.6)';
 
-/* ── Motion: cubic-bezier(.3,1.6,.45,1) for transforms, .2s for colour ── */
+/* ── Motion: var(--ease-out) for transforms, .2s for colour ── */
 
 export type Bezier = [number, number, number, number];
 export const SPRING_EASE: Bezier = [0.3, 1.6, 0.45, 1];
@@ -55,18 +55,10 @@ export const entranceDelay = (index: number) => Math.min(index * 35, 500);
       empty message and the toast to 10px on purpose; change it here. ── */
 export const UI_TEXT = '12px';
 
-export const FILES_CSS = `
-.df-root, .df-root * { box-sizing: border-box; }
-.df-root {
-  --df-s: cubic-bezier(.3,1.6,.45,1);
-  --df-ui: ${UI_TEXT};
-  flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column;
-  background: transparent; color: ${DF.text};
-  font: 14px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
-  user-select: none; -webkit-user-select: none;
-}
-.df-main { padding: 0 30px 0; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-width: 1560px; }
-
+/* Shared primitives for every dashboard page: one header, one button, one
+   toolbar cluster. FilesPage and TabHeader both render these classes, so a
+   tab header and the file browser header cannot drift apart. */
+export const UI_CSS = `
 /* buttons: bare until touched, then a quiet fill; spring press */
 .df-b {
   display: inline-flex; align-items: center; justify-content: center; gap: 5px;
@@ -77,23 +69,27 @@ export const FILES_CSS = `
 }
 .df-b:hover { background: ${DF.hover}; color: ${DF.text}; transform: scale(1.03); }
 .df-b:active { transform: scale(.95); }
-.df-b:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: 1px; }
+.df-b:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .df-b[aria-pressed="true"] { background: ${DF.hover}; color: ${DF.text}; }
 .df-b.df-flat:hover, .df-b.df-flat:active { transform: none; background: transparent; }
 
-/* top bar */
-.df-top { display: flex; align-items: center; gap: 4px; margin-bottom: 24px; }
-.df-top-spacer { flex: 1 1 auto; }
-.df-search {
-  flex: 0 1 260px; height: 36px; padding: 0 12px; border: 0; border-radius: 10px;
-  background: ${DF.field}; color: ${DF.text}; font: inherit; outline: none;
-  transition: background-color .2s;
-}
-.df-search::placeholder { color: ${DF.textDim}; }
-.df-search:focus { background: #303032; }
-.df-bell { width: 36px; min-width: 36px; padding: 0; }
-
 /* page header */
+/* Breadcrumb: mono, quiet, one line. It is the trail out of a deep folder,
+   so it sits above the title and never competes with it. */
+.df-crumbs {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 1px;
+  margin-bottom: 3px; min-width: 0;
+  font: 400 10.5px/1.4 var(--font-mono); letter-spacing: -.005em;
+}
+.df-crumbs button {
+  border: 0; background: none; padding: 0 3px; border-radius: 4px; cursor: pointer;
+  color: rgba(255,255,255,.38); font: inherit; white-space: nowrap;
+  transition: color var(--dur-state) var(--ease-out), background-color var(--dur-state) var(--ease-out);
+}
+.df-crumbs button:hover { color: rgba(255,255,255,.9); background: rgba(255,255,255,.06); }
+.df-crumbs button:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.df-crumbs button[aria-current='page'] { color: rgba(255,255,255,.62); cursor: default; }
+.df-crumb-sep { color: rgba(255,255,255,.18); }
 .df-head {
   display: flex; align-items: flex-end; justify-content: space-between;
   gap: 14px 18px; flex-wrap: wrap; padding: 2px 0 22px;
@@ -116,13 +112,13 @@ export const FILES_CSS = `
   border: 1px solid rgba(255,255,255,.075);
   background: rgba(255,255,255,.028);
   color: rgba(255,255,255,.66);
-  font: 500 12px/1 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  font: 500 12px/1 var(--font-ui);
   letter-spacing: -.002em; white-space: nowrap;
   transition: background-color .18s, color .18s, border-color .18s, transform .3s var(--df-s);
 }
 .df-tool:hover { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.13); color: ${DF.text}; }
 .df-tool:active { transform: scale(.96); }
-.df-tool:focus-visible { outline: 1px solid rgba(255,255,255,.32); outline-offset: 2px; }
+.df-tool:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .df-tool[aria-pressed="true"] {
   background: rgba(255,255,255,.11); border-color: rgba(255,255,255,.18); color: #fff;
 }
@@ -154,8 +150,54 @@ export const FILES_CSS = `
   letter-spacing: -.016em; color: rgba(255,255,255,.92);
   white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
 }
-.df-head .df-b { font-size: var(--df-ui); }
+.df-head .df-b { font-size: var(--df-ui, 12px); }
 .df-head .df-view { padding: 0 12px; }
+
+/* The one primary action on a page. Paper fill, ink label — the same treatment
+   every other primary control in the product uses. */
+.pg-primary {
+  background: ${DF.text}; color: #0a0a0a; border: 1px solid transparent;
+  border-radius: 9px; padding: 0 12px; font-weight: 600;
+  box-shadow: 0 8px 20px -12px rgba(0,0,0,.9);
+}
+.pg-primary:hover { background: #fff; color: #0a0a0a; transform: none; }
+.pg-primary:active { transform: scale(.97); }
+.pg-primary:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.pg-primary svg { opacity: .8; }
+
+`;
+
+export const FILES_CSS = `
+.df-root, .df-root * { box-sizing: border-box; }
+.df-root {
+  --df-s: var(--ease-out);
+  --df-ui: ${UI_TEXT};
+  flex: 1 1 auto; min-height: 0; min-width: 0; display: flex; flex-direction: column;
+  background: transparent; color: ${DF.text};
+  font: 14px/1.4 var(--font-ui);
+  user-select: none; -webkit-user-select: none;
+}
+/* Facts are mono: anything the eye compares in a column (counts, sizes,
+   dates, column heads) uses the mono face with tabular figures. */
+.df-sub, .df-count, .df-listhead, .df-cell-meta, .df-cell-size, .df-cell-date {
+  font-family: var(--font-mono); font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em;
+}
+/* bottom inset clears the floating dock so the last row is never covered */
+.df-main { padding: 0 30px 56px; display: flex; flex-direction: column; flex: 1 1 auto; min-height: 0; max-width: 1560px; }
+
+${UI_CSS}
+/* top bar */
+.df-top { display: flex; align-items: center; gap: 4px; margin-bottom: 24px; }
+.df-top-spacer { flex: 1 1 auto; }
+.df-search {
+  flex: 0 1 260px; height: 36px; padding: 0 12px; border: 0; border-radius: 10px;
+  background: ${DF.field}; color: ${DF.text}; font: inherit; outline: none;
+  transition: background-color .2s;
+}
+.df-search::placeholder { color: ${DF.textDim}; }
+.df-search:focus { background: #303032; }
+.df-bell { width: 36px; min-width: 36px; padding: 0; }
 
 /* items */
 .df-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 24px 12px; margin-top: 32px; padding-bottom: 96px; }
@@ -184,7 +226,7 @@ export const FILES_CSS = `
 .df-cellb[data-list]:hover { transform: none; }
 .df-cellb[data-selected] { background: ${DF.selected}; box-shadow: inset 0 0 0 1px rgba(255,255,255,.30); }
 .df-cellb[data-selected]:hover { background: ${DF.selected}; }
-.df-cellb:focus-visible { outline: 1px solid rgba(255,255,255,.35); outline-offset: 2px; }
+.df-cellb:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .df-glyph { transition: transform .45s var(--df-s); flex: none; filter: drop-shadow(0 3px 6px rgba(0,0,0,.35)); }
 .df-cellb:hover .df-glyph { transform: scale(1.06); }
 .df-cellb[data-list]:hover .df-glyph { transform: scale(1.06); }
@@ -288,10 +330,10 @@ export const SHELL_CSS = `
 
 .df-topb, .df-topbell {
   min-height: 34px; border: 0; border-radius: 10px; background: transparent;
-  color: ${DF.text}; font: 13px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  color: ${DF.text}; font: 13px/1.4 var(--font-ui);
   font-weight: 500; letter-spacing: -.006em;
   cursor: pointer; padding: 0 9px;
-  transition: transform .45s cubic-bezier(.3,1.6,.45,1), background-color .2s;
+  transition: transform .45s var(--ease-out), background-color .2s;
 }
 .df-topb { display: inline-flex; align-items: center; gap: 8px; padding-right: 7px; }
 .df-topb:hover, .df-topbell:hover { background: ${DF.hover}; }
@@ -331,7 +373,7 @@ export const SHELL_CSS = `
 .df-topsearch {
   flex: 1 1 auto; width: 100%; height: 34px; padding: 0 44px 0 32px; border: 0; border-radius: 10px;
   background: ${DF.field}; color: ${DF.text};
-  font: 13px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif; outline: none;
+  font: 13px/1.4 var(--font-ui); outline: none;
   transition: background-color .2s, box-shadow .2s;
   box-shadow: inset 0 0 0 1px rgba(255,255,255,.04);
 }
@@ -352,25 +394,40 @@ export const PAGES_CSS = `
   --sq-text: ${DF.text}; --sq-dim: ${DF.textDim};
   width: 100%; max-width: 1560px; padding: 0 30px 48px;
   display: flex; flex-direction: column; min-width: 0;
-  font: 13px/1.45 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  font: 13px/1.45 var(--font-ui);
   color: var(--sq-text);
 }
 .sq-page-body { display: flex; flex-direction: column; gap: 18px; margin-top: 24px; min-width: 0; }
+/* Host for a tab that brings its own .sq-page: same width and rhythm, no inset. */
+.sq-tab-host {
+  width: 100%; max-width: 1560px; min-width: 0;
+  display: flex; flex-direction: column;
+}
 
 .sq-btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
-  height: 30px; min-height: 30px; padding: 0 10px;
-  border: 1px solid transparent; border-radius: 8px; background: transparent;
+  height: var(--control-h); min-height: var(--control-h); padding: 0 10px;
+  border: 1px solid transparent; border-radius: var(--radius-control); background: transparent;
   color: var(--sq-dim); font: 500 12.5px/1 inherit; letter-spacing: -.004em;
   cursor: pointer; white-space: nowrap;
-  transition: background-color .18s, color .18s, transform .4s cubic-bezier(.3,1.6,.45,1);
+  transition: background-color .18s, color .18s, transform .4s var(--ease-out);
 }
 .sq-btn:hover { background: rgba(255,255,255,.06); color: var(--sq-text); }
 .sq-btn:active { transform: scale(.97); }
-.sq-btn:focus-visible { outline: 1px solid rgba(255,255,255,.3); outline-offset: 1px; }
-.sq-btn[data-variant='solid'] { background: #e8e7e1; color: #101210; }
-.sq-btn[data-variant='solid']:hover { background: #f5f4ef; color: #101210; }
-.sq-btn[data-variant='danger'] { color: rgba(229,121,111,.82); }
+.sq-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.sq-btn[data-variant='solid'] { background: ${DF.text}; color: #0a0a0a; font-weight: 600; }
+.sq-btn[data-variant='solid']:hover { background: #ffffff; color: #0a0a0a; }
+.sq-btn[data-variant='chip'] {
+  border-color: rgba(255,255,255,.075); background: rgba(255,255,255,.028);
+  color: rgba(255,255,255,.66); font-weight: 500;
+}
+.sq-btn[data-variant='chip']:hover {
+  border-color: rgba(255,255,255,.13); background: rgba(255,255,255,.07); color: var(--sq-text);
+}
+.sq-btn[data-variant='danger'] {
+  border-color: rgba(229,121,111,.18); background: rgba(229,121,111,.06);
+  color: rgba(229,121,111,.9);
+}
 .sq-btn[data-variant='danger']:hover { background: rgba(229,121,111,.12); color: #ff9d93; }
 .sq-btn:disabled, .sq-btn[aria-disabled='true'] { opacity: .45; pointer-events: none; }
 
@@ -395,7 +452,11 @@ export const PAGES_CSS = `
 .sq-row:hover { background: rgba(255,255,255,.035); }
 .sq-row-main { min-width: 0; flex: 1 1 auto; }
 .sq-row-title { font-size: 13.5px; font-weight: 500; letter-spacing: -.01em; color: var(--sq-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sq-row-meta { margin-top: 3px; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--sq-dim); min-width: 0; }
+.sq-row-meta {
+  margin-top: 3px; display: flex; align-items: center; gap: 8px;
+  font: 400 11px/1.4 var(--font-mono); font-variant-numeric: tabular-nums;
+  letter-spacing: -.01em; color: var(--sq-dim); min-width: 0;
+}
 .sq-row-meta > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .sq-row-actions { display: flex; align-items: center; gap: 2px; flex: none; }
 .sq-dot { width: 3px; height: 3px; border-radius: 50%; background: currentColor; opacity: .45; flex: none; }
@@ -415,9 +476,12 @@ export const PAGES_CSS = `
 
 .sq-card { border: 1px solid ${DF.hairline}; border-radius: 10px; padding: 16px 18px; min-width: 0; }
 .sq-card-head { display: flex; align-items: center; gap: 8px; font-size: 12.5px; font-weight: 500; color: var(--sq-text); }
-.sq-stat-label { font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: var(--sq-dim); }
+.sq-stat-label {
+  font: 500 var(--text-label)/1.2 var(--font-mono);
+  letter-spacing: var(--tracking-label); text-transform: uppercase; color: var(--sq-dim);
+}
 .sq-stat-value {
-  margin-top: 6px; font-size: 22px; font-weight: 550; letter-spacing: -.02em;
+  margin-top: 6px; font-size: 22px; font-weight: 600; letter-spacing: -.022em;
   color: var(--sq-text); font-variant-numeric: tabular-nums; white-space: nowrap;
 }
 

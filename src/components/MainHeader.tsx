@@ -175,7 +175,7 @@ const MainHeader: React.FC = () => {
             )}
             aria-label="SquidCloud Home"
           >
-            <SquidLogo className="motion-fast hover:scale-105" />
+            <SquidLogo className="motion-fast hover:scale-105" mono />
             <span className="font-semibold text-[15px] tracking-[-0.01em] text-foreground hidden sm:inline-block">
               SquidCloud
             </span>

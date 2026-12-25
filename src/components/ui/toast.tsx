@@ -17,7 +17,7 @@ const ToastViewport = React.forwardRef<
       "sq-toast-viewport",
       "pointer-events-none fixed inset-x-4 top-[calc(env(safe-area-inset-top)+1rem)] z-[100]",
       "flex max-h-screen flex-col items-stretch gap-3",
-      "sm:inset-x-auto sm:right-6 sm:top-[calc(env(safe-area-inset-top)+1.5rem)] sm:max-w-[380px] sm:items-end",
+      "sm:inset-x-auto sm:right-6 sm:top-[calc(env(safe-area-inset-top)+4.5rem)] sm:max-w-[380px] sm:items-end",
       className
     )}
     {...props}

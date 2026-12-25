@@ -99,10 +99,10 @@ const PREVIEW_CSS = `${GRAIN_CSS}
   color: #b9c6ff; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; }
 .pv-top-r { display: flex; align-items: center; gap: 6px; flex: none; }
 .pv-act { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px;
-  border-radius: 9px; cursor: pointer; font: 600 11.5px/1 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  border-radius: 9px; cursor: pointer; font: 600 11.5px/1 var(--font-ui);
   border: 1px solid var(--pv-line); background: rgba(20,21,20,.72); color: #e8e7e1;
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
-  transition: background-color .18s, border-color .18s, transform .3s cubic-bezier(.3,1.6,.45,1); }
+  transition: background-color .18s, border-color .18s, transform .3s var(--ease-out); }
 .pv-act:hover { background: rgba(255,255,255,.1); border-color: rgba(232,231,225,.24); }
 .pv-act:active { transform: scale(.96); }
 .pv-act:focus-visible { outline: 1px solid rgba(232,231,225,.4); outline-offset: 2px; }

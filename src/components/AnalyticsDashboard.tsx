@@ -2,7 +2,6 @@ import React, { useState, useEffect } from 'react';
 import { Button } from '@/components/ui/button';
 import { TabHeader } from '@/components/dashboard/TabHeader';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import {
   BarChart3,
   TrendingUp,
@@ -19,7 +18,8 @@ import {
   LineChart,
   ArrowLeft,
   Gauge,
-  Wifi
+  Wifi,
+  ShieldCheck
 } from '@/lib/icon-map';
 import {
   AreaChart,
@@ -63,26 +63,45 @@ interface MetricCardProps {
   className?: string;
 }
 
-const MetricCard: React.FC<MetricCardProps> = ({ title, value, change, icon, className = '' }) => (
-  <div className={`sq-card ${className}`}>
-    <div className="flex items-start justify-between gap-3">
-      <div className="min-w-0">
-        <p className="sq-stat-label">{title}</p>
-        <h3 className="sq-stat-value">{value}</h3>
-        {change !== undefined && (
-          <span
-            className="mt-2 inline-flex items-center gap-1 text-[11px]"
-            style={{ color: change >= 0 ? 'rgba(255,255,255,.62)' : 'rgba(229,121,111,.85)' }}
-          >
-            {change >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
-            {Math.abs(change)}%
-          </span>
-        )}
+/* A delta only means something against a real baseline. Three-digit growth
+   off a near-empty period reads as a broken number, so it is reported as
+   `new`; a flat period says nothing at all and stays quiet. */
+const deltaLabel = (change: number): string | null => {
+  if (!Number.isFinite(change) || change === 0) return null;
+  if (Math.abs(change) >= 1000) return 'new';
+  return `${Math.round(Math.abs(change))}%`;
+};
+
+const MetricCard: React.FC<MetricCardProps> = ({ title, value, change, icon, className = '' }) => {
+  const delta = change === undefined ? null : deltaLabel(change);
+  return (
+    <div className={`sq-card ${className}`}>
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <p className="sq-stat-label">{title}</p>
+          <h3 className="sq-stat-value">{value}</h3>
+          {delta && (
+            <span
+              className="mt-2 inline-flex items-center gap-1 text-[11px]"
+              title="Change over the last 30 days"
+              style={{ color: change! >= 0 ? 'rgba(255,255,255,.62)' : 'rgba(229,121,111,.85)' }}
+            >
+              {delta === 'new'
+                ? <span className="font-mono text-[10px] uppercase tracking-[.08em]">new</span>
+                : (
+                  <>
+                    {change! >= 0 ? <TrendingUp className="w-3 h-3" /> : <TrendingDown className="w-3 h-3" />}
+                    {delta}
+                  </>
+                )}
+            </span>
+          )}
+        </div>
+        <span className="text-white/35">{icon}</span>
       </div>
-      <span className="text-white/35">{icon}</span>
     </div>
-  </div>
-);
+  );
+};
 
 const AnalyticsDashboard = () => {
   const [loading, setLoading] = useState(true);
@@ -169,6 +188,19 @@ const AnalyticsDashboard = () => {
       value: count
     })) : [];
 
+  /* Per-type rows for the storage card: bytes drive the bar, counts ride
+     along in the meta line so one glance answers both "what" and "how much". */
+  const fileTypeBreakdown = storageMetrics
+    ? Object.entries(storageMetrics.storageByType)
+        .map(([name, bytes]) => ({
+          name,
+          bytes,
+          count: storageMetrics.fileTypes[name] ?? 0,
+          share: storageMetrics.usedStorage > 0 ? (bytes / storageMetrics.usedStorage) * 100 : 0,
+        }))
+        .sort((a, b) => b.bytes - a.bytes)
+    : [];
+
   const storageByTypeData = storageMetrics ?
     Object.entries(storageMetrics.storageByType).map(([type, size]) => ({
       name: type,
@@ -252,8 +284,8 @@ const AnalyticsDashboard = () => {
                     <div className="text-xs text-muted-foreground/70">Total Files</div>
                     {(activityMetrics?.filesGrowth || 0) !== 0 && (
                       <div className="flex items-center gap-1 mt-1">
-                        {(activityMetrics?.filesGrowth || 0) >= 0 ? <TrendingUp className="h-3 w-3 text-emerald-400" /> : <TrendingDown className="h-3 w-3 text-red-400" />}
-                        <span className={`text-xs ${(activityMetrics?.filesGrowth || 0) >= 0 ? 'text-emerald-400' : 'text-red-400'}`}>{(activityMetrics?.filesGrowth || 0) >= 0 ? '+' : ''}{activityMetrics?.filesGrowth}% this week</span>
+                        {(activityMetrics?.filesGrowth || 0) >= 0 ? <TrendingUp className="h-3 w-3 text-white/50" /> : <TrendingDown className="h-3 w-3 text-[color:rgba(229,121,111,.9)]" />}
+                        <span className={`text-xs ${(activityMetrics?.filesGrowth || 0) >= 0 ? 'text-white/50' : 'text-[color:rgba(229,121,111,.9)]'}`}>{(activityMetrics?.filesGrowth || 0) >= 0 ? '+' : ''}{activityMetrics?.filesGrowth}% this week</span>
                       </div>
                     )}
                   </div>
@@ -265,8 +297,8 @@ const AnalyticsDashboard = () => {
                     <div className="text-xl font-bold text-foreground">{formatBytes(storageMetrics?.usedStorage || 0)}</div>
                     <div className="text-xs text-muted-foreground">Storage Used</div>
                     <div className="flex items-center gap-1 mt-1">
-                      <TrendingUp className="h-3 w-3 text-emerald-400" />
-                      <span className="text-xs text-emerald-400">+{storageMetrics?.storageGrowth || 0}%</span>
+                      <TrendingUp className="h-3 w-3 text-white/50" />
+                      <span className="text-xs text-white/50">+{storageMetrics?.storageGrowth || 0}%</span>
                     </div>
                   </div>
                 </div>
@@ -300,7 +332,7 @@ const AnalyticsDashboard = () => {
                       </linearGradient>
                     </defs>
                     <XAxis dataKey="date" tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 10 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 10 }} axisLine={false} tickLine={false} />
+                    <YAxis allowDecimals={false} width={34} tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 10 }} axisLine={false} tickLine={false} />
                     <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '12px' }} labelStyle={{ color: 'hsl(var(--muted-foreground))' }} />
                     <Area type="monotone" dataKey="uploads" stroke="hsl(var(--primary))" fillOpacity={1} fill="url(#colorUploadsMob)" />
                   </AreaChart>
@@ -316,7 +348,7 @@ const AnalyticsDashboard = () => {
                   <div className="text-center py-4">
                     <div className="text-3xl font-bold text-foreground">{formatBytes(storageMetrics.usedStorage)}</div>
                     <div className="text-xs text-muted-foreground mt-1">Used Storage</div>
-                    <Badge className="mt-2 bg-emerald-500/15 text-emerald-400 border-emerald-500/30">Unlimited</Badge>
+                    <Badge className="mt-2 bg-white/[0.06] text-white/60 border-white/10">Unlimited</Badge>
                   </div>
                 ) : (
                   <ResponsiveContainer width="100%" height={150}>
@@ -492,13 +524,11 @@ const AnalyticsDashboard = () => {
             </div>
           )}
 
-          <div className="rounded-lg bg-primary/10 border border-primary/20 p-4">
-            <div className="flex items-start gap-3">
-              <HardDrive className="h-5 w-5 text-primary mt-0.5 flex-shrink-0" />
-              <div>
-                <h4 className="text-sm font-medium text-foreground">Unlimited storage</h4>
-                <p className="text-xs text-muted-foreground mt-1">Files stay encrypted end to end, with capacity that never runs out.</p>
-              </div>
+          <div className="sq-card flex items-start gap-3 !py-3.5">
+            <HardDrive className="mt-0.5 h-4 w-4 flex-shrink-0 text-white/35" />
+            <div>
+              <h4 className="text-[12.5px] font-medium text-white/80">End-to-end encrypted</h4>
+              <p className="mt-0.5 font-mono text-[11px] text-white/35">Encrypted at rest and in transit. Capacity is not metered.</p>
             </div>
           </div>
         </div>
@@ -513,7 +543,7 @@ const AnalyticsDashboard = () => {
         title="Analytics"
         subtitle="Storage and activity across your workspace"
         actions={
-          <button type="button" className="sq-btn" onClick={refreshAnalytics} disabled={refreshing}>
+          <button type="button" className="sq-btn" data-variant="chip" onClick={refreshAnalytics} disabled={refreshing}>
             <RefreshCw className={cn('h-3.5 w-3.5', refreshing && 'animate-spin')} />
             Refresh
           </button>
@@ -521,15 +551,29 @@ const AnalyticsDashboard = () => {
       />
 
       <div className="sq-page-body">
-      <Tabs defaultValue="overview" className="flex flex-col gap-5">
-        <TabsList className="sq-tabs">
-          <TabsTrigger value="overview" >Overview</TabsTrigger>
-          <TabsTrigger value="storage" >Storage</TabsTrigger>
-          <TabsTrigger value="activity" >Activity</TabsTrigger>
-          <TabsTrigger value="performance" >Performance</TabsTrigger>
-        </TabsList>
+      <div className="flex flex-col gap-5">
+        <div className="sq-tabs" role="tablist" aria-label="Analytics sections">
+          {[
+            { value: 'overview', label: 'Overview' },
+            { value: 'storage', label: 'Storage' },
+            { value: 'activity', label: 'Activity' },
+            { value: 'performance', label: 'Performance' },
+          ].map(t => (
+            <button
+              key={t.value}
+              type="button"
+              role="tab"
+              aria-selected={activeTab === t.value}
+              aria-pressed={activeTab === t.value}
+              onClick={() => setActiveTab(t.value)}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
 
-        <TabsContent value="overview" className="space-y-5">
+        {activeTab === 'overview' && (
+        <div className="space-y-5" role="tabpanel">
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
             <MetricCard title="Total Files" value={storageMetrics?.fileCount || 0} change={activityMetrics?.filesGrowth ?? 0} icon={<BarChart3 className="h-4 w-4" />} />
             <MetricCard title="Storage Used" value={formatBytes(storageMetrics?.usedStorage || 0)} change={storageMetrics?.storageGrowth || 0} icon={<HardDrive className="h-4 w-4" />} />
@@ -552,8 +596,19 @@ const AnalyticsDashboard = () => {
                       </linearGradient>
                   </defs>
                   <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border) / 0.6)" />
-                  <XAxis dataKey="date" tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 11 }} axisLine={false} tickLine={false} />
-                  <YAxis tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 11 }} axisLine={false} tickLine={false} />
+                  <XAxis
+                    dataKey="date"
+                    tickFormatter={(v: string) => {
+                      const d = new Date(v);
+                      return Number.isNaN(d.getTime())
+                        ? v
+                        : d.toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
+                    }}
+                    tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 11 }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+                  <YAxis allowDecimals={false} width={34} tick={{ fill: 'hsl(var(--muted-foreground) / 0.55)', fontSize: 11 }} axisLine={false} tickLine={false} />
                   <Tooltip contentStyle={{ backgroundColor: 'hsl(var(--popover))', border: '1px solid hsl(var(--border))', borderRadius: '12px' }} />
                   <Area type="monotone" dataKey="uploads" stackId="1" stroke="hsl(var(--primary))" fill="hsl(var(--primary))" fillOpacity={0.1} />
                   <Area type="monotone" dataKey="downloads" stackId="1" stroke="hsl(var(--primary) / 0.55)" fill="hsl(var(--primary) / 0.55)" fillOpacity={0.1} />
@@ -567,15 +622,34 @@ const AnalyticsDashboard = () => {
                 <PieChart className="h-4 w-4 text-white/40" />
                 Storage Distribution
               </h3>
-              {storageMetrics?.totalStorage === -1 ? (
-                <div className="flex flex-col items-center justify-center h-[300px] space-y-4">
-                  <div className="text-center">
-                    <div className="text-4xl font-bold text-foreground">{formatBytes(storageMetrics.usedStorage)}</div>
-                    <div className="text-sm text-muted-foreground mt-1">Used Storage</div>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 text-emerald-400 px-3 py-1 text-xs font-medium mt-2">Unlimited</span>
-                  </div>
-                </div>
-              ) : (
+              <div className="mb-4 flex items-baseline justify-between gap-3">
+                <span className="sq-stat-value !mt-0">{formatBytes(storageMetrics?.usedStorage || 0)}</span>
+                <span className="font-mono text-[10px] uppercase tracking-[.08em] text-white/35">
+                  {storageMetrics?.totalStorage === -1 ? 'no limit' : `of ${formatBytes(storageMetrics?.totalStorage || 0)}`}
+                </span>
+              </div>
+              <ul className="space-y-3 pb-1">
+                {fileTypeBreakdown.map((row) => (
+                  <li key={row.name}>
+                    <div className="flex items-baseline justify-between gap-3">
+                      <span className="truncate text-[12.5px] text-white/70">{row.name}</span>
+                      <span className="flex-none font-mono text-[11px] tabular-nums text-white/40">
+                        {row.count} · {formatBytes(row.bytes)}
+                      </span>
+                    </div>
+                    <div className="mt-1.5 h-[3px] overflow-hidden rounded-full bg-white/[0.06]">
+                      <div
+                        className="h-full rounded-full"
+                        style={{ width: `${row.share}%`, background: 'rgba(245,245,247,.62)' }}
+                      />
+                    </div>
+                  </li>
+                ))}
+                {!fileTypeBreakdown.length && (
+                  <li className="font-mono text-[11px] uppercase tracking-[.08em] text-white/25">no files yet</li>
+                )}
+              </ul>
+              {storageMetrics?.totalStorage !== -1 && (
                 <ResponsiveContainer width="100%" height={300}>
                   <RechartsPieChart>
                     <Pie data={storageUsageData} cx="50%" cy="50%" labelLine={false} label={({ name, percent }) => `${name} ${(percent * 100).toFixed(0)}%`} outerRadius={80} dataKey="value">
@@ -587,9 +661,11 @@ const AnalyticsDashboard = () => {
               )}
             </div>
           </div>
-        </TabsContent>
+        </div>
+        )}
 
-        <TabsContent value="storage" className="space-y-5">
+        {activeTab === 'storage' && (
+        <div className="space-y-5" role="tabpanel">
           <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
             <MetricCard title="Total Storage" value={storageMetrics?.totalStorage === -1 ? "Unlimited" : formatBytes(storageMetrics?.totalStorage || 0)} icon={<HardDrive className="h-4 w-4" />} />
             <MetricCard title="Used Storage" value={formatBytes(storageMetrics?.usedStorage || 0)} change={storageMetrics?.storageGrowth || 0} icon={<BarChart3 className="h-4 w-4" />} />
@@ -621,9 +697,11 @@ const AnalyticsDashboard = () => {
               </ResponsiveContainer>
             </div>
           </div>
-        </TabsContent>
+        </div>
+        )}
 
-        <TabsContent value="activity" className="space-y-5">
+        {activeTab === 'activity' && (
+        <div className="space-y-5" role="tabpanel">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <MetricCard title="Uploads" value={activityMetrics?.uploads || 0} change={activityMetrics?.filesGrowth ?? 0} icon={<Upload className="h-4 w-4" />} />
             <MetricCard title="Downloads" value={activityMetrics?.downloads || 0} icon={<Download className="h-4 w-4" />} />
@@ -659,9 +737,11 @@ const AnalyticsDashboard = () => {
               </div>
             </div>
           </div>
-        </TabsContent>
+        </div>
+        )}
 
-        <TabsContent value="performance" className="space-y-5">
+        {activeTab === 'performance' && (
+        <div className="space-y-5" role="tabpanel">
           <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
             <MetricCard title="API Response" value={performanceMetrics && performanceMetrics.apiResponseMs >= 0 ? `${performanceMetrics.apiResponseMs} ms` : '—'} icon={<Gauge className="h-4 w-4" />} />
             <MetricCard title="Uploaded · 30d" value={formatBytes(performanceMetrics?.uploadBytes30d || 0)} icon={<Upload className="h-4 w-4" />} />
@@ -711,17 +791,18 @@ const AnalyticsDashboard = () => {
               </ResponsiveContainer>
             </div>
           </div>
-        </TabsContent>
-      </Tabs>
+        </div>
+        )}
+      </div>
 
       </div>
 
       <div className="sq-card" style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}>
-        <HardDrive className="h-4 w-4 shrink-0 text-white/35" />
+        <ShieldCheck className="h-4 w-4 shrink-0 text-white/35" />
         <div>
-          <h4 className="sq-card-head">Unlimited storage</h4>
+          <h4 className="sq-card-head">End-to-end encrypted</h4>
           <p className="sq-row-meta" style={{ marginTop: 4 }}>
-            <span>Every plan includes unlimited capacity. Your files stay encrypted end to end.</span>
+            <span>Encrypted at rest and in transit. Capacity is not metered on any plan.</span>
           </p>
         </div>
       </div>

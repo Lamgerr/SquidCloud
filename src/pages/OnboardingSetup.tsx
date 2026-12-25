@@ -139,7 +139,7 @@ function LoadingScreen() {
     <div className="fixed inset-0 bg-[#0a0a0f] flex flex-col items-center justify-center gap-5">
       <style>{OB_CSS}</style>
       <div className="ob-breathe">
-        <SquidLogo size={40} />
+        <SquidLogo size={40} mono />
       </div>
       <AnimatePresence mode="wait" initial={false}>
         <motion.p

@@ -44,20 +44,22 @@ type Tok = {
   pop: string; destructive: string;
 };
 
+/* Strictly neutral: every surface is a pure grey step, so the product has one
+   voice. Hue is reserved for status only (ok / warn / err / info). */
 const DARK: Tok = {
-  bg: '#090b0a', bg2: '#0e1110', bg3: '#141816', bg4: '#1b201d',
-  text: '#e8e7e1', text2: '#b9bab3', mute: '#8d8f89', dim: '#62655f',
-  line: '#1f2221', line2: '#2f3230',
-  ok: '#86c3a1', warn: '#d9ac62', err: '#e5796f', info: '#8fb4d9',
-  pop: '#101412', destructive: '#c4443a',
+  bg: '#0a0a0a', bg2: '#111111', bg3: '#171717', bg4: '#1e1e1e',
+  text: '#f5f5f7', text2: '#c3c3c9', mute: '#8d8d92', dim: '#626267',
+  line: '#242424', line2: '#333333',
+  ok: '#7ec699', warn: '#d9b26a', err: '#e5796f', info: '#8fb4d9',
+  pop: '#151515', destructive: '#c4443a',
 };
 
 const LIGHT: Tok = {
-  bg: '#f3f2ec', bg2: '#faf9f5', bg3: '#ebeae2', bg4: '#e2e1d8',
-  text: '#121513', text2: '#3a3e3b', mute: '#666a64', dim: '#9b9e97',
-  line: '#dddcd3', line2: '#c6c5bb',
+  bg: '#f4f4f5', bg2: '#fafafa', bg3: '#ececee', bg4: '#e2e2e5',
+  text: '#111113', text2: '#3a3a3e', mute: '#66666b', dim: '#9b9b9f',
+  line: '#dedee1', line2: '#c7c7cb',
   ok: '#2c7a52', warn: '#8f6310', err: '#b3433a', info: '#2b5f94',
-  pop: '#fcfbf8', destructive: '#b3433a',
+  pop: '#ffffff', destructive: '#b3433a',
 };
 
 function hexToTriplet(hex: string): string {
@@ -200,15 +202,13 @@ html.sq-app-root *::-webkit-scrollbar-thumb:hover { background: var(--sa-dim); b
 html.sq-app-root *::-webkit-scrollbar-track { background: transparent; }
 
 /* Hanken Grotesk is loaded 300–500; faux-bold looks cheap, so cap it. */
-html.sq-app-root .font-bold, html.sq-app-root .font-semibold, html.sq-app-root .font-extrabold,
-html.sq-app-root h1, html.sq-app-root h2, html.sq-app-root h3, html.sq-app-root h4,
-html.sq-app-root h5, html.sq-app-root h6, html.sq-app-root strong, html.sq-app-root b,
-html.sq-app-root th { font-weight: 500; }
+/* Hanken Grotesk is loaded 300–500; 600 is the house semibold and is the
+   heaviest weight the UI uses. Components choose their own size. */
+html.sq-app-root .font-extrabold, html.sq-app-root strong, html.sq-app-root b { font-weight: 600; }
 html.sq-app-root code, html.sq-app-root kbd, html.sq-app-root pre, html.sq-app-root samp,
 html.sq-app-root .font-mono { font-family: var(--sa-mono); }
 html.sq-app-root .tabular-nums, html.sq-app-root table { font-variant-numeric: tabular-nums; }
 
-html.sq-app-root .rounded-xl, html.sq-app-root .rounded-2xl { border-radius: 6px; }
 html.sq-app-root .shadow-sm { box-shadow: none; }
 html.sq-app-root .shadow, html.sq-app-root .shadow-md, html.sq-app-root .shadow-lg,
 html.sq-app-root .shadow-xl, html.sq-app-root .shadow-2xl { box-shadow: 0 18px 44px -18px rgba(0, 0, 0, 0.55); }
@@ -313,11 +313,9 @@ html.sq-app-root :is(.h-12.w-12, .h-14.w-14):is([class*="rounded-xl"], [class*="
   background: rgba(232,231,225,0.06) !important; color: var(--sa-text) !important; box-shadow: none !important;
 }
 html.sq-app-root :is(.h-12.w-12, .h-14.w-14):is([class*="rounded-xl"], [class*="rounded-lg"], [class*="rounded-2xl"]) svg { width: 16px !important; height: 16px !important; color: var(--sa-text) !important; }
-html.sq-app-root h1 { font-size: 24px !important; font-weight: 400 !important; letter-spacing: -0.02em !important; }
 /* section kickers: mono light, no bold shouting */
 html.sq-app-root h2[class*="uppercase"] { font-family: var(--sa-mono); font-weight: 400 !important; letter-spacing: 0.1em; color: var(--sa-mute); }
 html.sq-app-root h2[class*="uppercase"] + span[class*="rounded-md"] { border-radius: 999px; background: rgba(232,231,225,0.05); }
-html.sq-app-root h1.font-bold { font-weight: 400 !important; }
 /* analytics-style white icon tile → quiet dark glyph */
 html.sq-app-root .bg-foreground:is(.h-12, .h-10):is(.w-12, .w-10) { background: rgba(232,231,225,0.06) !important; color: var(--sa-text) !important; box-shadow: none !important; }
 html.sq-app-root .bg-foreground:is(.h-12, .h-10):is(.w-12, .w-10) svg { color: var(--sa-text) !important; }
