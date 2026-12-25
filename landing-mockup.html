@@ -1,0 +1,964 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SquidCloud — The Vault Behind Your Company's Files</title>
+<meta name="description" content="Privacy-first cloud storage. Your files are encrypted on your device before they ever leave it.">
+<meta name="color-scheme" content="dark">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://cdn.jsdelivr.net/npm/@fontsource/geist-pixel@5.3.1/index.css" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#000000;
+    --panel:#0E0E0E;
+    --ink:#FFFFFF;
+    --muted:#A6A6A6;
+    --faint:#6E6E6E;
+    --line:rgba(255,255,255,.14);
+    --line-soft:rgba(255,255,255,.08);
+    --brand:#FF571A;
+    --amber:#FFC423;
+    --ease:cubic-bezier(0.22,1,0.36,1);
+    --pixel:"Geist Pixel","JetBrains Mono",monospace;
+    --sans:"Geist",-apple-system,sans-serif;
+    --mono:"JetBrains Mono",ui-monospace,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{
+    margin:0;background:var(--bg);color:var(--ink);
+    font-family:var(--sans);font-size:16px;line-height:1.55;font-weight:400;
+    -webkit-font-smoothing:antialiased;overflow-x:hidden;
+  }
+  ::selection{background:var(--brand);color:#fff}
+  a{color:inherit}
+  :focus-visible{outline:2px solid var(--brand);outline-offset:3px}
+  #progress{position:fixed;top:0;left:0;height:2px;width:100%;background:var(--brand);transform-origin:0 50%;transform:scaleX(0);z-index:80}
+  .wrap{max-width:1280px;margin-inline:auto;padding-inline:clamp(22px,5vw,64px)}
+  .vlines{
+    background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.055) 0 1px,transparent 1px 88px);
+  }
+  .rv{opacity:0;transform:translateY(20px);transition:opacity .85s var(--ease),transform .85s var(--ease)}
+  .rv.in{opacity:1;transform:none}
+  .rv-d1{transition-delay:.1s}.rv-d2{transition-delay:.2s}.rv-d3{transition-delay:.3s}
+  .px{font-family:var(--pixel);font-weight:400;letter-spacing:.01em}
+  .btn{
+    display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:0 24px;
+    font-family:var(--sans);font-size:15px;font-weight:500;text-decoration:none;cursor:pointer;
+    border:1px solid transparent;border-radius:4px;
+    transition:background-color .4s var(--ease),color .4s var(--ease),border-color .4s var(--ease);
+  }
+  .btn-white{background:#fff;color:#000}
+  .btn-white:hover{background:#E8E8E8}
+  .btn-brand{background:var(--brand);color:#fff}
+  .btn-brand:hover{background:#FF6B35}
+  .btn-dark{background:#262626;color:#fff}
+  .btn-dark:hover{background:#353535}
+  .btn-ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+  .btn-ghost:hover{border-color:rgba(255,255,255,.5)}
+  .btn:active{transform:translateY(1px)}
+  .split-btn{display:inline-flex}
+  .split-btn .btn:first-child{border-radius:4px 0 0 4px}
+  .split-btn .btn:last-child{border-radius:0 4px 4px 0}
+  .sec-label{
+    font-family:var(--pixel);font-size:15px;color:var(--brand);text-align:center;
+    border-block:1px solid var(--line-soft);padding:14px 0;margin:0 0 44px;
+    background:rgba(255,255,255,.02);
+  }
+  .sec-title{
+    font-family:var(--pixel);font-weight:400;text-align:center;
+    font-size:clamp(38px,5.2vw,64px);line-height:1.16;letter-spacing:.01em;margin:0 auto 18px;max-width:20ch;
+  }
+  .sec-sub{text-align:center;color:var(--muted);font-size:16.5px;max-width:56ch;margin:0 auto}
+
+  /* ══════════ nav ══════════ */
+  .topbar{position:absolute;top:0;left:0;right:0;z-index:20}
+  .topbar-in{display:flex;align-items:center;gap:24px;height:64px}
+  .brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+  .brand-name{font-weight:600;font-size:16.5px;letter-spacing:-.01em}
+  .nav{display:flex;gap:26px;margin-inline-start:auto}
+  .nav a{font-size:14px;color:var(--muted);text-decoration:none}
+  .nav a:hover{color:var(--ink)}
+  .top-actions{display:flex;gap:8px;align-items:center}
+  .btn-nav{min-height:36px;padding:0 16px;font-size:13.5px}
+
+  /* ══════════ hero ══════════ */
+  .hero{position:relative;padding:118px 0 0}
+  .hero-announce{
+    font-family:var(--pixel);font-size:15px;line-height:1.5;color:var(--brand);margin:0 0 22px;max-width:340px;
+  }
+  .hero h1{
+    font-family:var(--pixel);font-weight:400;
+    font-size:clamp(46px,6.4vw,84px);line-height:1.12;letter-spacing:.005em;margin:0;max-width:12ch;
+  }
+  .hero-sub{color:var(--muted);font-size:16.5px;line-height:1.65;max-width:36ch;margin:30px 0 0}
+  .hero-lower{margin-top:36px;position:relative;z-index:1}
+  .hero-ctas{display:flex;flex-direction:column;gap:22px;align-items:flex-start}
+  .hero-note{font-size:13.5px;color:var(--faint);line-height:1.65;max-width:34ch}
+  .hero-note b{color:var(--muted);font-weight:500}
+  .tree-wrap{position:absolute;right:-2%;top:104px;width:min(720px,64%);z-index:0;pointer-events:none}
+  .hero>.wrap{position:relative;z-index:1}
+  .tree-wrap svg{width:100%;height:auto;display:block}
+  .tree-tag{
+    position:absolute;font-family:var(--mono);font-size:11px;color:var(--muted);
+    display:flex;align-items:center;gap:8px;
+  }
+  .tree-tag::before{content:"";width:9px;height:9px;background:#fff;flex:none}
+
+  /* logo strip */
+  .logo-strip{border-top:1px solid var(--brand);margin-top:72px}
+  .logo-strip p{font-family:var(--mono);font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint);text-align:center;margin:26px 0 0}
+  .logo-cells{display:grid;grid-template-columns:repeat(6,1fr);margin-top:20px;border:1px solid var(--line-soft)}
+  .logo-cells div{
+    padding:26px 10px;display:grid;place-items:center;border-inline-end:1px solid var(--line-soft);
+    font-size:17px;font-weight:600;color:rgba(255,255,255,.75);text-align:center;
+  }
+  .logo-cells div:last-child{border-inline-end:none}
+  .logo-cells .serif{font-family:Georgia,serif;font-weight:400}
+  .logo-cells .mono{font-family:var(--mono);font-weight:400;font-size:14px}
+  .logo-cells .pixel{font-family:var(--pixel);font-size:19px;font-weight:400}
+
+  .raised{text-align:center;padding:64px 0 8px}
+  .raised .big{font-family:var(--pixel);font-size:clamp(22px,3vw,34px);display:flex;align-items:center;justify-content:center;gap:18px;margin:0}
+  .raised .big::before,.raised .big::after{content:"";width:14px;height:14px;background:var(--brand);flex:none}
+  .raised .names{color:var(--muted);font-size:15px;margin-top:16px}
+  .raised .names span+span::before{content:"|";margin:0 16px;color:var(--faint)}
+
+  /* bracket stats */
+  .bstats{display:grid;grid-template-columns:repeat(4,1fr);gap:0;margin-top:64px;border-block:1px solid var(--line-soft)}
+  .bstat{position:relative;padding:30px 26px 34px}
+  .bstat+.bstat{border-inline-start:1px solid var(--line-soft)}
+  .bstat::before,.bstat::after{content:"";position:absolute;width:16px;height:16px;pointer-events:none}
+  .bstat::before{top:-1px;left:-1px;border-top:2px solid var(--brand);border-inline-start:2px solid var(--brand)}
+  .bstat::after{bottom:-1px;right:-1px;border-bottom:2px solid var(--brand);border-inline-end:2px solid var(--brand)}
+  .bstat .num{font-family:var(--pixel);font-size:clamp(30px,3.6vw,46px);line-height:1}
+  .bstat .lab{color:var(--muted);font-size:13.5px;margin-top:10px}
+
+  /* ══════════ white comparison slab ══════════ */
+  .white-slab{background:#FFFFFF;color:#0B0B0B;padding:96px 0 104px;margin-top:96px}
+  .cmp-grid{display:grid;grid-template-columns:1fr 1.25fr;gap:56px}
+  .white-slab h2{font-family:var(--pixel);font-weight:400;font-size:clamp(34px,4.4vw,54px);line-height:1.22;margin:0 0 22px;max-width:15ch}
+  .white-slab p{color:#4C4C48;font-size:16px;line-height:1.75;max-width:44ch}
+  .cmp-table{border:1px solid #111}
+  .cmp-head{display:grid;grid-template-columns:1fr 1fr}
+  .cmp-head div{padding:16px 20px;text-align:center;font-weight:600;font-size:16px}
+  .cmp-head .without{background:#0B0B0B;color:#fff}
+  .cmp-head .with{background:var(--brand);color:#fff}
+  .cmp-row{display:grid;grid-template-columns:1fr 1fr;border-top:1px solid #D9D9D9}
+  .cmp-row div{padding:22px;text-align:center;font-size:15px;line-height:1.6;color:#333}
+  .cmp-row div+div{border-inline-start:1px solid #D9D9D9}
+
+  /* ══════════ features panel grid ══════════ */
+  .feat-grid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line-soft);margin-top:56px}
+  .feat{padding:36px 36px 40px;min-height:300px;display:flex;flex-direction:column}
+  .feat:nth-child(odd){border-inline-end:1px solid var(--line-soft)}
+  .feat:nth-child(-n+4){border-bottom:1px solid var(--line-soft)}
+  .feat h3{font-family:var(--pixel);font-weight:400;font-size:27px;line-height:1.3;margin:0 0 12px}
+  .feat p{color:var(--muted);font-size:14.5px;line-height:1.65;margin:0;max-width:36ch}
+  .feat .visual{margin-top:auto;padding-top:28px}
+  .pct-panel{
+    background:linear-gradient(90deg,#FF8A3D,#FF571A 45%,#FFC423);
+    padding:34px;text-align:center;
+  }
+  .pct-panel .n{font-family:var(--pixel);font-size:64px;line-height:1;color:#fff}
+  .pct-panel .l{color:rgba(255,255,255,.85);font-family:var(--pixel);font-size:19px;margin-top:6px}
+  .bars{display:grid;gap:16px;margin-top:8px}
+  .bar-row{display:grid;grid-template-columns:1fr;gap:7px}
+  .bar-track{height:3px;background:rgba(255,255,255,.14);position:relative}
+  .bar-fill{position:absolute;inset:0 auto 0 0;background:var(--brand)}
+  .bar-fill.y{background:var(--amber)} .bar-fill.w{background:#fff}
+  .pipe-chips{display:flex;gap:8px;flex-wrap:wrap}
+  .pipe-chips span{font-family:var(--pixel);font-size:17px;padding:10px 18px;color:#0B0B0B}
+  .pipe-chips .y{background:var(--amber)} .pipe-chips .w{background:#fff} .pipe-chips .o{background:var(--brand);color:#fff}
+
+  /* decay */
+  .decay{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center;padding:104px 0 0}
+  .decay .tag{font-family:var(--pixel);color:var(--brand);font-size:16px;margin:0 0 20px}
+  .decay h2{font-family:var(--pixel);font-weight:400;font-size:clamp(32px,4.2vw,52px);line-height:1.25;margin:0 0 26px;max-width:16ch}
+  .decay ul{list-style:none;margin:0;padding:0;display:grid;gap:14px}
+  .decay li{border-inline-start:2px solid var(--brand);padding-inline-start:16px;color:var(--muted);font-size:15.5px;line-height:1.6}
+  .chart-panel{border:1px solid var(--line);background:var(--panel);padding:26px}
+  .chart-panel .ct{font-size:14px;color:var(--muted);margin-bottom:18px}
+  .legend{display:flex;gap:26px;flex-wrap:wrap;margin-top:16px;font-size:13px;color:var(--muted)}
+  .legend i{display:inline-block;width:11px;height:11px;margin-inline-end:8px}
+
+  /* hexagon centerpiece */
+  .hex-sec{padding:110px 0 0}
+  .hex-stage{position:relative;height:480px;display:grid;place-items:center}
+  .hex-stage svg{position:absolute;left:50%;top:50%;translate:-50% -50%}
+  .hex-chip{position:absolute;z-index:2}
+  .hex-chip .cl{background:var(--brand);color:#fff;font-size:12.5px;font-weight:600;padding:6px 12px;display:inline-block}
+  .hex-chip .cv{background:#fff;color:#0B0B0B;font-family:var(--pixel);font-size:30px;padding:10px 18px;line-height:1}
+  .hex-chip.tl{left:6%;top:16%}.hex-chip.tr{right:6%;top:16%}
+  .hex-chip.bl{left:6%;bottom:14%}.hex-chip.br{right:6%;bottom:14%}
+
+  /* why rag */
+  .whyrag{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:end;padding:110px 0 0}
+  .whyrag .tag{font-family:var(--pixel);color:var(--brand);font-size:16px;margin:0 0 20px}
+  .whyrag h2{font-family:var(--pixel);font-weight:400;font-size:clamp(32px,4.4vw,54px);line-height:1.3;margin:0 0 30px;max-width:17ch}
+  .whyrag h2 .hl{background:var(--brand);color:#fff;padding:2px 12px 6px;display:inline-block;margin-top:10px}
+
+  /* architecture */
+  .arch-flow{max-width:960px;margin:56px auto 0}
+  .a-box{
+    border:1px solid var(--line);background:rgba(255,255,255,.02);
+    padding:20px 26px;text-align:center;font-size:16.5px;
+  }
+  .a-box .sub{display:block;color:var(--muted);font-size:13.5px;margin-top:6px;font-family:var(--mono)}
+  .a-box.hot{color:var(--brand)}
+  .a-box.orange{background:var(--brand);color:#fff;border-color:transparent;font-weight:600}
+  .a-arrow{height:38px;display:grid;place-items:center;color:var(--brand);font-family:var(--mono);font-size:16px}
+  .a-row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:14px}
+  .a-row4{display:grid;grid-template-columns:repeat(4,1fr);gap:0;border:1px solid var(--line)}
+  .a-row4 div{padding:18px 8px;text-align:center;font-size:14.5px;border-inline-end:1px solid var(--line)}
+  .a-row4 div:last-child{border-inline-end:none}
+
+  /* benchmarks */
+  .bench-head{display:flex;justify-content:space-between;align-items:flex-end;gap:40px;flex-wrap:wrap}
+  .bench-head h2{text-align:left;margin:0;max-width:14ch}
+  .bench-side{text-align:right;display:grid;gap:18px}
+  .bench-side .bs span{display:block;font-size:13px;color:var(--muted)}
+  .bench-side .bs b{font-family:var(--pixel);font-weight:400;font-size:30px;color:var(--brand)}
+  .bench-side .bs:nth-child(2) b{color:#fff}
+  .bench-side .bs:nth-child(3) b{color:#fff}
+  .bench-table{margin-top:44px;border:1px solid var(--line-soft)}
+  .bench-row{display:grid;grid-template-columns:1.3fr 1fr 1fr 1fr;border-bottom:1px solid var(--line-soft)}
+  .bench-row>div{padding:18px 20px;border-inline-end:1px solid var(--line-soft)}
+  .bench-row>div:last-child{border-inline-end:none}
+  .bench-row.head>div{font-size:14px;color:var(--muted)}
+  .bench-row.head>div:nth-child(2){color:var(--brand);font-weight:600;background:rgba(255,87,26,.07)}
+  .bench-row .v{font-family:var(--mono);font-size:14px}
+  .bench-row .bar{height:2px;background:rgba(255,255,255,.12);margin-top:10px;position:relative}
+  .bench-row .bar i{position:absolute;inset:0 auto 0 0;background:#fff}
+  .bench-row .bar i.o{background:var(--brand)}
+
+  /* use cases */
+  .uc-grid{display:grid;grid-template-columns:1fr 1.4fr;border:1px solid var(--line-soft);margin-top:56px}
+  .uc-list{display:grid;align-content:start}
+  .uc-list div{padding:24px 26px;font-size:17px;border-bottom:1px solid var(--line-soft);color:var(--muted)}
+  .uc-list div.on{background:#5A5A5A;color:#fff}
+  .uc-side{display:grid;grid-template-rows:1fr 1fr}
+  .uc-side>div{padding:30px 34px}
+  .uc-side>div:first-child{border-bottom:1px solid var(--line-soft)}
+  .uc-side h3{font-size:19px;margin:0 0 10px;display:flex;align-items:center;gap:12px}
+  .uc-side h3 svg{margin-inline-start:auto}
+  .uc-side p{color:var(--muted);font-size:15px;line-height:1.7;margin:0;max-width:44ch}
+  .uc-cta{display:flex;justify-content:center;margin-top:36px}
+
+  /* pricing */
+  .price-toggle{display:inline-flex;border:1px solid var(--line);margin-top:22px}
+  .price-toggle span{font-family:var(--pixel);font-size:16px;padding:10px 18px}
+  .price-toggle .on{background:var(--brand);color:#fff}
+  .price-grid{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:52px;align-items:stretch}
+  .tier-card{background:#fff;color:#0B0B0B;padding:28px 26px;display:flex;flex-direction:column;border:1px solid transparent}
+  .tier-card.orange{background:var(--brand);color:#fff}
+  .tier-card .t-top{display:flex;gap:14px;align-items:center;padding-bottom:20px;border-bottom:1px solid rgba(0,0,0,.14)}
+  .tier-card.orange .t-top{border-bottom-color:rgba(255,255,255,.35)}
+  .tier-card .t-ic{width:44px;height:44px;flex:none;display:grid;place-items:center;background:#0B0B0B;color:#fff}
+  .tier-card.orange .t-ic{background:#fff;color:var(--brand)}
+  .tier-card .t-name{font-size:21px;font-weight:600;letter-spacing:-.01em}
+  .tier-card .t-sub{font-size:13px;color:#6E6E6E}
+  .tier-card.orange .t-sub{color:rgba(255,255,255,.8)}
+  .tier-card .price{font-family:var(--pixel);font-size:34px;margin:24px 0 4px}
+  .tier-card .price small{font-size:15px;color:#8A8A86}
+  .tier-card.orange .price small{color:rgba(255,255,255,.75)}
+  .tier-card ul{list-style:none;margin:18px 0 28px;padding:0;display:grid;gap:12px;flex:1}
+  .tier-card li{font-size:14.5px;line-height:1.55;padding-inline-start:20px;position:relative;color:#333}
+  .tier-card li::before{content:"";position:absolute;left:0;top:8px;width:8px;height:8px;background:#0B0B0B}
+  .tier-card.orange li{color:#fff}
+  .tier-card.orange li::before{background:#fff}
+  .tier-card .btn{width:100%;border-radius:4px}
+
+  /* faq white */
+  .faq-slab{background:#fff;color:#0B0B0B;margin-top:100px;padding:96px 0 104px;position:relative}
+  .faq-slab h2{font-family:var(--pixel);font-weight:400;text-align:center;font-size:clamp(36px,5vw,60px);line-height:1.2;margin:0 0 52px}
+  .faq{max-width:880px;margin-inline:auto;border-top:1px solid #D9D9D9}
+  .faq details{border-bottom:1px solid #D9D9D9}
+  .faq summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:20px;padding:22px 6px;font-size:17.5px;font-weight:500}
+  .faq summary::-webkit-details-marker{display:none}
+  .faq summary::after{content:"+";margin-inline-start:auto;font-family:var(--mono);color:#0B0B0B}
+  .faq details[open ] summary::after{content:"−"}
+  .faq .a{padding:0 28px 26px 6px;font-size:15.5px;line-height:1.75;color:#4C4C48;max-width:72ch}
+  .pix-corner{position:absolute;top:0;width:180px;height:64px;pointer-events:none}
+
+  /* final */
+  .final{padding:150px 0 110px;text-align:center}
+  .final h2{font-family:var(--pixel);font-weight:400;font-size:clamp(42px,7vw,88px);line-height:1.18;margin:0 auto 26px;max-width:18ch}
+  .final p{color:var(--muted);font-size:17.5px;max-width:46ch;margin:0 auto 40px;line-height:1.75}
+
+  /* footer */
+  footer{background:#000;border-top:1px solid var(--line-soft);padding:72px 0 0;overflow:hidden}
+  .foot-grid{display:grid;grid-template-columns:1.6fr 1fr 1fr 1.2fr;gap:48px}
+  .foot-brand p{color:var(--muted);font-size:14.5px;margin:16px 0 0;line-height:1.7;max-width:30ch}
+  footer h3{font-size:14px;margin:0 0 18px;font-weight:500}
+  footer ul{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+  footer a{color:var(--muted);text-decoration:none;font-size:14.5px}
+  footer a:hover{color:var(--ink)}
+  .foot-tree{border:1px solid var(--line-soft);padding:16px;position:relative}
+  .foot-tree .ft-top{display:flex;justify-content:flex-end;gap:18px;font-family:var(--mono);font-size:11px;color:var(--muted);margin-bottom:8px}
+  .foot-base{display:flex;flex-wrap:wrap;gap:16px;align-items:baseline;font-family:var(--mono);font-size:12px;color:var(--faint);border-top:1px solid var(--line-soft);padding:24px 0 30px;margin-top:8px}
+  .foot-base .right{margin-inline-start:auto}
+  .foot-mark{
+    font-family:var(--pixel);font-size:clamp(64px,13vw,190px);line-height:.85;text-align:center;
+    color:rgba(255,255,255,.10);transform:translateY(20%);white-space:nowrap;user-select:none;
+  }
+
+  @media (max-width:980px){
+    .tree-wrap{width:150%;right:-36%;top:84px;opacity:.5}
+    .hero-lower,.cmp-grid,.decay,.whyrag{grid-template-columns:1fr}
+    .feat-grid,.uc-grid{grid-template-columns:1fr}
+    .feat{border-inline-end:none!important;border-bottom:1px solid var(--line-soft)}
+    .price-grid{grid-template-columns:1fr 1fr}
+    .logo-cells{grid-template-columns:repeat(3,1fr)}
+    .bstats{grid-template-columns:1fr 1fr}
+    .a-row3,.a-row4{grid-template-columns:1fr 1fr}
+    .foot-grid{grid-template-columns:1fr 1fr}
+    .nav a{display:none}
+    .hex-chip.tl,.hex-chip.bl{left:2%}
+    .hex-chip.tr,.hex-chip.br{right:2%}
+    .bench-row{grid-template-columns:1.2fr 1fr 1fr}
+    .bench-row>div:last-child{display:none}
+  }
+  @media (prefers-reduced-motion:reduce){
+    html{scroll-behavior:auto}
+    .rv{opacity:1;transform:none;transition:none}
+    .draw path,.draw circle,.draw line,.draw rect,.draw polyline{stroke-dashoffset:0;transition:none}
+    .flow{animation:none}
+  }
+</style>
+</head>
+<body>
+<div id="progress" aria-hidden="true"></div>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <filter id="rough-sm" x="-5%" y="-5%" width="110%" height="110%">
+      <feTurbulence type="fractalNoise" baseFrequency="0.03" numOctaves="2" seed="11" result="n"/>
+      <feDisplacementMap in="SourceGraphic" in2="n" scale="2.2"/>
+    </filter>
+    <pattern id="tone" width="10" height="10" patternUnits="userSpaceOnUse">
+      <circle cx="2.5" cy="2.5" r="1.6" fill="rgba(255,255,255,.30)"/>
+    </pattern>
+    <pattern id="hatch" width="9" height="9" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+      <line x1="0" y1="0" x2="0" y2="9" stroke="rgba(255,255,255,.32)" stroke-width="1.6"/>
+    </pattern>
+  </defs>
+</svg>
+
+<!-- pixel mark -->
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="pixmark" viewBox="0 0 40 40">
+      <g fill="currentColor">
+        <rect x="15" y="2" width="10" height="10"/><rect x="2" y="15" width="10" height="10"/>
+        <rect x="15" y="15" width="10" height="10"/><rect x="28" y="15" width="10" height="10"/>
+        <rect x="15" y="28" width="10" height="10"/>
+      </g>
+    </symbol>
+  </defs>
+</svg>
+
+<header class="topbar">
+  <div class="wrap topbar-in">
+    <a class="brand" href="#top">
+      <svg width="30" height="30" style="color:#fff" aria-hidden="true"><use href="#pixmark"/></svg>
+      <span class="brand-name">SquidCloud</span>
+    </a>
+    <nav class="nav" aria-label="Sections">
+      <a href="#why">Why SquidCloud</a>
+      <a href="#benchmarks">Benchmarks</a>
+      <a href="#usecases">Use cases</a>
+      <a href="#pricing">Pricing</a>
+      <a href="#faq">FAQ</a>
+    </nav>
+    <div class="top-actions">
+      <a class="btn btn-dark btn-nav" href="#open">Log In</a>
+      <a class="btn btn-white btn-nav" href="#open">Sign Up</a>
+    </div>
+  </div>
+</header>
+
+<main id="top">
+
+  <!-- ════════════ HERO ════════════ -->
+  <section class="hero vlines">
+    <div class="tree-wrap rv rv-d2" aria-hidden="true">
+          <svg class="draw para" data-para="-0.04" viewBox="0 0 720 460" fill="none">
+            <g stroke-linecap="butt">
+              <path pathLength="100" d="M330 460 C 335 380 320 320 300 260 C 285 215 250 185 205 160" stroke="#FF571A" stroke-width="7" stroke-dasharray="0.1 11"/>
+              <path pathLength="100" d="M305 300 C 260 280 215 285 170 265" stroke="#FF8A3D" stroke-width="6" stroke-dasharray="0.1 10"/>
+              <path pathLength="100" d="M300 230 C 340 200 380 180 430 165" stroke="#FFC423" stroke-width="6" stroke-dasharray="0.1 10"/>
+              <path pathLength="100" d="M205 160 C 180 120 150 95 110 80" stroke="#FF571A" stroke-width="5" stroke-dasharray="0.1 9"/>
+              <path pathLength="100" d="M330 460 C 345 360 360 300 395 240 C 425 190 470 155 530 135" stroke="#FF571A" stroke-width="7" stroke-dasharray="0.1 11"/>
+              <path pathLength="100" d="M395 240 C 450 225 505 230 560 215" stroke="#FF8A3D" stroke-width="6" stroke-dasharray="0.1 10"/>
+              <path pathLength="100" d="M530 135 C 575 115 620 105 665 100" stroke="#FFC423" stroke-width="6" stroke-dasharray="0.1 10"/>
+              <path pathLength="100" d="M530 135 C 555 95 585 70 625 55" stroke="#FF571A" stroke-width="5" stroke-dasharray="0.1 9"/>
+              <path pathLength="100" d="M430 165 C 470 140 510 145 550 130" stroke="#F2F2F0" stroke-width="5" stroke-dasharray="0.1 9"/>
+              <path pathLength="100" d="M300 260 C 350 235 400 240 450 225" stroke="#F2F2F0" stroke-width="5" stroke-dasharray="0.1 9"/>
+            </g>
+            <g fill="#fff">
+              <rect x="100" y="72" width="14" height="14"/>
+              <rect x="618" y="47" width="14" height="14"/>
+              <rect x="658" y="92" width="14" height="14"/>
+            </g>
+            <g stroke="rgba(255,255,255,.5)" stroke-width="1.4" stroke-dasharray="3 5">
+              <path pathLength="100" d="M114 86 L210 150 M625 61 L545 130"/>
+            </g>
+          
+          </svg>
+          <span class="tree-tag" style="top:8%;left:2%">vault</span>
+          <span class="tree-tag" style="top:16%;right:4%">chunks</span>
+          <span class="tree-tag" style="bottom:10%;right:14%">your key</span>
+        </div>
+    <div class="wrap">
+      <p class="hero-announce rv">Zero-knowledge cloud storage — free &amp; open source.<br>Pay only for speed. Your files stay yours →</p>
+      <h1 class="rv rv-d1">The Vault Behind<br>Your Company's<br>Files</h1>
+
+      <div class="hero-lower">
+        <div class="hero-ctas rv rv-d2">
+          <p class="hero-sub" style="margin:0;max-width:38ch">
+            SquidCloud is the zero-knowledge cloud storage platform for people who refuse
+            to be the product. Files are encrypted in your browser, split into chunks,
+            and scattered across backends you control — no readable copies, no scanning, no surrender.
+          </p>
+          <span class="split-btn">
+            <a class="btn btn-white" href="#open">Self-host free</a>
+            <a class="btn btn-brand" href="#open">Sign Up</a>
+          </span>
+          <p class="hero-note"><b>Free and open source, forever.</b> Paid plans only lift rate limits — privacy is never paywalled.</p>
+        </div>
+
+        
+      </div>
+    </div>
+
+    <div class="logo-strip wrap" style="padding-inline:0">
+      <div class="logo-cells">
+        <div class="pixel">SEALED</div>
+        <div class="serif">zero·knowledge</div>
+        <div>VAULT</div>
+        <div class="mono">ciphertext</div>
+        <div>THREADS</div>
+        <div class="pixel">OPEN SRC</div>
+      </div>
+    </div>
+
+    <div class="wrap">
+      <div class="raised rv">
+        <p class="big">Open Source, Forever</p>
+        <p class="names"><span>Free to self-host</span><span>No lock-in</span><span>Audit every line</span><span>and more</span></p>
+      </div>
+      <div class="bstats rv">
+        <div class="bstat"><div class="num">0</div><p class="lab">Passwords stored</p></div>
+        <div class="bstat"><div class="num">256-bit</div><p class="lab">AES-GCM encryption</p></div>
+        <div class="bstat"><div class="num">1</div><p class="lab">Key — only yours</p></div>
+        <div class="bstat"><div class="num">100%</div><p class="lab">Open source to audit</p></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ WHITE COMPARISON SLAB ════════════ -->
+  <section class="white-slab">
+    <div class="wrap cmp-grid">
+      <div class="rv">
+        <h2>Ordinary Cloud Stores Your Life In Plaintext. SquidCloud Seals It.</h2>
+        <p>Ordinary cloud storage keeps your life readable — scanned for ads, searched by default, surrendered on demand. SquidCloud seals first, then stores. There is nothing here to scan.</p>
+        <p>Your files are divided, encrypted in your browser (E2E vault v4), and scattered across backends. What any server holds is ciphertext; what only you hold is the way back in.</p>
+      </div>
+      <div class="cmp-table rv rv-d1">
+        <div class="cmp-head"><div class="without">Without SquidCloud</div><div class="with">How SquidCloud Fixes It</div></div>
+        <div class="cmp-row"><div>Provider can read, scan &amp; train on your files</div><div>Ciphertext before it leaves your device</div></div>
+        <div class="cmp-row"><div>One breach exposes everything, names included</div><div>A breach yields noise — chunks without keys</div></div>
+        <div class="cmp-row"><div>Sharing multiplies uncontrolled copies</div><div>Threads you can cut in one click</div></div>
+        <div class="cmp-row"><div>You rent access; they keep the keys</div><div>Your key, your storage, your rules (BYOK)</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ FEATURES ════════════ -->
+  <section class="vlines" style="padding:96px 0 0">
+    <div class="wrap">
+      <p class="sec-label rv">// Features //</p>
+      <h2 class="sec-title rv rv-d1">Everything You Need To<br>Store Files Only You Can Open</h2>
+
+      <div class="feat-grid rv">
+        <div class="feat">
+          <h3>E2E Vault<br>Encryption</h3>
+          <p>New uploads encrypt entirely in your browser — per-file salt, HKDF-derived keys, AES-GCM bound to user, file, and chunk. No raw key ever reaches a server.</p>
+          <div class="visual pct-panel">
+            <div class="n">100%</div>
+            <div class="l">sealed on device</div>
+          </div>
+        </div>
+        <div class="feat">
+          <h3>Scattered<br>Like Magic</h3>
+          <p>Pieces rest apart across SquidCloud clusters, S3-compatible buckets, or B2 — resumable on the way up, parallel on the way down.</p>
+          <div class="visual">
+            <svg class="draw" viewBox="0 0 520 170" fill="none" aria-hidden="true">
+              <g filter="url(#rough-sm)" stroke="#F2F2F0" stroke-width="1.8">
+                <path pathLength="100" d="M180 40 L260 75 L180 110 L100 75 Z"/>
+                <path pathLength="100" d="M360 40 L440 75 L360 110 L280 75 Z"/>
+                <path pathLength="100" d="M270 95 L350 130 L270 165 L190 130 Z"/>
+                <path pathLength="100" d="M180 110 L180 150 M360 110 L360 150 M270 165 L270 200" stroke="#62625E"/>
+                <text x="180" y="82" text-anchor="middle" fill="#F2F2F0" stroke="none" font-family="JetBrains Mono" font-size="13">chunk</text>
+                <text x="360" y="82" text-anchor="middle" fill="#F2F2F0" stroke="none" font-family="JetBrains Mono" font-size="13">sealed</text>
+                <text x="270" y="138" text-anchor="middle" fill="#F2F2F0" stroke="none" font-family="JetBrains Mono" font-size="13">vault</text>
+              </g>
+              <g stroke="#FF571A" stroke-width="2" stroke-dasharray="0.1 8"><path pathLength="100" d="M260 75 L280 75"/></g>
+            </svg>
+          </div>
+        </div>
+        <div class="feat">
+          <h3>Recall<br>Everything</h3>
+          <p>Reassemble any archive from its pieces — unlocked by passkey or biometrics, opened only on your device, nowhere else.</p>
+          <div class="visual">
+            <svg class="draw" viewBox="0 0 520 190" fill="none" aria-hidden="true">
+              <g stroke-linecap="butt">
+                <path pathLength="100" d="M260 190 C 265 140 255 110 235 85 C 220 66 198 54 175 44" stroke="#FF571A" stroke-width="6" stroke-dasharray="0.1 10"/>
+                <path pathLength="100" d="M260 190 C 275 135 290 105 320 82 C 345 64 375 56 405 52" stroke="#FF8A3D" stroke-width="6" stroke-dasharray="0.1 10"/>
+                <path pathLength="100" d="M235 85 C 215 95 195 95 175 88" stroke="#FFC423" stroke-width="5" stroke-dasharray="0.1 9"/>
+                <path pathLength="100" d="M320 82 C 345 92 370 92 395 84" stroke="#F2F2F0" stroke-width="5" stroke-dasharray="0.1 9"/>
+              </g>
+              <g fill="#fff"><rect x="168" y="37" width="12" height="12"/><rect x="398" y="45" width="12" height="12"/><rect x="254" y="178" width="12" height="12"/></g>
+              <g fill="#9D9D99" font-family="JetBrains Mono" font-size="12">
+                <text x="118" y="48">data</text><text x="420" y="52">preference</text><text x="205" y="172">chat</text>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="feat">
+          <h3>Instant<br>Revoke</h3>
+          <p style="color:var(--brand);font-family:var(--pixel);font-size:17px">Always &lt; 1s</p>
+          <div class="visual bars">
+            <div class="bar-row"><div class="bar-track"><div class="bar-fill" style="width:22%"></div></div></div>
+            <div class="bar-row"><div class="bar-track"><div class="bar-fill w" style="width:64%"></div></div></div>
+            <div class="bar-row"><div class="bar-track"><div class="bar-fill y" style="width:38%"></div></div></div>
+            <div class="bar-row"><div class="bar-track"><div class="bar-fill" style="width:81%"></div></div></div>
+          </div>
+        </div>
+        <div class="feat">
+          <h3>Parallel<br>Seal Pipelines</h3>
+          <p>No chained waits. Every chunk seals the moment it lands, so large archives stay fast under load.</p>
+          <div class="visual">
+            <svg class="draw" viewBox="0 0 520 140" fill="none" aria-hidden="true">
+              <g filter="url(#rough-sm)" stroke="#F2F2F0" stroke-width="1.8">
+                <path pathLength="100" d="M260 20 L400 70 L260 120 L120 70 Z"/>
+                <path pathLength="100" d="M150 78 L260 128 L370 78" stroke="#FF571A" stroke-width="5"/>
+                <path pathLength="100" d="M235 62 L285 62 L275 76 L245 76 Z" fill="#FF571A" stroke="none"/>
+              </g>
+            </svg>
+          </div>
+        </div>
+        <div class="feat">
+          <h3>Archive<br>Assembly</h3>
+          <p>Assembles pieces, keys, and threads into your original archive — deterministically, on your device.</p>
+          <div class="visual">
+            <div style="border:1px solid var(--line);padding:18px;background:var(--panel)">
+              <div style="font-size:14px;color:var(--muted);margin-bottom:14px">Seal Pipeline</div>
+              <div class="pipe-chips">
+                <span class="y">Encryption</span><span class="w">Scattering</span><span class="o">Ownership</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div style="display:flex;justify-content:center;margin-top:40px">
+        <span class="split-btn rv">
+          <a class="btn btn-white" href="#open">Get started free</a>
+          <a class="btn btn-brand" href="#open">Sign Up</a>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ EXPOSURE DECAY ════════════ -->
+  <section class="vlines" style="padding:110px 0 0">
+    <div class="wrap decay" style="padding-top:0">
+      <div class="rv">
+        <p class="tag">// Exposure Decay //</p>
+        <h2>Readable Storage Is The Real Bottleneck</h2>
+        <ul>
+          <li>Plaintext at rest is a liability you never chose</li>
+          <li>Growing archives widen every breach's blast radius</li>
+          <li>Escrowed keys turn one breach into every file</li>
+          <li>Result: your archive is only as safe as their worst day</li>
+        </ul>
+      </div>
+      <div class="chart-panel rv rv-d1">
+        <div class="ct">Exposure vs Archive size</div>
+        <svg class="draw" viewBox="0 0 560 280" fill="none" aria-hidden="true" style="width:100%;height:auto">
+          <g stroke="rgba(255,255,255,.18)" stroke-width="1">
+            <path pathLength="100" d="M60 20 V240 M60 240 H540"/>
+          </g>
+          <path pathLength="100" d="M60 60 C 200 70 380 90 540 105 L540 240 L60 240 Z" fill="rgba(255,87,26,.28)" stroke="none"/>
+          <path pathLength="100" d="M60 60 C 200 70 380 90 540 105" stroke="#FF571A" stroke-width="2.5"/>
+          <path pathLength="100" d="M60 80 C 220 140 400 200 540 225" stroke="#F2F2F0" stroke-width="2"/>
+          <path pathLength="100" d="M60 95 C 240 175 420 225 540 238" stroke="#FFC423" stroke-width="2"/>
+          <g fill="#9D9D99" font-family="JetBrains Mono" font-size="11">
+            <text x="70" y="258">1 GB</text><text x="260" y="258">100 GB</text><text x="480" y="258">10 TB</text>
+            <text x="500" y="98" fill="#FF571A">0%</text><text x="505" y="220" fill="#F2F2F0">100%</text>
+          </g>
+        </svg>
+        <div class="legend">
+          <span><i style="background:#FF571A"></i>SquidCloud</span>
+          <span><i style="background:#F2F2F0"></i>Ordinary cloud</span>
+          <span><i style="background:#FFC423"></i>Plain upload</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- hexagon centerpiece -->
+    <div class="hex-sec wrap rv">
+      <div class="hex-stage">
+        <svg class="draw para" data-para="0.05" width="520" height="480" viewBox="0 0 520 480" fill="none" aria-hidden="true">
+          <g stroke="#FF571A" fill="none">
+            <polygon pathLength="100" points="260,20 460,130 460,350 260,460 60,350 60,130" opacity=".9"/>
+            <polygon pathLength="100" points="260,55 425,148 425,332 260,425 95,332 95,148" opacity=".65"/>
+            <polygon pathLength="100" points="260,90 390,165 390,315 260,390 130,315 130,165" opacity=".45"/>
+            <polygon pathLength="100" points="260,125 355,182 355,298 260,355 165,298 165,182" opacity=".3"/>
+          </g>
+          <g fill="#FFFFFF">
+            <rect x="245" y="195" width="30" height="30"/><rect x="195" y="225" width="30" height="30"/>
+            <rect x="245" y="225" width="30" height="30" fill="#0B0B0B"/><rect x="245" y="225" width="30" height="30" fill="none" stroke="#fff" stroke-width="2"/>
+            <rect x="295" y="225" width="30" height="30"/><rect x="245" y="255" width="30" height="30"/>
+          </g>
+        </svg>
+        <div class="hex-chip tl"><div class="cl">Chunks sealed</div><div class="cv">100%</div></div>
+        <div class="hex-chip tr"><div class="cl">Keys uploaded</div><div class="cv">0</div></div>
+        <div class="hex-chip bl"><div class="cl">Passwords stored</div><div class="cv">0</div></div>
+        <div class="hex-chip br"><div class="cl">Readable by us</div><div class="cv">Never</div></div>
+      </div>
+    </div>
+
+    <div class="wrap whyrag">
+      <div class="rv">
+        <p class="tag">// Why ordinary cloud breaks //</p>
+        <h2>Cloud Storage Was Built For Sharing. Stateless By Design.
+          <span class="hl">Privacy Is Not A Feature. It's The Architecture.</span>
+        </h2>
+        <a class="btn btn-white" href="#open" style="border-radius:4px">Get started free</a>
+      </div>
+      <div class="rv rv-d1" aria-hidden="true">
+        <svg class="draw para" data-para="-0.04" viewBox="0 0 520 340" fill="none" style="width:100%;height:auto">
+          <g stroke-linecap="butt">
+            <path pathLength="100" d="M260 340 C 265 260 250 200 225 150 C 205 112 175 88 140 70" stroke="#FF571A" stroke-width="7" stroke-dasharray="0.1 11"/>
+            <path pathLength="100" d="M260 340 C 275 250 295 195 330 150 C 360 112 400 92 440 80" stroke="#FF8A3D" stroke-width="7" stroke-dasharray="0.1 11"/>
+            <path pathLength="100" d="M225 150 C 195 165 165 165 135 155" stroke="#FFC423" stroke-width="6" stroke-dasharray="0.1 10"/>
+            <path pathLength="100" d="M330 150 C 365 165 400 165 435 155" stroke="#F2F2F0" stroke-width="6" stroke-dasharray="0.1 10"/>
+          </g>
+          <g fill="#fff"><rect x="133" y="63" width="13" height="13"/><rect x="433" y="73" width="13" height="13"/></g>
+        </svg>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ CORE ARCHITECTURE ════════════ -->
+  <section class="vlines" style="padding:110px 0 0">
+    <div class="wrap">
+      <h2 class="sec-title rv" style="text-align:center">Core Architecture</h2>
+      <div class="arch-flow rv">
+        <div class="a-box hot">Seal Input</div>
+        <div class="a-arrow">↓</div>
+        <div class="a-box">Chunking + Encryption <span class="sub">(AES-GCM, AAD-bound — raw key never uploaded)</span></div>
+        <div class="a-arrow">↓</div>
+        <div class="a-box">Names + Metadata, Sealed Too<span class="sub">(manifest encrypted with the vault key)</span></div>
+        <div class="a-arrow">↓</div>
+        <div class="a-row3">
+          <div class="a-box">Vault Resolution<span class="sub">(passkey · biometric · master password)</span></div>
+          <div class="a-box">Seal Unit Creation<span class="sub">( per-file salt · HKDF key · chunk manifest )</span></div>
+          <div class="a-box">Share Routing<span class="sub">(wrapped keys · revocable threads)</span></div>
+        </div>
+        <div class="a-arrow">↓</div>
+        <div class="a-row4">
+          <div>Device</div><div>Transit</div><div>Cloud</div><div>Archive</div>
+        </div>
+        <div class="a-arrow">↓</div>
+        <div class="a-box orange">Storage — Res54 chunks on B2 / S3, ciphertext only</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ BENCHMARKS ════════════ -->
+  <section class="vlines" id="benchmarks" style="padding:110px 0 0">
+    <div class="wrap">
+      <div class="bench-head">
+        <div class="rv">
+          <h2 style="text-align:left;margin:0">State Of The Art On Private Storage</h2>
+          <p style="color:var(--muted);max-width:44ch;margin:18px 0 0;font-size:16px;line-height:1.7">
+            SquidCloud seals before upload, so exposure stays at zero at every archive size —
+            while readable storage scales its risk with every file added.
+          </p>
+        </div>
+        <div class="bench-side rv rv-d1">
+          <div class="bs"><span>Provider-readable</span><b>0%</b></div>
+          <div class="bs"><span>Ordinary cloud</span><b>100%</b></div>
+          <div class="bs"><span>Plain upload</span><b>100%</b></div>
+        </div>
+      </div>
+
+      <div class="bench-table rv">
+        <div class="bench-row head"><div>Category</div><div>SquidCloud</div><div>Ordinary cloud</div><div>Plain upload</div></div>
+        <div class="bench-row"><div>Files readable by provider</div><div><span class="v">0%</span><div class="bar"><i class="o" style="width:1%"></i></div></div><div><span class="v">100%</span><div class="bar"><i style="width:100%"></i></div></div><div><span class="v">100%</span><div class="bar"><i style="width:100%"></i></div></div></div>
+        <div class="bench-row"><div>Keys held by provider</div><div><span class="v">0%</span><div class="bar"><i class="o" style="width:1%"></i></div></div><div><span class="v">100%</span><div class="bar"><i style="width:100%"></i></div></div><div><span class="v">100%</span><div class="bar"><i style="width:100%"></i></div></div></div>
+        <div class="bench-row"><div>Breach exposes your files</div><div><span class="v">0%</span><div class="bar"><i class="o" style="width:1%"></i></div></div><div><span class="v">100%</span><div class="bar"><i style="width:100%"></i></div></div><div><span class="v">100%</span><div class="bar"><i style="width:100%"></i></div></div></div>
+        <div class="bench-row" style="border-bottom:none"><div>Revocation stops access</div><div><span class="v">100%</span><div class="bar"><i class="o" style="width:100%"></i></div></div><div><span class="v">Partial</span><div class="bar"><i style="width:45%"></i></div></div><div><span class="v">None</span><div class="bar"><i style="width:5%"></i></div></div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ USE CASES ════════════ -->
+  <section class="vlines" id="usecases" style="padding:110px 0 0">
+    <div class="wrap">
+      <p class="sec-label rv">// Use Cases //</p>
+      <h2 class="sec-title rv rv-d1">Built For People Who<br>Need A Real Private Archive</h2>
+      <div class="uc-grid rv">
+        <div class="uc-list">
+          <div class="on">Privacy-First Teams</div>
+          <div>Regulated Teams</div>
+          <div>Creators &amp; Studios</div>
+          <div>Families &amp; Estates</div>
+          <div>Developers</div>
+        </div>
+        <div class="uc-side">
+          <div>
+            <h3>With SquidCloud
+              <svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="#fff"><rect x="15" y="2" width="10" height="10"/><rect x="2" y="15" width="10" height="10"/><rect x="15" y="15" width="10" height="10"/><rect x="28" y="15" width="10" height="10"/><rect x="15" y="28" width="10" height="10"/></g></svg>
+            </h3>
+            <p>Builds a sealed archive of files, threads, and decisions so you always know exactly what exists — and who can open it.</p>
+          </div>
+          <div>
+            <h3>Without SquidCloud
+              <svg width="20" height="20" viewBox="0 0 40 40" aria-hidden="true"><g fill="#9D9D99"><rect x="4" y="4" width="12" height="12"/><rect x="24" y="4" width="12" height="12"/><rect x="4" y="24" width="12" height="12"/><rect x="24" y="24" width="12" height="12"/></g></svg>
+            </h3>
+            <p>Files sit readable across drives and inboxes, copy by copy — missing the thread, the key, and the whole picture.</p>
+          </div>
+        </div>
+      </div>
+      <div class="uc-cta rv">
+        <span class="split-btn">
+          <a class="btn btn-white" href="#open">Get started free</a>
+          <a class="btn btn-brand" href="#open">Sign Up</a>
+        </span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ PRICING ════════════ -->
+  <section class="vlines" id="pricing" style="padding:110px 0 0">
+    <div class="wrap">
+      <p class="px rv" style="color:var(--brand);font-size:16px;margin:0 0 18px">// Pricing //</p>
+      <div style="display:flex;justify-content:space-between;align-items:flex-end;gap:24px;flex-wrap:wrap">
+        <h2 class="px rv" style="font-size:clamp(36px,5vw,60px);line-height:1.18;margin:0;max-width:16ch">Curated Plans For<br>Everyone</h2>
+        <span class="price-toggle rv rv-d1"><span class="on">Monthly</span><span>Yearly 20% Off</span></span>
+      </div>
+
+      <div class="price-grid">
+        <div class="tier-card rv">
+          <div class="t-top">
+            <span class="t-ic"><svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor"><rect x="15" y="2" width="10" height="10"/><rect x="2" y="15" width="10" height="10"/><rect x="15" y="15" width="10" height="10"/><rect x="28" y="15" width="10" height="10"/><rect x="15" y="28" width="10" height="10"/></g></svg></span>
+            <span><span class="t-name">Free</span><br><span class="t-sub">Unlimited storage, always</span></span>
+          </div>
+          <div class="price">$0<small> forever</small></div>
+          <ul>
+            <li>Unlimited storage, forever</li>
+            <li>2 concurrent uploads &amp; downloads</li>
+            <li>1 GB max file size</li>
+            <li>20 file uploads a day</li>
+            <li>1,000 API tokens a day</li>
+          </ul>
+          <a class="btn btn-dark" href="#open">Get started</a>
+        </div>
+        <div class="tier-card rv rv-d1">
+          <div class="t-top">
+            <span class="t-ic"><svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor"><rect x="4" y="4" width="12" height="12"/><rect x="24" y="4" width="12" height="12"/><rect x="14" y="14" width="12" height="12"/><rect x="4" y="24" width="12" height="12"/><rect x="24" y="24" width="12" height="12"/></g></svg></span>
+            <span><span class="t-name">Supporter</span><br><span class="t-sub">For serious creators</span></span>
+          </div>
+          <div class="price">$4<small>/month</small></div>
+          <ul>
+            <li>Everything in Free, plus:</li>
+            <li>10 concurrent uploads &amp; downloads</li>
+            <li>12 GB max file size</li>
+            <li>50 file uploads a day</li>
+            <li>10,000 API tokens a day</li>
+            <li>Priority processing queue</li>
+          </ul>
+          <a class="btn btn-dark" href="#open">Go Supporter</a>
+        </div>
+        <div class="tier-card orange rv rv-d2">
+          <div class="t-top">
+            <span class="t-ic"><svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor"><path d="M6 22 L22 6 L34 22 L22 34 Z M22 14 L28 22 L22 30 L16 22 Z" fill-rule="evenodd"/></g></svg></span>
+            <span><span class="t-name">Supporter+</span><br><span class="t-sub">For power users &amp; teams</span></span>
+          </div>
+          <div class="price">$10<small>/month</small></div>
+          <ul>
+            <li>Everything in Supporter, plus:</li>
+            <li>Unlimited concurrency, file size &amp; tokens</li>
+            <li>100 file uploads a day</li>
+            <li>Top priority queue</li>
+            <li>Always-active published sites</li>
+          </ul>
+          <a class="btn btn-white" href="#open">Go Unlimited</a>
+        </div>
+      </div>
+      <p style="font-family:var(--mono);font-size:12px;color:var(--faint);text-align:center;margin-top:22px">SquidCloud is free and open source — storage is never the limit. Paid plans only raise rate limits · Crypto via MaxelPay, no card required</p>
+    </div>
+  </section>
+
+    <!-- ════════════ FAQ (white, pixel corners) ════════════ -->
+  <section class="faq-slab" id="faq">
+    <svg class="pix-corner" style="left:0" viewBox="0 0 180 64" aria-hidden="true">
+      <g fill="#0B0B0B">
+        <rect x="0" y="0" width="64" height="16"/><rect x="0" y="16" width="48" height="16"/>
+        <rect x="0" y="32" width="96" height="16"/><rect x="0" y="48" width="40" height="16"/>
+        <rect x="40" y="48" width="16" height="16" fill="#fff"/><rect x="56" y="32" width="16" height="16" fill="#fff"/>
+      </g>
+      <rect x="16" y="0" width="16" height="16" fill="#FF571A"/>
+    </svg>
+    <svg class="pix-corner" style="right:0;transform:scaleX(-1)" viewBox="0 0 180 64" aria-hidden="true">
+      <g fill="#0B0B0B">
+        <rect x="0" y="0" width="64" height="16"/><rect x="0" y="16" width="48" height="16"/>
+        <rect x="0" y="32" width="96" height="16"/><rect x="0" y="48" width="40" height="16"/>
+        <rect x="40" y="48" width="16" height="16" fill="#fff"/><rect x="56" y="32" width="16" height="16" fill="#fff"/>
+      </g>
+      <rect x="16" y="0" width="16" height="16" fill="#FF571A"/>
+    </svg>
+    <div class="wrap">
+      <h2 class="rv">Frequently Asked<br>Questions</h2>
+      <div class="faq rv">
+        <details open>
+          <summary>How Is SquidCloud Different From Drive Or Dropbox?</summary>
+          <p class="a">Ordinary clouds store your files readable, so they can search, preview, and comply with requests about them. SquidCloud seals files on your device first. Our servers only ever hold ciphertext and cannot open what they store — for anyone, including us. SquidCloud itself is free and open source; paid plans only raise rate limits. Most teams start with a normal drive, pick a few tools, and begin passing readable files into the cloud. It works for a while, until the archive grows and the exposure does too. SquidCloud removes that trade at the storage layer.</p>
+        </details>
+        <details>
+          <summary>What Is Bring Your Own Key (BYOK)?</summary>
+          <p class="a">BYOK lets you encrypt with a key you supply instead of the vault master key. SquidCloud only starts new uploads when the vault is unlocked (E2E v4) or BYOK is active — the legacy path that escrowed a raw key with the server is refused. Your storage, your key, your call.</p>
+        </details>
+        <details>
+          <summary>What Happens If I Lose My Vault Key?</summary>
+          <p class="a">Sealed files cannot be opened by anyone without the key — including us. That is the trade zero-knowledge makes: no backdoor, no recovery by support. Keep your recovery phrase somewhere safe, separate from your devices — a password reset alone does not rewrap your vault keys, so the recovery phrase is the only way back in.</p>
+        </details>
+        <details>
+          <summary>Can SquidCloud Staff Read My Files?</summary>
+          <p class="a">No. Encryption happens on your device and the key never leaves it. Staff can see sealed pieces and account metadata — never file contents, names, or keys. The code that does this is open source for anyone to audit.</p>
+        </details>
+        <details>
+          <summary>Where Can I Use SquidCloud?</summary>
+          <p class="a">In your browser, from the command line, and on mobile and desktop. Your archive is the same sealed pieces everywhere — only your key travels with you.</p>
+        </details>
+        <details>
+          <summary>How Do We Get Started?</summary>
+          <p class="a">Open SquidCloud, create your vault, and seal your first file. It takes a minute. From then on, everything you store is ciphertext to everyone but you.</p>
+        </details>
+      </div>
+    </div>
+  </section>
+
+  <!-- ════════════ FINAL ════════════ -->
+  <section class="final wrap" id="open" style="text-align:center">
+    <p class="px rv" style="color:var(--brand);font-size:16px;margin:0 0 24px">// Start //</p>
+    <h2 class="rv rv-d1">The Vault Behind<br>Your Company's Files</h2>
+    <p class="rv rv-d2" style="margin-inline:auto">Open SquidCloud and seal your first file — free, in about a minute. Paid plans only lift limits; privacy is never paywalled.</p>
+    <div class="final-row rv rv-d3" style="justify-content:center">
+      <span class="split-btn">
+        <a class="btn btn-white" href="#top">Get started free</a>
+        <a class="btn btn-brand" href="#top">Sign Up</a>
+      </span>
+    </div>
+  </section>
+
+</main>
+
+<footer>
+  <div class="wrap">
+    <div class="foot-grid">
+      <div class="foot-brand">
+        <a class="brand" href="#top" style="text-decoration:none">
+          <svg width="28" height="28" style="color:#fff" aria-hidden="true"><use href="#pixmark"/></svg>
+          <span class="brand-name">SquidCloud</span>
+        </a>
+        <p>Zero-knowledge cloud storage.</p>
+        <p style="margin-top:26px;color:var(--faint);font-size:13.5px">Your files, your keys,<br>your infrastructure.</p>
+      </div>
+      <div>
+        <ul>
+          <li><a href="#why">Why SquidCloud</a></li>
+          <li><a href="#sealed">Features</a></li>
+          <li><a href="#security">Architecture</a></li>
+          <li><a href="#usecases">Use Cases</a></li>
+          <li><a href="#pricing">Pricing</a></li>
+          <li><a href="#faq">FAQ's</a></li>
+        </ul>
+      </div>
+      <div>
+        <ul>
+          <li><a href="#benchmarks">Benchmarks</a></li>
+          <li><a href="#developers">API Reference</a></li>
+          <li><a href="#">Documentation</a></li>
+          <li><a href="#">Status</a></li>
+        </ul>
+      </div>
+      <div class="foot-tree">
+        <div class="ft-top"><span>GitHub</span><span>X / Twitter</span></div>
+        <svg class="draw" viewBox="0 0 520 300" fill="none" aria-hidden="true" style="width:100%;height:auto">
+          <g stroke-linecap="butt">
+            <path pathLength="100" d="M120 300 C 145 230 135 180 110 135 C 90 100 60 78 30 62" stroke="#FF571A" stroke-width="6" stroke-dasharray="0.1 10"/>
+            <path pathLength="100" d="M120 300 C 155 220 180 175 220 140 C 255 110 295 95 335 88" stroke="#FF8A3D" stroke-width="6" stroke-dasharray="0.1 10"/>
+            <path pathLength="100" d="M220 140 C 260 150 300 148 340 138" stroke="#FFC423" stroke-width="5" stroke-dasharray="0.1 9"/>
+            <path pathLength="100" d="M335 88 C 380 70 425 62 470 58" stroke="#F2F2F0" stroke-width="5" stroke-dasharray="0.1 9"/>
+            <path pathLength="100" d="M335 88 C 360 120 395 140 430 150" stroke="#FF571A" stroke-width="5" stroke-dasharray="0.1 9"/>
+          </g>
+          <g fill="#fff"><rect x="23" y="54" width="12" height="12"/><rect x="463" y="51" width="12" height="12"/></g>
+        </svg>
+        <p style="font-family:var(--mono);font-size:11px;color:var(--faint);margin:8px 0 0;text-align:right">© 2026 SquidCloud</p>
+      </div>
+    </div>
+  </div>
+  <div class="foot-mark" aria-hidden="true">SQUIDCLOUD</div>
+</footer>
+
+<script>
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const smallScreen = () => innerWidth < 920;
+
+  const io = new IntersectionObserver((entries) => {
+    for (const e of entries) {
+      if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); }
+    }
+  }, { threshold: 0.14, rootMargin: '0px 0px -8% 0px' });
+  document.querySelectorAll('.rv').forEach(el => io.observe(el));
+  document.querySelectorAll('section, article, figure, .foot-tree').forEach(el => io.observe(el));
+
+  const paraEls = reduced ? [] : [...document.querySelectorAll('.para')].map(el => ({
+    el, speed: parseFloat(el.dataset.para || '0'), y: 0, target: 0,
+  }));
+  const progress = document.getElementById('progress');
+  let ticking = false;
+
+  function frame() {
+    ticking = false;
+    const vh = innerHeight;
+    const factor = smallScreen() ? 0.5 : 1;
+    if (progress) {
+      const max = document.documentElement.scrollHeight - vh;
+      progress.style.transform = `scaleX(${max > 0 ? scrollY / max : 0})`;
+    }
+    for (const p of paraEls) {
+      const r = p.el.getBoundingClientRect();
+      if (r.bottom < -160 || r.top > vh + 160) continue;
+      const delta = (r.top + r.height / 2 - vh / 2) * -p.speed * factor;
+      p.target = Math.max(-56, Math.min(56, delta));
+      p.y += (p.target - p.y) * 0.085;
+      p.el.style.transform = `translate3d(0, ${p.y.toFixed(2)}px, 0)`;
+    }
+  }
+  function requestFrame() { if (!ticking) { ticking = true; requestAnimationFrame(frame); } }
+  addEventListener('scroll', requestFrame, { passive: true });
+  addEventListener('resize', requestFrame);
+  frame();
+</script>
+</body>
+</html>

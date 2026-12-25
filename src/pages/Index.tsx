@@ -51,7 +51,7 @@ const CSS = `
 
 /* hero — tree is a background layer, text always clear of it */
 .jp .hero{position:relative;padding:56px 0 0;overflow:hidden}
-.jp .tree-bg{position:absolute;right:-2%;top:96px;width:min(760px,64%);z-index:0;pointer-events:none}
+.jp .tree-bg{position:relative;width:min(760px,100%);margin:56px auto 0;pointer-events:none}
 .jp .announce{font-family:'Geist Pixel',monospace;font-size:15px;line-height:1.55;color:var(--brand);max-width:680px;position:relative;z-index:1}
 .jp .hero h1{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(46px,6.4vw,84px);line-height:1.18;margin-top:20px;max-width:13ch;position:relative;z-index:1}
 .jp .hero .sub{color:var(--mute);font-size:17.5px;line-height:1.65;max-width:38ch;margin-top:28px;position:relative;z-index:1}
@@ -263,7 +263,6 @@ const CSS = `
   .jp .steps{grid-template-columns:1fr}
   .jp .srow{grid-template-columns:44px 1fr}
   .jp .srow .d{grid-column:2}
-  .jp .tree-bg{position:relative;width:100%;margin-top:48px;pointer-events:auto}
   .jp .feat-grid,.jp .uc-grid,.jp .decay,.jp .whyrag{grid-template-columns:1fr}
   .jp .feat{border-inline-end:none!important;border-bottom:1px solid var(--line2)}
   .jp .plans{grid-template-columns:1fr 1fr}
@@ -384,48 +383,122 @@ function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; see
       t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
       return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
     };
-    const cols = ['#E63E0D', '#FF571A', '#FF8A3D', '#FFC423', '#F2F2F0'];
-    const pick = (depth: number) =>
-      depth <= 1 ? cols[0] : depth <= 3 ? cols[1] : depth <= 5 ? (rnd() < 0.5 ? cols[1] : cols[2]) : depth <= 7 ? (rnd() < 0.6 ? cols[2] : cols[3]) : rnd() < 0.5 ? cols[3] : cols[4];
-    const branch = (x: number, y: number, ang: number, len: number, wid: number, depth: number) => {
-      const steps = Math.max(2, Math.floor(len / 5));
-      for (let k = 0; k <= steps; k++) {
-        const t = k / steps;
-        const px = x + Math.cos(ang) * len * t + (rnd() - 0.5) * 2.5;
-        const py = y + Math.sin(ang) * len * t + (rnd() - 0.5) * 2.5;
+    const k = w / 720;
+    const soilY = h * 0.8;
+    const tips: [number, number, number][] = [];
+    const col = (depth: number) => {
+      const r = rnd();
+      if (depth <= 0) return '#E63E0D';
+      if (depth <= 2) return '#FF571A';
+      if (depth <= 4) return r < 0.6 ? '#FF571A' : '#FF8A3D';
+      if (depth <= 5) return r < 0.55 ? '#FF8A3D' : '#FFC423';
+      return r < 0.7 ? '#FFC423' : '#FF8A3D';
+    };
+    const sq = (x: number, y: number, sz: number, c: string) => {
+      ctx.fillStyle = c;
+      ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
+    };
+    const drawSeg = (x: number, y: number, ang: number, length: number, wid: number, depth: number, bend: number) => {
+      const steps = Math.max(2, Math.floor(length / 3));
+      let a = ang;
+      let px = x;
+      let py = y;
+      for (let s2 = 0; s2 <= steps; s2++) {
+        if (py < 16) break;
+        const t = s2 / steps;
         const sz = Math.max(2.5, wid * (1 - t * 0.3));
-        ctx.fillStyle = pick(depth) as string;
-        ctx.globalAlpha = 0.75 + rnd() * 0.25;
-        ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+        sq(px + (rnd() - 0.5) * 2, py + (rnd() - 0.5) * 2, sz, col(depth) as string);
+        px += Math.cos(a) * 3;
+        py += Math.sin(a) * 3;
+        a += bend;
       }
-      ctx.globalAlpha = 1;
-      const ex = x + Math.cos(ang) * len;
-      const ey = y + Math.sin(ang) * len;
-      if (depth >= 9 || len < 14) {
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(ex - 4, ey - 4, 9, 9);
-        return;
-      }
-      const n = rnd() < 0.72 ? 2 : 3;
-      for (let k = 0; k < n; k++) {
-        const off = (k - (n - 1) / 2) * (0.34 + rnd() * 0.3);
-        branch(ex, ey, ang + off, len * (0.68 + rnd() * 0.16), Math.max(2, wid - 1), depth + 1);
+      return { x: px, y: py, a };
+    };
+    const seg = (x1: number, y1: number, x2: number, y2: number, w1: number, w2: number) => {
+      const steps = Math.max(2, Math.floor(Math.hypot(x2 - x1, y2 - y1) / 3));
+      for (let s2 = 0; s2 <= steps; s2++) {
+        const t = s2 / steps;
+        const sz = Math.max(2.5, w1 + (w2 - w1) * t);
+        sq(x1 + (x2 - x1) * t + (rnd() - 0.5) * 2, y1 + (y2 - y1) * t + (rnd() - 0.5) * 2, sz, col(0) as string);
       }
     };
-    branch(w * 0.46, h, -Math.PI / 2, h * 0.34, 9, 0);
-    branch(w * 0.46, h, -Math.PI / 2 + 0.22, h * 0.3, 7, 1);
-    for (let i = 0; i < 340; i++) {
-      const a = rnd() * Math.PI * 2;
-      const rr = Math.sqrt(rnd());
-      const lx = w * 0.5 + Math.cos(a) * rr * w * 0.36;
-      const ly = h * 0.36 + Math.sin(a) * rr * h * 0.3;
-      if (ly > h - 4) continue;
-      const sz = 2 + rnd() * 3.5;
-      ctx.fillStyle = pick(6 + Math.floor(rnd() * 3)) as string;
-      ctx.globalAlpha = 0.35 + rnd() * 0.5;
-      ctx.fillRect(lx, ly, sz, sz);
+    const branch = (x: number, y: number, ang: number, length: number, wid: number, depth: number) => {
+      const bend = (rnd() - 0.5) * 0.012;
+      const end = drawSeg(x, y, ang, length, wid, depth, bend);
+      if (depth >= 5 || length < 12 * k || end.y < 34 || (depth >= 4 && rnd() < 0.3)) {
+        tips.push([end.x, end.y, depth]);
+        return;
+      }
+      const n = depth < 2 && rnd() < 0.3 ? 3 : 2;
+      for (let q = 0; q < n; q++) {
+        const off = n === 2 ? (q - 0.5) * 2 * (0.2 + rnd() * 0.24) : (q - 1) * (0.34 + rnd() * 0.16);
+        let na = Math.max(-2.85, Math.min(-0.3, end.a + off));
+        na += (-Math.PI / 2 - na) * 0.06;
+        branch(end.x, end.y, na, length * (0.68 + rnd() * 0.18), Math.max(2.5 * k, wid - 1), depth + 1);
+      }
+    };
+    // S-curved trunk
+    const pts: [number, number][] = [
+      [w * 0.5, soilY],
+      [w * 0.478, soilY - h * 0.113],
+      [w * 0.503, soilY - h * 0.209],
+      [w * 0.492, soilY - h * 0.296],
+    ];
+    for (let s2 = 0; s2 < pts.length - 1; s2++) {
+      seg(pts[s2][0], pts[s2][1], pts[s2 + 1][0], pts[s2 + 1][1], (13 - s2 * 2.5) * k, (13 - (s2 + 1) * 2.5) * k);
     }
-    ctx.globalAlpha = 1;
+    // roots along the soil
+    for (const sgn of [-1, 1]) {
+      for (let i2 = 0; i2 < 9; i2++) {
+        sq(w * 0.5 + sgn * i2 * 7 * k, soilY - 2 + (rnd() - 0.5) * 3, Math.max(2.5, (7 - i2 * 0.45) * k), '#E63E0D');
+      }
+    }
+    // tiered primary branches (bonsai pad structure)
+    branch(pts[1][0], pts[1][1], -0.66, h * 0.257, 6 * k, 1);
+    branch(pts[2][0], pts[2][1], -2.41, h * 0.265, 6 * k, 1);
+    branch(pts[2][0], pts[2][1], -0.98, h * 0.226, 6 * k, 1);
+    branch(pts[3][0], pts[3][1], -2.07, h * 0.183, 5 * k, 2);
+    branch(pts[3][0], pts[3][1], -1.49, h * 0.17, 6 * k, 2);
+    // foliage pads at tips: flattened pixel clusters
+    for (const [x, y, depth] of tips) {
+      for (let i2 = 0; i2 < 24; i2++) {
+        const a = rnd() * Math.PI * 2;
+        const rr = Math.sqrt(rnd());
+        const px2 = x + Math.cos(a) * rr * 44 * k;
+        const py2 = y + Math.sin(a) * rr * 12 * k;
+        if (py2 < 14) continue;
+        const sz = (2.5 + rnd() * 3.5) * Math.max(0.6, k);
+        sq(px2, py2, sz, rnd() < 0.06 ? '#FFFFFF' : (col(depth + 2) as string));
+      }
+    }
+    // soil + pebbles
+    ctx.fillStyle = '#201D19';
+    ctx.fillRect(w * 0.3, soilY - 6 * k, w * 0.4, 8 * k);
+    for (let i2 = 0; i2 < 90; i2++) {
+      sq(w * 0.31 + rnd() * w * 0.38, soilY - 5 * k + rnd() * 6 * k, (1.5 + rnd() * 2.5) * k, rnd() < 0.5 ? '#8A8171' : '#4A4438');
+    }
+    // shallow pot: rim, orange rule, trapezoid body, feet
+    const rimY = soilY + 2 * k;
+    const rimH = 16 * k;
+    ctx.fillStyle = '#2E2E30';
+    ctx.fillRect(w * 0.275, rimY, w * 0.45, rimH);
+    ctx.fillStyle = '#4A4A4E';
+    ctx.fillRect(w * 0.275, rimY, w * 0.45, 3 * k);
+    ctx.fillStyle = '#FF571A';
+    ctx.fillRect(w * 0.275, rimY + rimH - 4 * k, w * 0.45, 4 * k);
+    const topW = w * 0.42;
+    const botW = w * 0.36;
+    const potH = h * 0.1;
+    for (let row = 0; row < potH; row++) {
+      const t = row / potH;
+      const ww = topW + (botW - topW) * t;
+      const shade = Math.round(38 - 12 * t);
+      ctx.fillStyle = `rgb(${shade},${shade},${shade + 2})`;
+      ctx.fillRect((w - ww) / 2, rimY + rimH + row, ww, 1);
+    }
+    ctx.fillStyle = '#1C1C1E';
+    ctx.fillRect(w * 0.36, rimY + rimH + potH, 44 * k, 9 * k);
+    ctx.fillRect(w * 0.6, rimY + rimH + potH, 44 * k, 9 * k);
   }, [w, h, seed]);
   return <canvas ref={ref} width={w * 2} height={h * 2} style={{ width: '100%', height: 'auto', display: 'block' }} aria-hidden="true" />;
 }
