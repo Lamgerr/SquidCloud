@@ -1,4 +1,4 @@
-const CACHE_NAME = 'squidcloud-v13.0.45-1798184024411'; // Dynamic cache name
+const CACHE_NAME = 'squidcloud-v13.0.48-1798187553802'; // Dynamic cache name
 
 self.addEventListener('install', () => self.skipWaiting());
 

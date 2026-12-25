@@ -3,7 +3,7 @@
   <h1>SquidCloud</h1>
   <p><strong>Privacy-first cloud storage. Your files, your keys, your infrastructure.</strong></p>
 
-  [![Version](https://img.shields.io/badge/version-13.0.38-blue.svg)](https://github.com/Lamgerr/SquidCloud/releases)
+  [![Version](https://img.shields.io/badge/version-13.0.48-blue.svg)](https://github.com/Lamgerr/SquidCloud/releases)
   [![License](https://img.shields.io/badge/license-SCPL--1.0-green.svg)](./LICENSE)
   [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
   [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
@@ -51,6 +51,9 @@ unlawful activity (breaching, counterfeiting, malware, fraud, and similar harms)
 - **CLI & mobile** — `cli/` and Capacitor targets for Android/iOS.
 - **Multiple storage backends** — SquidCloud clusters, S3-compatible providers,
   B2, and legacy GitHub repos.
+- **One interface across every tab** — a single token set drives type, motion,
+  radii and focus rings; the same header, the same list rows, and the same
+  keyboard model on every page. Details in [design.md](./design.md).
 
 ---
 
@@ -100,6 +103,28 @@ local database work.
 
 ---
 
+## Design
+
+The interface is monochrome by rule, not by taste. Graphite paper, ink type,
+hairlines instead of shadows, one paper-white accent, and a single idea that
+keeps every tab consistent:
+
+**Sans for intent, mono for fact.** Sentences and actions are set in Geist Sans
+in sentence case. Anything you might compare or count — sizes, dates, counts,
+paths, shortcuts — is Geist Mono with tabular figures.
+
+- `src/styles/tokens.css` is the only source for fonts, easing, radii and the
+  focus ring. Component CSS reads the variables; a literal font stack or a
+  hard-coded `cubic-bezier` in a component means that surface has drifted.
+- The rail groups navigation by job (Library, Automate, Workspace) and shows
+  the shortcut for each destination on hover.
+- Keyboard: `g` then `f`/`s`/`t`/`a`/`r`/`n`/`,` jumps to a tab, `⌘K` opens
+  the palette, `?` lists everything.
+- Every page answers "what now?" in place — an empty tab offers its primary
+  action inline rather than pointing at a button in the far corner.
+
+---
+
 ## Security
 
 - Never commit secrets. `.env.example` contains placeholders only.
@@ -125,6 +150,7 @@ prohibition on using the software for illegal activity.
 
 ## Documentation
 
+- [Design system](./design.md)
 - [UI/UX standard](./docs/UI-UX-STANDARD.md)
 - [Backend open-source plan](./docs/BACKEND-OPENSOURCE-PLAN.md)
 - [Live Supabase snapshot](./docs/LIVE-SUPABASE-SNAPSHOT.md)
@@ -142,4 +168,4 @@ prohibition on using the software for illegal activity.
 including commercial use and modification. Prohibits unlawful activity.
 This is not legal advice; have counsel review the license before relying on it.
 
-Version 13.0.38 · Built by the SquidCloud contributors.
+Version 13.0.48 · Built by the SquidCloud contributors.
