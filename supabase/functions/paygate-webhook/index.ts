@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { verifyPaygateSignature } from "../_shared/paygate-signature.ts";
 import { sendSignal } from "../_shared/signals.ts";
 import {
   sendEmail,
@@ -10,6 +11,7 @@ import {
 const SUPABASE_URL = Deno.env.get("SUPABASE_URL") as string;
 const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") as string;
 const CALLBACK_SECRET = Deno.env.get("PAYGATE_CALLBACK_SECRET") || "";
+const CALLBACK_BASE = (Deno.env.get("PAYGATE_CALLBACK_URL") || "").split("?")[0];
 
 const OK = () => new Response("ok", { status: 200, headers: { "Content-Type": "text/plain" } });
 
@@ -60,17 +62,32 @@ serve(async (req) => {
   const params = url.searchParams;
 
   const orderId = params.get("order") || params.get("order_id") || "";
-  const signature = params.get("t") || params.get("sig") || "";
+  const orderSignature = params.get("t") || params.get("sig") || "";
   const pending = params.get("pending") === "1";
   const txHash = params.get("txid_in") || "";
   const coin = params.get("coin") || "";
   const valueCoin = params.get("value_coin") || "";
-  const network = coin.includes("_") ? coin.split("_")[0] : coin;
+  // PayGate reports token tickers as bep20_usdt; API paths use bep20/usdt.
+  const coinId = coin.replace("_", "/");
+  const network = coinId.split("/")[0];
 
   if (!orderId) return new Response("missing order", { status: 400 });
-  if (!(await verify(orderId, signature))) {
+  if (!(await verify(orderId, orderSignature))) {
     console.warn("paygate-webhook: bad signature for", orderId);
     return new Response("forbidden", { status: 403 });
+  }
+
+  // PayGate's own signature is the proof that the request came from them. It
+  // covers the exact URL they called, so it has to be rebuilt from our own
+  // callback base plus the raw query string, never from parsed params.
+  const paygateSignature = req.headers.get("x-paygate-signature");
+  if (paygateSignature && CALLBACK_BASE) {
+    const keyId = req.headers.get("x-paygate-key-id") || "v1";
+    const ok = await verifyPaygateSignature(`${CALLBACK_BASE}${url.search}`, paygateSignature, keyId);
+    if (!ok) {
+      console.warn("paygate-webhook: PayGate signature rejected for", orderId, "key", keyId);
+      return new Response("forbidden", { status: 403 });
+    }
   }
 
   const order = parseOrder(orderId);
@@ -101,7 +118,7 @@ serve(async (req) => {
         amount_usd: amountUsd,
         currency: "USD",
         network,
-        token: coin,
+        token: coinId,
         tx_hash: txHash,
         session_id: orderId,
         status: "pending",
@@ -133,7 +150,7 @@ serve(async (req) => {
         paid_at: now,
         tx_hash: txHash,
         network,
-        token: coin,
+        token: coinId,
         description: `Payment completed — ${planType} ${order.billing} (${valueCoin} ${coin})`,
       })
       .eq("id", existing.id);
@@ -146,7 +163,7 @@ serve(async (req) => {
       amount_usd: amountUsd,
       currency: "USD",
       network,
-      token: coin,
+      token: coinId,
       tx_hash: txHash,
       session_id: orderId,
       paid_at: now,

@@ -60,10 +60,11 @@ const WALLET_ALIASES: Record<string, string[]> = {
   sol: ["SOLANA", "SOL"],
 };
 
-/* PayGate tickers use the underscore form for tokens: erc20_usdc, bep20_usdt. */
+/* API paths take the slash form for tokens (crypto/bep20/usdt/wallet.php);
+   only the callback coin parameter uses the underscore form. */
 const PREFERRED = [
-  "btc", "eth", "erc20_usdc", "erc20_usdt", "bep20_usdt", "bep20_usdc",
-  "trc20_usdt", "sol_sol", "ltc", "xrp", "bch", "doge", "ton_usdt", "trx", "ton", "zec",
+  "btc", "eth", "erc20/usdc", "erc20/usdt", "bep20/usdt", "bep20/usdc",
+  "trc20/usdt", "sol/sol", "ltc", "xrp", "bch", "doge", "ton/usdt", "trx", "ton", "zec",
 ];
 
 function walletFor(network: string, wallets: Record<string, string>): string | undefined {
@@ -129,12 +130,17 @@ async function callerId(req: Request): Promise<string | null> {
   return data.user.id;
 }
 
+function splitCoinId(id: string): [string, string] {
+  const at = id.search(/[/_]/);
+  return at === -1 ? [id, id] : [id.slice(0, at), id.slice(at + 1)];
+}
+
 function networkOf(id: string): string {
-  return id.includes("_") ? id.split("_")[0] : id;
+  return splitCoinId(id)[0];
 }
 
 function tickerOf(id: string): string {
-  return id.includes("_") ? id.split("_")[1] : id;
+  return splitCoinId(id)[1];
 }
 
 function parseOrder(orderId: string): { planId: string; billing: string } | null {
@@ -171,7 +177,7 @@ async function listCoins(wallets: Record<string, string>) {
     for (const [ticker, nested] of Object.entries(entry)) {
       const coin = nested as Record<string, unknown>;
       if (coin && typeof coin === "object" && coin.ticker) {
-        push(network, `${network}_${ticker}`, coin);
+        push(network, `${network}/${ticker}`, coin);
       }
     }
   }
@@ -221,7 +227,7 @@ serve(async (req) => {
     if (action === "quote") {
       const id = String(body.id || "").toLowerCase();
       const amountUsd = Number(body.amountUsd);
-      if (!/^[a-z0-9]+([_-][a-z0-9]+)?$/.test(id)) return json({ error: "Unsupported coin." }, 400);
+      if (!/^[a-z0-9]+([/_-][a-z0-9.]+)?$/.test(id)) return json({ error: "Unsupported coin." }, 400);
       if (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > 100000) {
         return json({ error: "Invalid amount." }, 400);
       }
@@ -239,7 +245,7 @@ serve(async (req) => {
       const amountUsd = Number(body.amountUsd);
       const order = parseOrder(orderId);
 
-      if (!/^[a-z0-9]+([_-][a-z0-9]+)?$/.test(id)) return json({ error: "Unsupported coin." }, 400);
+      if (!/^[a-z0-9]+([/_-][a-z0-9.]+)?$/.test(id)) return json({ error: "Unsupported coin." }, 400);
       if (!order) return json({ error: "Invalid order reference." }, 400);
       if (!Number.isFinite(amountUsd) || amountUsd < 1 || amountUsd > 100000) {
         return json({ error: "Invalid amount." }, 400);

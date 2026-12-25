@@ -227,9 +227,11 @@ One surface language now covers every sidebar tab, not just My Files:
   `pending`), verifies the HMAC in `t`, and credits the plan idempotently.
 - The order reference is `plan_billing_userId_timestamp`; both functions parse
   it with the same rules, so never change its shape without changing both.
-- Tickers use PayGate's underscore form: `btc` for coins, `bep20_usdt` for
-  tokens on a chain (`network_ticker`, split on the first `_`). Never build the
-  old `chain/ticker` path — `/crypto/bep20/usdt/wallet.php` is not a route.
+- Tickers follow the reference in `paygate-crypto-payment-api-llm.md`: API paths
+  take the slash form for tokens (`crypto/bep20/usdt/wallet.php`,
+  `crypto/bep20/usdt/convert.php`), while only the callback's `coin` parameter
+  arrives underscored (`bep20_usdt`). Coin ids are therefore `network/ticker`
+  and both separators are accepted when parsing (`splitCoinId`).
 - EVM chains (eth, erc20, bep20, polygon, arbitrum, avax-c, base, optimism,
   linea, monad, bera, arc, robinhood) fall back to `PAYGATE_WALLET_EVM`. A
   chain-specific secret wins over that fallback, and `WALLET_ALIASES` maps the
@@ -247,8 +249,17 @@ One surface language now covers every sidebar tab, not just My Files:
 - Address minting is blocked upstream as of 2026-12: `info.php` and
   `convert.php` answer 200 on the dedicated host, while
   `/crypto/{ticker}/wallet.php` returns `400 Bad request method!` for every
-  parameter mix (callback on any domain, `pending` on/off, GET and POST). The
-  proxy surfaces that as a 502 — it is PayGate-side provisioning, not our code.
+  parameter mix tried (callback on any domain, `pending` on/off, GET/POST/PUT,
+  browser headers, both ticker forms). The proxy surfaces that as a 502 — it is
+  PayGate-side provisioning, not our code.
+- `paygate-crypto-payment-api-llm.md` in the repo root is the API source of
+  truth; check it before changing paths or parameters.
+- Callbacks are also RSA-signed: `X-PayGate-Signature` (base64) over the exact
+  URL PayGate requested, with `X-PayGate-Key-Id` naming the key. `_shared/
+  paygate-signature.ts` holds the published v1 PEM and verifies against
+  `PAYGATE_CALLBACK_URL` + the raw query string (`url.search` — never rebuild
+  the query from parsed params). A present-but-invalid signature is rejected
+  with 403; our own HMAC in `t` stays mandatory either way.
 - Refunds are manual: PayGate has no refund endpoint, so `support-ops` queues
   the payout for a reviewer and records it against the ticket.
 
