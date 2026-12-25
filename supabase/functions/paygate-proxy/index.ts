@@ -1,0 +1,254 @@
+import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL") as string;
+const SUPABASE_ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") as string;
+const SUPABASE_SERVICE_ROLE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") as string;
+
+const API = (Deno.env.get("PAYGATE_API_ENDPOINT") || "").replace(/\/+$/, "");
+const CALLBACK_BASE =
+  Deno.env.get("PAYGATE_CALLBACK_URL") || `${SUPABASE_URL}/functions/v1/paygate-webhook`;
+const CALLBACK_SECRET = Deno.env.get("PAYGATE_CALLBACK_SECRET") || "";
+
+const CORS_HEADERS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function json(data: unknown, status = 200): Response {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+  });
+}
+
+/* One EVM address receives payouts for every EVM chain PayGate supports. */
+const EVM_CHAINS = new Set([
+  "eth", "erc20", "bep20", "arbitrum", "avax-c", "polygon", "bera", "base",
+  "optimism", "linea", "monad", "arc", "robinhood",
+]);
+
+const WALLET_ENV: Record<string, string> = {
+  trc20: "TRC20", trx: "TRC20", btc: "BTC", bch: "BITCOINCASH", ltc: "LTC",
+  doge: "DOGE", sol: "SOLANA", xmr: "XMR", zec: "ZEC", xrp: "XRP", ton: "TON",
+};
+
+const PREFERRED = [
+  "btc", "eth", "erc20/usdc", "erc20/usdt", "trc20/usdt", "sol/sol", "ltc",
+  "xrp", "bch", "doge", "ton/usdt", "trx", "ton", "zec",
+];
+
+function walletEnvName(network: string): string {
+  if (EVM_CHAINS.has(network)) return "PAYGATE_WALLET_EVM";
+  return `PAYGATE_WALLET_${WALLET_ENV[network] || network.toUpperCase()}`;
+}
+
+async function loadWallets(): Promise<Record<string, string>> {
+  const wallets: Record<string, string> = {};
+  const names = new Set<string>(["PAYGATE_WALLET_EVM"]);
+  for (const v of Object.values(WALLET_ENV)) names.add(`PAYGATE_WALLET_${v}`);
+
+  for (const name of names) {
+    const fromEnv = Deno.env.get(name);
+    if (fromEnv) wallets[name] = fromEnv.trim();
+  }
+
+  // Fallback so a wallet can be rotated from system_config without a redeploy.
+  const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+  const { data } = await supabase
+    .from("system_config")
+    .select("key, value")
+    .like("key", "PAYGATE_WALLET_%");
+  for (const row of data || []) {
+    if (!wallets[row.key] && row.value) wallets[row.key] = String(row.value).trim();
+  }
+  return wallets;
+}
+
+async function signOrder(orderId: string): Promise<string> {
+  if (!CALLBACK_SECRET) return "";
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(CALLBACK_SECRET),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(orderId));
+  return Array.from(new Uint8Array(sig)).map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function upstream(path: string): Promise<Record<string, unknown>> {
+  const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json" } });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`PayGate ${res.status}: ${text.slice(0, 160)}`);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`PayGate returned non-JSON: ${text.slice(0, 160)}`);
+  }
+}
+
+async function callerId(req: Request): Promise<string | null> {
+  const header = req.headers.get("Authorization") || "";
+  if (!header) return null;
+  const client = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
+    global: { headers: { Authorization: header } },
+  });
+  const { data, error } = await client.auth.getUser();
+  if (error || !data.user) return null;
+  return data.user.id;
+}
+
+function parseOrder(orderId: string): { planId: string; billing: string } | null {
+  const parts = orderId.split("_");
+  if (parts.length < 3) return null;
+  const billing = ["weekly", "monthly", "annual"].includes(parts[1]) ? parts[1] : "monthly";
+  return { planId: parts[0], billing };
+}
+
+async function listCoins(wallets: Record<string, string>) {
+  const raw = await upstream("/crypto/info.php");
+  const coins: Array<Record<string, unknown>> = [];
+
+  const push = (network: string, id: string, entry: Record<string, unknown>) => {
+    if (!wallets[walletEnvName(network)]) return;
+    const ticker = String(entry.ticker || id).toLowerCase();
+    coins.push({
+      id,
+      network,
+      ticker,
+      coin: entry.coin || ticker.toUpperCase(),
+      logo: entry.logo || null,
+      minimum: Number(entry.minimum_transaction_coin) || null,
+    });
+  };
+
+  for (const [network, value] of Object.entries(raw)) {
+    if (!value || typeof value !== "object") continue;
+    const entry = value as Record<string, unknown>;
+    if (entry.ticker) {
+      push(network, String(entry.ticker).toLowerCase(), entry);
+      continue;
+    }
+    for (const [ticker, nested] of Object.entries(entry)) {
+      const coin = nested as Record<string, unknown>;
+      if (coin && typeof coin === "object" && coin.ticker) {
+        push(network, `${network}/${ticker}`, coin);
+      }
+    }
+  }
+
+  const rank = (id: string) => {
+    const at = PREFERRED.indexOf(id);
+    return at === -1 ? PREFERRED.length : at;
+  };
+  coins.sort(
+    (a, b) => rank(String(a.id)) - rank(String(b.id)) || String(a.id).localeCompare(String(b.id)),
+  );
+  return coins;
+}
+
+serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS_HEADERS });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  const userId = await callerId(req);
+  if (!userId) return json({ error: "Sign in to continue." }, 401);
+
+  if (!API) return json({ error: "PAYGATE_API_ENDPOINT is not configured." }, 503);
+
+  let body: Record<string, unknown> = {};
+  try {
+    body = await req.json();
+  } catch {
+    return json({ error: "Invalid JSON body." }, 400);
+  }
+
+  const action = String(body.action || "");
+
+  try {
+    const wallets = await loadWallets();
+
+    if (action === "coins") {
+      const coins = await listCoins(wallets);
+      if (!coins.length) {
+        return json({
+          coins: [],
+          error: "No PayGate payout wallet is configured yet.",
+        });
+      }
+      return json({ coins });
+    }
+
+    if (action === "address") {
+      const id = String(body.id || "").toLowerCase();
+      const orderId = String(body.orderId || "");
+      const amountUsd = Number(body.amountUsd);
+      const order = parseOrder(orderId);
+
+      if (!/^[a-z0-9]+(\/[a-z0-9]+)?$/.test(id)) return json({ error: "Unsupported coin." }, 400);
+      if (!order) return json({ error: "Invalid order reference." }, 400);
+      if (!Number.isFinite(amountUsd) || amountUsd < 1 || amountUsd > 100000) {
+        return json({ error: "Invalid amount." }, 400);
+      }
+
+      const network = id.includes("/") ? id.split("/")[0] : id;
+      const wallet = wallets[walletEnvName(network)];
+      if (!wallet) {
+        return json({ error: `No payout wallet configured for ${network.toUpperCase()}.` }, 503);
+      }
+
+      const signature = await signOrder(orderId);
+      const callback =
+        `${CALLBACK_BASE}?order=${encodeURIComponent(orderId)}` + (signature ? `&t=${signature}` : "");
+
+      const created = await upstream(
+        `/crypto/${id}/wallet.php?address=${encodeURIComponent(wallet)}` +
+          `&callback=${encodeURIComponent(callback)}&pending=1`,
+      );
+      const address = String(created.address_in || "");
+      if (!address) throw new Error("PayGate did not return a receiving address.");
+
+      let amountCoin: number | null = null;
+      try {
+        const conv = await upstream(`/crypto/${id}/convert.php?from=usd&value=${amountUsd}`);
+        if (conv.status === "success") amountCoin = Number(conv.value_coin);
+      } catch (e) {
+        console.warn("PayGate convert failed", e);
+      }
+
+      const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+      await supabase.from("payment_logs").insert({
+        user_id: userId,
+        plan: order.planId,
+        plan_type: order.planId === "supporter-plus" ? "supporter-plus" : "supporter",
+        billing_period: order.billing,
+        amount_usd: amountUsd,
+        currency: "USD",
+        network,
+        token: id,
+        session_id: orderId,
+        status: "pending",
+        description: `Awaiting crypto payment — ${id}`,
+      });
+
+      return json({
+        id,
+        network,
+        ticker: id.includes("/") ? id.split("/")[1] : id,
+        coin: created.coin || null,
+        address,
+        amountUsd,
+        amountCoin,
+        qrUrl: `${API}/crypto/${id}/qrcode.php?address=${encodeURIComponent(address)}`,
+      });
+    }
+
+    return json({ error: "Unknown action." }, 400);
+  } catch (err) {
+    console.error("paygate-proxy error", err);
+    return json({ error: err instanceof Error ? err.message : "Payment provider error." }, 502);
+  }
+});

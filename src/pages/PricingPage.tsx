@@ -25,7 +25,7 @@ const FAQS = [
   { q: 'What counts as an API token?', a: 'Every API request consumes one token, whatever the endpoint or method. Tokens reset daily and are shared across your account, not per API key. Free: 1,000/day. Supporter: 10,000/day. Supporter+: unlimited.' },
   { q: 'How does the daily upload limit work?', a: 'Each completed upload counts toward your daily quota — Free: 20/day, Supporter: 50/day, Supporter+: 100/day. The counter resets at midnight UTC alongside your API tokens. File size limits apply separately (1 GB, 12 GB, unlimited).' },
   { q: 'Can I switch plans?', a: 'Anytime. Upgrades apply immediately; downgrades apply at the end of the current billing period. No lock-in and no penalties.' },
-  { q: 'How does billing work with weekly, monthly and annual?', a: 'Pick the cadence that fits. Weekly bills every 7 days (~18% below monthly). Monthly bills every 30 days. Annual bills once a year and is the best value — four months effectively free. Every payment is processed through MaxelPay in crypto.' },
+  { q: 'How does billing work with weekly, monthly and annual?', a: 'Pick the cadence that fits. Weekly bills every 7 days (~18% below monthly). Monthly bills every 30 days. Annual bills once a year and is the best value — four months effectively free. Every payment is settled on-chain through PayGate.to.' },
 ];
 
 const COMPARE: Array<{ f: string; free: string; supp: string; plus: string }> = [
@@ -151,7 +151,7 @@ export default function PricingPage() {
                 ))}
               </div>
             </div>
-            <p className="pg-note rv rv-d2">Unlimited storage on every plan · crypto via MaxelPay · no card required · cancel anytime</p>
+            <p className="pg-note rv rv-d2">Unlimited storage on every plan · crypto via PayGate.to · no card required · cancel anytime</p>
 
             <div className="plans">
               <article className="plan rv">
@@ -206,7 +206,7 @@ export default function PricingPage() {
 
             <p className="pnote-line">
               SquidCloud is <b>free and open source</b> — storage is never the limit. Paid plans only raise rate limits ·
-              Crypto via MaxelPay, no card required
+              Crypto via PayGate.to, no card required
             </p>
           </div>
         </section>
@@ -251,11 +251,11 @@ export default function PricingPage() {
             </div>
             <div className="paygrid rv">
               <div>
-                <h3>MaxelPay, no card required.</h3>
+                <h3>PayGate.to, no card required.</h3>
                 <p>
-                  Payments are processed by <b>MaxelPay</b>, a no-KYC crypto gateway. Pay in USDT, USDC,
-                  ETH or BTC, settled on-chain in minutes. Nothing about your identity is attached to the
-                  payment.
+                  Payments are settled by <b>PayGate.to</b>, a no-signup crypto gateway. Pay in BTC, ETH,
+                  USDT, USDC, SOL, XRP, LTC or DOGE, settled on-chain in minutes. Nothing about your
+                  identity is attached to the payment.
                 </p>
               </div>
               <div>

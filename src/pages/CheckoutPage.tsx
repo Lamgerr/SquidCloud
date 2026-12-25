@@ -3,8 +3,11 @@ import { useSearchParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { Switch } from '@/components/ui/switch';
 import { supabase } from '@/integrations/supabase/client';
-import { Crown, Sparkles, CheckCircle, XCircle, ExternalLink, ShieldCheck, Tag, Zap, FlaskConical } from '@/lib/icon-map';
-import { createPaymentSession } from '@/lib/maxelpay';
+import { Crown, Sparkles, CheckCircle, XCircle, ExternalLink, ShieldCheck, Tag, Zap, FlaskConical, Copy, RefreshCw } from '@/lib/icon-map';
+import {
+  listPaygateCoins, createPaygateAddress, readPaymentStatus, formatCoinAmount,
+  type PaygateCoin, type PaygateAddress,
+} from '@/lib/paygate';
 import {
   AppShell, TopBar, Wrap, Panel, Pill, Note, Spinner, Ico, btn, useDocTitle,
 } from '@/components/custom/squid-app';
@@ -55,6 +58,25 @@ const CO_CSS = `
 .co-bad { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--sa-err) 50%, var(--sa-line)); color: var(--sa-err); }
 .co-test { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-bottom: 1px solid var(--sa-line); font-size: 12.5px; color: var(--sa-text-2); }
 .co-test span { flex: 1; }
+.co-coins { display: flex; flex-wrap: wrap; gap: 6px; padding: 16px; border-top: 1px solid var(--sa-line); }
+.co-coin { display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 10px;
+  border: 1px solid var(--sa-line-2); border-radius: 8px; background: transparent; color: var(--sa-text-2);
+  font: 500 12px/1 var(--sa-mono); letter-spacing: .01em; cursor: pointer; transition: border-color .15s, color .15s; }
+.co-coin:hover { color: var(--sa-text); border-color: var(--sa-line-2); }
+.co-coin[aria-pressed="true"] { color: var(--sa-text); border-color: color-mix(in srgb, var(--sa-text) 45%, var(--sa-line)); }
+.co-coin img { width: 15px; height: 15px; border-radius: 50%; }
+.co-coin-h { padding: 0 16px; margin: 16px 0 0; font: 400 11px/1 var(--sa-mono); letter-spacing: .1em;
+  text-transform: uppercase; color: var(--sa-mute); }
+.co-addr { display: grid; gap: 8px; padding: 16px; border-top: 1px solid var(--sa-line); }
+.co-addr code { display: block; font: 500 12.5px/1.5 var(--sa-mono); color: var(--sa-text);
+  word-break: break-all; background: var(--sa-bg-2); border: 1px solid var(--sa-line-2);
+  border-radius: 8px; padding: 10px 12px; }
+.co-amt { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; font-size: 13px; }
+.co-amt b { font: 400 18px/1 var(--sa-f); letter-spacing: -.02em; }
+.co-qr { display: grid; place-items: center; padding: 16px; }
+.co-qr img { width: 148px; height: 148px; border-radius: 8px; background: #fff; padding: 8px; }
+.co-row { display: flex; gap: 8px; padding: 0 16px 16px; }
+.co-row .sa-btn { flex: 1; }
 `;
 
 function DocTitle({ t }: { t: string }) {
@@ -101,7 +123,7 @@ const FEATURES: Record<string, { icon: typeof Crown; text: string }[]> = {
   ],
 };
 
-type Status = 'idle' | 'creating' | 'redirecting' | 'error' | 'success';
+type Status = 'idle' | 'creating' | 'awaiting' | 'redirecting' | 'error' | 'success';
 
 export default function CheckoutPage() {
   const [searchParams] = useSearchParams();
@@ -115,6 +137,12 @@ export default function CheckoutPage() {
   const [discountLoading, setDiscountLoading] = useState(false);
   const [discountError, setDiscountError] = useState('');
   const [applyingDiscount, setApplyingDiscount] = useState(false);
+  const [coins, setCoins] = useState<PaygateCoin[]>([]);
+  const [coinId, setCoinId] = useState('btc');
+  const [pay, setPay] = useState<PaygateAddress | null>(null);
+  const [orderId, setOrderId] = useState('');
+  const [checking, setChecking] = useState(false);
+  const [copied, setCopied] = useState(false);
 
   const planId = searchParams.get('plan') || '';
   const billing = (searchParams.get('billing') || 'monthly') as string;
@@ -231,28 +259,62 @@ export default function CheckoutPage() {
         return;
       }
 
-      const session = await createPaymentSession({
-        orderId: `${planId}_${billing}_${user.id}_${Date.now()}`,
-        amount: finalAmount,
-        currency: 'USD',
-        description: `${meta.name} — ${BILLING_LABELS[billing]} Plan`,
-        successUrl: `${window.location.origin}/checkout?plan=${planId}&billing=${billing}&sessionId={sessionId}`,
-        cancelUrl: `${window.location.origin}/checkout?plan=${planId}&billing=${billing}`,
-        callbackUrl: `https://aouqcwbdoyrccjcrhzzi.supabase.co/functions/v1/maxelpay-webhook`,
-      }, testMode);
+      const reference = `${planId}_${billing}_${user.id}_${Date.now()}`;
+      setOrderId(reference);
 
-      const checkoutUrl = session.data?.paymentUrl || session.paymentUrl || session.hostedCheckoutUrl || session.checkoutUrl || session.url;
-      if (!checkoutUrl) {
-        throw new Error(`No checkout URL in response: ${JSON.stringify(session)}`);
-      }
+      const intent = await createPaygateAddress({
+        id: coinId,
+        orderId: reference,
+        amountUsd: finalAmount,
+      });
 
-      setStatus('redirecting');
-      window.location.href = checkoutUrl;
+      setPay(intent);
+      setStatus('awaiting');
     } catch (err: any) {
-      setError(err.message || 'Failed to create payment session');
+      setError(err.message || 'Could not reach the payment provider');
       setStatus('error');
     }
   }
+
+  async function checkPayment() {
+    if (!orderId || !user) return;
+    setChecking(true);
+    try {
+      const state = await readPaymentStatus(orderId, user.id);
+      if (state === 'completed') {
+        setStatus('success');
+        refreshProfile();
+      }
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  useEffect(() => {
+    if (status !== 'awaiting' || !orderId || !user) return;
+    const timer = window.setInterval(() => {
+      readPaymentStatus(orderId, user.id)
+        .then((state) => {
+          if (state === 'completed') {
+            setStatus('success');
+            refreshProfile();
+          }
+        })
+        .catch(() => {});
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [status, orderId, user]);
+
+  useEffect(() => {
+    if (!user || finalAmount === 0) return;
+    listPaygateCoins()
+      .then((list) => {
+        setCoins(list);
+        if (list.length && !list.some((c) => c.id === coinId)) setCoinId(list[0].id);
+      })
+      .catch(() => {});
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user, finalAmount]);
 
   if (!meta || !user) return null;
 
@@ -348,7 +410,7 @@ export default function CheckoutPage() {
               </Panel>
             </div>
             <div className="sa-hint" style={{ marginTop: 14, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <ShieldCheck className="h-3.5 w-3.5" /> Secured by MaxelPay — no KYC, crypto only
+              <ShieldCheck className="h-3.5 w-3.5" /> Settled by PayGate.to — no signup, crypto only
             </div>
           </div>
 
@@ -450,6 +512,26 @@ export default function CheckoutPage() {
                     )}
                   </div>
 
+                  {coins.length > 0 && finalAmount > 0 && (
+                    <>
+                      <p className="co-coin-h">Pay with</p>
+                      <div className="co-coins" role="group" aria-label="Cryptocurrency">
+                        {coins.map((c) => (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className="co-coin"
+                            aria-pressed={coinId === c.id}
+                            onClick={() => setCoinId(c.id)}
+                          >
+                            {c.logo && <img src={c.logo} alt="" loading="lazy" />}
+                            {c.ticker.toUpperCase()}
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+
                   <div className="co-pay">
                     <button
                       type="button"
@@ -469,17 +551,60 @@ export default function CheckoutPage() {
                 </>
               )}
 
+              {status === 'awaiting' && pay && (
+                <>
+                  <div className="co-qr">
+                    <img src={pay.qrUrl} alt={`${pay.ticker.toUpperCase()} payment address QR code`} />
+                  </div>
+                  <div className="co-addr">
+                    <div className="co-amt">
+                      <span className="sa-mute">Send</span>
+                      <b>{formatCoinAmount(pay.amountCoin, pay.ticker)}</b>
+                    </div>
+                    <div className="co-amt">
+                      <span className="sa-mute">Worth</span>
+                      <span className="sa-num">${pay.amountUsd.toFixed(2)}</span>
+                    </div>
+                    <code>{pay.address}</code>
+                    <p className="sa-hint" style={{ margin: 0 }}>
+                      Send only {pay.ticker.toUpperCase()} on {pay.network.toUpperCase()}. The address is
+                      yours alone; anything above the amount is credited to your plan.
+                    </p>
+                  </div>
+                  <div className="co-row">
+                    <button
+                      type="button"
+                      className={btn('default')}
+                      onClick={() => {
+                        navigator.clipboard?.writeText(pay.address).then(() => {
+                          setCopied(true);
+                          window.setTimeout(() => setCopied(false), 1600);
+                        });
+                      }}
+                    >
+                      <Copy className="h-3.5 w-3.5" /> {copied ? 'Copied' : 'Copy address'}
+                    </button>
+                    <button type="button" className={btn('primary')} onClick={checkPayment} disabled={checking}>
+                      {checking ? <Spinner size={14} /> : <RefreshCw className="h-3.5 w-3.5" />} Check payment
+                    </button>
+                  </div>
+                  <p className="co-fine">
+                    <ShieldCheck className="h-3.5 w-3.5" /> We confirm on-chain and activate automatically.
+                  </p>
+                </>
+              )}
+
               {status === 'creating' && (
                 <div className="co-state" role="status" aria-live="polite">
                   <Spinner size={22} />
-                  <p>Creating payment session...</p>
+                  <p>Reserving a {coinId.toUpperCase()} address...</p>
                 </div>
               )}
 
               {status === 'redirecting' && (
                 <div className="co-state" role="status" aria-live="polite">
                   <Spinner size={22} />
-                  <p>Redirecting to MaxelPay checkout...</p>
+                  <p>Opening the payment page...</p>
                   <ExternalLink className="h-4 w-4" style={{ marginTop: 12, color: 'var(--sa-mute)' }} />
                 </div>
               )}

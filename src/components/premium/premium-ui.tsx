@@ -30,6 +30,7 @@ export type PremiumFieldProps = {
   inputMode?: 'text' | 'email' | 'numeric' | 'tel' | 'url' | 'search';
   mono?: boolean;
   disabled?: boolean;
+  variant?: 'boxed' | 'line';
   className?: string;
 };
 
@@ -49,12 +50,14 @@ export function PremiumField({
   inputMode,
   mono,
   disabled,
+  variant = 'boxed',
   className,
 }: PremiumFieldProps) {
+  const line = variant === 'line';
   return (
     <div className={cn('prem-field', className)}>
       <label className="prem-label" htmlFor={id}>{label}</label>
-      <div className={cn('prem-input-wrap', error && 'prem-input-wrap-err', disabled && 'is-disabled')}>
+      <div className={cn(line ? 'prem-line' : 'prem-input-wrap', error && (line ? 'prem-line-err' : 'prem-input-wrap-err'), disabled && 'is-disabled')}>
         {icon && <span className="prem-ico" aria-hidden="true">{icon}</span>}
         <input
           id={id}
@@ -258,6 +261,14 @@ export const PREMIUM_CSS = `
 .prem-eye{display:grid;place-items:center;width:28px;height:28px;border:0;border-radius:7px;
   background:transparent;color:var(--p-mute);cursor:pointer;transition:color .16s,background .16s}
 .prem-eye:hover{color:var(--p-text);background:rgba(232,231,225,.06)}
+
+/* Line fields: a single hairline, no well, no hover, no ring. */
+.prem-line{display:flex;align-items:center;gap:10px;height:44px;
+  border-bottom:1px solid var(--p-line);background:transparent;transition:border-color .2s ease}
+.prem-line:focus-within{border-bottom-color:rgba(232,231,225,.55)}
+.prem-line-err{border-bottom-color:rgba(224,144,127,.55)}
+.prem-line .prem-input{height:42px}
+.prem-line .prem-input::placeholder{color:#55584f}
 
 /* ── buttons: bone primary, hairline secondary, text tertiary ── */
 .prem-btn{position:relative;display:inline-flex;align-items:center;justify-content:center;gap:8px;

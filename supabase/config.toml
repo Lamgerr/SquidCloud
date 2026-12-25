@@ -188,3 +188,9 @@ cron = "0 * * * *"
 
 [functions.squidfs-bridge]
 verify_jwt = false
+
+[functions.paygate-proxy]
+verify_jwt = true
+
+[functions.paygate-webhook]
+verify_jwt = false

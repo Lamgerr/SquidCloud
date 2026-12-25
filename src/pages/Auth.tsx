@@ -72,6 +72,29 @@ const AUTH_CSS = `
 .ax-point-d{margin:3px 0 0;font-size:12.5px;line-height:1.55;color:var(--p-dim)}
 .ax-aside-f{margin:0;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--p-dim)}
 
+/* No boxes: the form sits on the page, tabs are underline, providers are
+   bare icons, the passkey is a text action. One hairline is the only frame. */
+.ax-card .prem-panel{border:0;background:transparent;box-shadow:none;padding:0;border-radius:0}
+html.sq-app-root .prem.ax-root .ax-card .prem-seg{background:none!important;border:0!important;
+  border-bottom:1px solid var(--p-line)!important;border-radius:0!important;padding:0!important;gap:26px}
+/* the app's clean-mode focus glow is the overlay this page should not have */
+:root[data-sq-clean="on"] .prem :is(input, textarea, select):focus-visible{box-shadow:none!important;outline:none!important}
+.ax-card .prem-seg-item{height:40px;border-radius:0;justify-content:flex-start;font-size:13px}
+.ax-card .prem-seg-thumb{background:transparent;box-shadow:none;border-radius:0;
+  border-bottom:1px solid rgba(232,231,225,.8);bottom:-1px;inset:auto 0 -1px 0}
+.ax-card .prem-oauth-btn{border:0;background:transparent;height:40px;width:40px;justify-self:start;
+  color:var(--p-dim);border-radius:8px}
+.ax-card .prem-oauth-btn:hover{background:rgba(232,231,225,.05);color:var(--p-text)}
+.ax-card .prem-oauth{grid-auto-columns:40px;justify-content:start;gap:4px}
+.ax-card .prem-oauth-btn svg{width:17px;height:17px}
+.ax-passkey{border:0;background:transparent;justify-content:flex-start;padding:0;width:auto;
+  margin-top:18px;color:var(--p-mute);font-size:12.5px;min-height:24px}
+.ax-passkey:hover:not(:disabled){background:transparent;color:var(--p-text)}
+.ax-points{gap:0}
+.ax-point{border:0;padding:12px 0;grid-template-columns:minmax(0,1fr);gap:0}
+.ax-point-ico{display:none}
+.ax-point-d{margin-top:2px}
+
 .ax-card{width:100%;max-width:420px;justify-self:end;min-width:0}
 .ax-card-head{display:flex;flex-direction:column;gap:6px;margin-bottom:22px}
 .ax-card-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px}
@@ -448,7 +471,7 @@ const Auth = () => {
                         <p className="prem-sub">Your vault key is re-wrapped with this password, so your files stay readable.</p>
                       </div>
                       <form onSubmit={handlePasswordReset} className="ax-form">
-                        <PremiumField id="new-password" label="New password" icon={<Lock className="h-4 w-4" />}
+                        <PremiumField id="new-password" label="New password" icon={<Lock className="h-4 w-4" />} variant="line"
                           type={showPassword ? 'text' : 'password'} placeholder="At least 8 characters"
                           value={newPassword} onChange={setNewPassword} autoComplete="new-password" autoFocus
                           end={
@@ -457,10 +480,10 @@ const Auth = () => {
                               {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
                             </button>
                           } />
-                        <PremiumField id="confirm-password" label="Confirm password" icon={<Lock className="h-4 w-4" />}
+                        <PremiumField id="confirm-password" label="Confirm password" icon={<Lock className="h-4 w-4" />} variant="line"
                           type={showPassword ? 'text' : 'password'} placeholder="Repeat your password"
                           value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
-                        <PremiumField id="recovery-phrase" label="Vault recovery phrase" icon={<KeyRound className="h-4 w-4" />}
+                        <PremiumField id="recovery-phrase" label="Vault recovery phrase" icon={<KeyRound className="h-4 w-4" />} variant="line"
                           type="password" placeholder="24 words" mono
                           hint="Required to keep access to files encrypted under the old key."
                           value={recoveryPhrase} onChange={setRecoveryPhrase} autoComplete="off" />
@@ -481,7 +504,7 @@ const Auth = () => {
                       </div>
                       {!resetEmailSent ? (
                         <form onSubmit={handleForgotPassword} className="ax-form">
-                          <PremiumField id="reset-email" label="Email" icon={<Mail className="h-4 w-4" />}
+                          <PremiumField id="reset-email" label="Email" icon={<Mail className="h-4 w-4" />} variant="line"
                             type="email" placeholder="you@example.com" value={email} onChange={setEmail}
                             autoComplete="email" autoFocus />
                           <PremiumButton type="submit" size="lg" full loading={isLoading}>Send reset link</PremiumButton>
@@ -543,18 +566,18 @@ const Auth = () => {
                               exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
                               transition={{ duration: reduce ? 0.01 : 0.22, ease: [0.2, 0.8, 0.2, 1] }}
                               style={{ overflow: 'hidden' }}>
-                              <PremiumField id="name" label="Full name" icon={<User className="h-4 w-4" />}
+                              <PremiumField id="name" label="Full name" icon={<User className="h-4 w-4" />} variant="line"
                                 placeholder="Ada Lovelace" value={name} onChange={setName} autoComplete="name" autoFocus={!isLogin} />
                             </motion.div>
                           )}
                         </AnimatePresence>
 
-                        <PremiumField id="email" label="Email" icon={<Mail className="h-4 w-4" />}
+                        <PremiumField id="email" label="Email" icon={<Mail className="h-4 w-4" />} variant="line"
                           type="email" placeholder="you@example.com" value={email} onChange={setEmail}
                           autoComplete={isLogin ? 'username' : 'email'} autoFocus={isLogin} />
 
                         <div className={shakeClass}>
-                          <PremiumField id="password" label="Password" icon={<Lock className="h-4 w-4" />}
+                          <PremiumField id="password" label="Password" icon={<Lock className="h-4 w-4" />} variant="line"
                             type={showPassword ? 'text' : 'password'} placeholder={isLogin ? 'Your password' : 'At least 8 characters'}
                             value={password} onChange={setPassword}
                             autoComplete={isLogin ? 'current-password' : 'new-password'}

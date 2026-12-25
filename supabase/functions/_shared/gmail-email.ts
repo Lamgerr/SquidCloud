@@ -1,4 +1,4 @@
-// ---- GMAIL EMAIL HELPERS (shared across redeem-code, mxlpay-webhook, subscription-manager) ----
+// ---- GMAIL EMAIL HELPERS (shared across redeem-code, paygate-webhook, subscription-manager) ----
 
 export function escapeHtml(text: string): string {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");

@@ -622,7 +622,7 @@ the UI for these to gain in-app surfaces in a future release.
   {
     id: 'ui-pricing-checkout',
     title: 'Plans, Pricing & Checkout',
-    description: 'Compare plans and purchase a subscription via crypto (MaxelPay).',
+    description: 'Compare plans and purchase a subscription via crypto (PayGate.to).',
     icon: Package,
     category: 'features',
     tags: ['pricing', 'plans', 'checkout', 'subscription', 'ui'],
@@ -640,7 +640,7 @@ checkout pre-filled from the chosen billing.
 
 Route: \`/checkout\` (redirects unauthenticated users to \`/auth\`). Review the
 plan summary and features, apply a discount code (validated / optionally redeemed
-free), toggle Test Mode (admins), and pay via **MaxelPay** crypto checkout. On
+free), toggle Test Mode (admins), and pay via **PayGate.to** crypto checkout. On
 return with a \`sessionId\`, the plan is activated through the
 \`subscription-manager/activate\` edge function and your profile refreshes.
 `,

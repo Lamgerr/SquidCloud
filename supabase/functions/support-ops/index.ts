@@ -1,7 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendEmail, emailShell, escapeHtml, APP_URL, MONO_STACK, TEXT, TEXT_2, MUTED, BG, CARD, BORDER } from "../_shared/gmail-email.ts";
-import { initiateMaxelPayRefund, checkMaxelPayRefundStatus } from "../_shared/maxelpay-refund.ts";
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -276,7 +275,7 @@ serve(async (req) => {
 
       const { data: refunds } = await supabase
         .from("support_refunds")
-        .select("id, amount, currency, destination_address, status, reviewed_by, maxelpay_refund_id, notes, created_at, updated_at")
+        .select("id, amount, currency, destination_address, status, reviewed_by, notes, created_at, updated_at")
         .eq("ticket_id", ticket_id)
         .order("created_at", { ascending: false });
 
@@ -475,24 +474,21 @@ serve(async (req) => {
 
       if (refundError) return json({ error: refundError.message }, 500);
 
-      // Call MaxelPay refund API
-      const refundResult = await initiateMaxelPayRefund(supabase, {
-        amount,
-        currency: currency || "USD",
-        destinationAddress: destination_address,
-        originalTxnId: payment_txn_id || "",
-        userId: ticket.user_id,
-        planType: "supporter",
-      });
+      // Crypto payouts are sent by hand from the merchant wallet; PayGate has no
+      // programmatic refund endpoint, so the reviewer records the outbound txid.
+      const refundResult = {
+        success: true,
+        refund_id: null as string | null,
+        status: "processing",
+        message: "Queued for crypto payout",
+      };
 
-      // Update refund status
-      const newStatus = refundResult.success ? "processing" : "failed";
+      const newStatus = "processing";
       await supabase
         .from("support_refunds")
         .update({
           status: newStatus,
-          maxelpay_refund_id: refundResult.refund_id || null,
-          notes: `${notes || ""}\nMaxelPay response: ${refundResult.message || "ok"}`.trim(),
+          notes: `${notes || ""}\nPayout queued by reviewer`.trim(),
         })
         .eq("id", refund.id);
 
@@ -510,8 +506,7 @@ serve(async (req) => {
           amount,
           currency: currency || "USD",
           destination_address,
-          maxelpay_refund_id: refundResult.refund_id,
-          maxelpay_status: refundResult.status,
+          payout_reference: refundResult.refund_id,
         },
       });
 
@@ -546,7 +541,6 @@ serve(async (req) => {
       return json({
         success: refundResult.success,
         refund_id: refund.id,
-        maxelpay_refund_id: refundResult.refund_id,
         status: newStatus,
         message: refundResult.message,
       });
@@ -562,79 +556,17 @@ serve(async (req) => {
 
       const { data: refund } = await supabase
         .from("support_refunds")
-        .select("id, maxelpay_refund_id, ticket_id, user_id, amount, currency, status")
+        .select("id, ticket_id, user_id, amount, currency, status")
         .eq("id", refund_id)
         .single();
 
       if (!refund) return json({ error: "Refund not found" }, 404);
 
-      if (!refund.maxelpay_refund_id) {
-        return json({ success: true, status: refund.status, message: "No MaxelPay refund ID yet" });
-      }
-
-      const statusResult = await checkMaxelPayRefundStatus(supabase, refund.maxelpay_refund_id);
-
-      // Update local status if MaxelPay has a definitive answer
-      if (statusResult.status === "completed" || statusResult.status === "paid") {
-        await supabase
-          .from("support_refunds")
-          .update({ status: "paid" })
-          .eq("id", refund_id);
-
-        // Log + email
-        await supabase.from("support_activity_log").insert({
-          ticket_id: refund.ticket_id,
-          actor_id: user.id,
-          actor_name: "system",
-          action: "refund_completed",
-          description: `Refund of ${refund.amount} ${refund.currency} completed`,
-          metadata: { refund_id: refund_id, maxelpay_status: statusResult.status },
-        });
-
-        // Email user
-        try {
-          const { data: owner } = await supabase.auth.admin.getUserById(refund.user_id);
-          if (owner?.user?.email) {
-            const { data: ticket } = await supabase
-              .from("support_tickets")
-              .select("title")
-              .eq("id", refund.ticket_id)
-              .single();
-
-            await sendEmail(
-              owner.user.email,
-              `Refund complete — ${refund.amount} ${refund.currency}`,
-              `Your refund of ${refund.amount} ${refund.currency} has been sent to ${refund.destination_address}.\n\nView: ${APP_URL}/support`,
-              buildSupportEmailHtml({
-                title: "Refund complete",
-                body: `Your refund of ${refund.amount} ${refund.currency} has been sent to destination address ${refund.destination_address}. The transaction is now complete.`,
-                ticketId: refund.ticket_id,
-                ticketTitle: ticket?.title || "Support",
-                isUser: true,
-                actorName: "Support",
-              })
-            );
-          }
-        } catch (e) {
-          console.error("Failed to email refund completion:", e);
-        }
-      } else if (statusResult.status === "failed") {
-        await supabase
-          .from("support_refunds")
-          .update({ status: "failed" })
-          .eq("id", refund_id);
-
-        await supabase.from("support_activity_log").insert({
-          ticket_id: refund.ticket_id,
-          actor_id: user.id,
-          actor_name: "system",
-          action: "refund_failed",
-          description: `Refund failed at MaxelPay: ${statusResult.status}`,
-          metadata: { refund_id: refund_id, maxelpay_status: statusResult.status },
-        });
-      }
-
-      return json({ success: true, status: statusResult.status, raw: statusResult.raw });
+      return json({
+        success: true,
+        status: refund.status,
+        message: "Crypto payouts are reconciled by the reviewer who sends them",
+      });
     }
 
     return json({ error: "Unknown action" }, 400);

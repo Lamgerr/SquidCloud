@@ -95,7 +95,7 @@ const TermsOfService = () => {
               on the pricing page. Here's the important stuff:
             </p>
             <ul className="list-disc space-y-2 pl-6">
-              <li><strong>Payments:</strong> Paid plans are billed in advance (weekly, monthly, or annual) through MaxelPay (cryptocurrency). We never see or store your private keys, wallet seeds, or card details.</li>
+              <li><strong>Payments:</strong> Paid plans are billed in advance (weekly, monthly, or annual) on-chain through PayGate.to (cryptocurrency). We never see or store your private keys, wallet seeds, or card details.</li>
               <li><strong>Failed payments:</strong> If a renewal doesn't go through, you'll be moved to the free tier at the end of your billing period. Your files stay safe — you just lose access to paid features until you upgrade again.</li>
               <li><strong>Taxes:</strong> If applicable, taxes are your responsibility.</li>
             </ul>

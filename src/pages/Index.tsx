@@ -1078,7 +1078,7 @@ export default function Index() {
             </div>
             <p className="pnote-line">
               SquidCloud is <b>free and open source</b> — storage is never the limit. Paid plans only raise rate limits ·
-              Crypto via MaxelPay, no card required
+              Crypto via PayGate.to, no card required
             </p>
           </div>
         </section>

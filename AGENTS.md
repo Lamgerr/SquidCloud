@@ -219,13 +219,19 @@ One surface language now covers every sidebar tab, not just My Files:
 
 ## Payments
 
-- MaxelPay V2 needs both `X-API-KEY` and `X-API-SECRET`; key-only requests are
-  rejected. `/api/maxelpay/*` (`api/maxelpay/[...path].js`) is the primary
-  transport: it verifies the caller's Supabase JWT, reads the key pair from env
-  or `system_config`, and forwards to `https://api.maxelpay.com/api/v1`.
-- The Supabase `maxelpay-proxy` function is behind the KZA PREL gateway and
-  answers `401 KZA_PREL_MISSING` without an `X-PREL-Token`. The client
-  (`src/lib/maxelpay.ts`) fetches one from `kza-prel/gateway` and keeps the
-  function as a fallback when the app route is absent.
-- Deploying functions needs a Supabase access token for the org that owns
-  `aouqcwbdoyrccjcrhzzi`; other accounts get `403 ... necessary privileges`.
+- Crypto checkout runs on PayGate.to, non-custodial. `paygate-proxy` (JWT
+  required) lists coins from `/crypto/info.php` filtered to chains that have a
+  payout wallet, and mints a per-order receiving address with
+  `/crypto/{ticker}/wallet.php?address=&callback=&pending=1`. `paygate-webhook`
+  receives the GET callback (`order`, `t`, `coin`, `value_coin`, `txid_in`,
+  `pending`), verifies the HMAC in `t`, and credits the plan idempotently.
+- The order reference is `plan_billing_userId_timestamp`; both functions parse
+  it with the same rules, so never change its shape without changing both.
+- Tickers are path segments: `btc` for coins, `trc20/usdt` for tokens on a
+  chain. EVM chains (erc20, bep20, polygon, arbitrum, avax, base, optimism,
+  linea, monad) share one payout address.
+- Secrets live in Supabase function secrets: `PAYGATE_API_ENDPOINT`,
+  `PAYGATE_CALLBACK_SECRET`, and one `PAYGATE_WALLET_*` per network. Wallet
+  values may also be rotated in `system_config` under the same keys.
+- Refunds are manual: PayGate has no refund endpoint, so `support-ops` queues
+  the payout for a reviewer and records it against the ticket.

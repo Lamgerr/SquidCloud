@@ -198,7 +198,7 @@ const PrivacyPolicy = () => {
                   <TableCell>File content (only if you connect them)</TableCell>
                 </TableRow>
                 <TableRow className="even:bg-muted/30">
-                  <TableCell>MaxelPay</TableCell>
+                  <TableCell>PayGate.to</TableCell>
                   <TableCell>Payment processing</TableCell>
                   <TableCell>Billing metadata only — no card/wallet secrets</TableCell>
                 </TableRow>

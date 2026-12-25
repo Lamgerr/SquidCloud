@@ -23,10 +23,6 @@
       "destination": "/api/internal/[path]"
     },
     {
-      "source": "/api/maxelpay/:path*",
-      "destination": "/api/maxelpay/[...path]"
-    },
-    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
