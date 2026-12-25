@@ -511,15 +511,15 @@ downloadWithRetries(3) {
 
 ```bash
 # Required (Primary account)
-GITHUB_TOKEN=ghp_xxxxxxxxxxxxxxxxxxxxxx
+GITHUB_TOKEN=<paste-primary-token>
 GITHUB_USERNAME=your-github-username
 
 # Optional but recommended (Secondary account)
-GITHUB_TOKEN_2=ghp_yyyyyyyyyyyyyyyyyyyy
+GITHUB_TOKEN_2=<paste-secondary-token>
 GITHUB_USERNAME_2=second-github-username
 
 # Optional (Tertiary account)
-GITHUB_TOKEN_3=ghp_zzzzzzzzzzzzzzzzzzzz
+GITHUB_TOKEN_3=<paste-tertiary-token>
 GITHUB_USERNAME_3=third-github-username
 ```
 

@@ -71,19 +71,19 @@ Go to your Supabase project:
 
 #### Node 1 (Primary - already exists)
 ```
-GITHUB_TOKEN = ghp_xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+GITHUB_TOKEN = <paste-primary-token>
 GITHUB_USERNAME = your-primary-username
 ```
 
 #### Node 2 (New)
 ```
-GITHUB_TOKEN_2 = ghp_yyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy
+GITHUB_TOKEN_2 = <paste-secondary-token>
 GITHUB_USERNAME_2 = your-secondary-username
 ```
 
 #### Node 3 (New)
 ```
-GITHUB_TOKEN_3 = ghp_zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz
+GITHUB_TOKEN_3 = <paste-tertiary-token>
 GITHUB_USERNAME_3 = your-tertiary-username
 ```
 
