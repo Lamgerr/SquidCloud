@@ -126,3 +126,27 @@ One surface language now covers every sidebar tab, not just My Files:
   scroller, not a `useEffect` bound once to `mainScrollRef`: the desktop layout
   mounts after the first commit, so the ref was null and the listener never
   attached — the bar stayed flat no matter how far the page scrolled.
+- A duplicate name in an `@/lib/icon-map` import list (`Search` imported twice)
+  is a **parse** error: the whole lazy route dies with "Identifier already
+  declared" and the user sees the ErrorBoundary. Grep the file before adding to
+  an existing import block.
+- `@/lib/icon-map.tsx` is a hand-maintained allowlist, not a lucide re-export.
+  Importing a name it does not export type-checks (the project is loose) and
+  evaluates to `undefined` at runtime — React throws "Element type is invalid"
+  and the route shows "SOMETHING BROKE". Add `export const X = P.PhosphorName
+  as Icon;` first (`ArrowUpDown = P.ArrowsDownUp`).
+- `tsc --noEmit -p tsconfig.json` checks **nothing**: that file is `files: []`
+  with project references. Use `-p tsconfig.app.json`. It reports ~100
+  pre-existing errors, so it is a reference, not a gate; filter by the files
+  you touched.
+- Tailwind **margin** utilities (`mx-auto`, `mt-12`, `ml-auto`) are dead on the
+  marketing pages — a global `* { margin: 0 }` reset is unlayered and outranks
+  the utilities layer. Centre or space with a scoped class
+  (`.sqf-wrap { margin-inline: auto }`) instead. `gap`/`padding` utilities are
+  fine.
+- Prefix scoped class names (`np-`, `em-`, `sqf-`). A bare `.ring` in a
+  `<style>` block picks up Tailwind's own `.ring` shadow and renders a blue
+  halo around the element.
+- `get_entity_notes` can resolve to a non-array; `notes.map` then white-screens
+  the dashboard. Guard with `Array.isArray(data) ? data : []` before storing RPC
+  payloads in state.

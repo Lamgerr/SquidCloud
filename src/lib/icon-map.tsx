@@ -18,6 +18,7 @@ export const ArrowLeft = P.ArrowLeft as Icon;
 export const ArrowRight = P.ArrowRight as Icon;
 export const ArrowUp = P.ArrowUp as Icon;
 export const ArrowUpRight = P.ArrowUpRight as Icon;
+export const ArrowUpDown = P.ArrowsDownUp as Icon;
 export const Ban = P.Prohibit as Icon;
 export const BarChart2 = P.ChartBar as Icon;
 export const BarChart3 = P.ChartBar as Icon;

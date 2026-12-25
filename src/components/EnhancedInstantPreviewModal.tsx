@@ -3,14 +3,14 @@ import { animate, motion, useMotionValue, useReducedMotion, useSpring, useTransf
 import { Dialog, DialogOverlay, DialogPortal } from '@/components/ui/dialog';
 import { Dialog as DialogPrimitive } from '@base-ui/react/dialog';
 import {
-  AlertCircle, Download, FileText,
+  AlertCircle, Download, FileText, Share2, Lock, X,
 } from '@/lib/icon-map';
 import { cn } from '@/lib/utils';
 import { downloadFilePreview } from '@/lib/res54';
 import { readV4Meta } from '@/lib/e2e-v4-preview';
 import { hasV4Master } from '@/lib/e2e-v4-session';
 import { reportClientError } from '@/lib/client-errors';
-import { smartDownload, createFileShare } from '@/lib/api';
+import { smartDownload, createFileShare, formatBytes } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { Loader } from '@/components/ui/Loader';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -44,6 +44,12 @@ import { DOCK_CSS, Icons } from '@/components/FloatingDock';   // the dashboard 
 
 const SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.8 };
 
+const KIND_LABEL: Record<string, string> = {
+  pdf: 'PDF document', image: 'Image', video: 'Video', audio: 'Audio',
+  text: 'Text file', markdown: 'Markdown', epub: 'EPUB book', font: 'Font file',
+  spreadsheet: 'Spreadsheet', archive: 'Archive', model: '3D model',
+};
+
 const PREVIEW_CSS = `${GRAIN_CSS}
 .pv-root { --pv-line: rgba(232,231,225,.10); color: #e8e7e1;
   /* html is zoomed by --sq-scale: an unscaled 100dvh would hang below the window. */
@@ -70,6 +76,42 @@ const PREVIEW_CSS = `${GRAIN_CSS}
 .pv-blob { position: absolute; inset: 0; height: auto; border-radius: inherit; pointer-events: none; }
 .pv-dock-row { position: absolute; display: flex; gap: 10px; }
 
+/* Identity bar: name and actions stay legible over any viewer, and the scrim
+   fades out so the document underneath is never boxed in. */
+.pv-top {
+  position: absolute; inset: 0 0 auto 0; z-index: 2; pointer-events: auto;
+  display: flex; align-items: center; gap: 12px;
+  padding: 12px 14px 30px;
+  background: linear-gradient(180deg, rgba(8,9,8,.92) 0%, rgba(8,9,8,.72) 46%, transparent 100%);
+}
+.pv-top-l { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
+.pv-top-ico { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  flex: none; border-radius: 9px; border: 1px solid var(--pv-line);
+  background: rgba(255,255,255,.05); color: rgba(232,231,225,.82); }
+.pv-top-t { min-width: 0; }
+.pv-top-name { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: -.01em; color: #f2f1ec;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-top-meta { margin: 2px 0 0; display: flex; align-items: center; gap: 6px;
+  font-size: 10.5px; font-weight: 500; color: rgba(232,231,225,.44); }
+.pv-top-meta i { font-style: normal; opacity: .5; }
+.pv-sealed { display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px 1px 4px;
+  border-radius: 99px; background: rgba(143,167,255,.14); box-shadow: inset 0 0 0 1px rgba(143,167,255,.22);
+  color: #b9c6ff; font-size: 9.5px; font-weight: 600; letter-spacing: .02em; text-transform: uppercase; }
+.pv-top-r { display: flex; align-items: center; gap: 6px; flex: none; }
+.pv-act { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 11px;
+  border-radius: 9px; cursor: pointer; font: 600 11.5px/1 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  border: 1px solid var(--pv-line); background: rgba(20,21,20,.72); color: #e8e7e1;
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+  transition: background-color .18s, border-color .18s, transform .3s cubic-bezier(.3,1.6,.45,1); }
+.pv-act:hover { background: rgba(255,255,255,.1); border-color: rgba(232,231,225,.24); }
+.pv-act:active { transform: scale(.96); }
+.pv-act:focus-visible { outline: 1px solid rgba(232,231,225,.4); outline-offset: 2px; }
+.pv-act-ico { width: 30px; padding: 0; justify-content: center; }
+@media (max-width: 560px) {
+  .pv-act span { display: none; }
+  .pv-act { width: 30px; padding: 0; justify-content: center; }
+  .pv-top { padding: 10px 10px 26px; }
+}
 .pv-pill { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border-radius: 999px;
   border: 1px solid var(--pv-line); background: rgba(13,14,13,.86); color: #e8e7e1; cursor: pointer; }
 .pv-loading { display: grid; place-items: center; gap: 14px; height: 100%; color: rgba(232,231,225,.5); font: 400 11px/1 var(--sa-mono, ui-monospace, monospace); }
@@ -397,6 +439,30 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
         </motion.div>
 
         <div className="pv-chrome">
+          <div className="pv-top">
+            <div className="pv-top-l">
+              <span className="pv-top-ico" aria-hidden="true"><FileText size={15} /></span>
+              <div className="pv-top-t">
+                <p className="pv-top-name" title={file.name}>{file.name}</p>
+                <p className="pv-top-meta">
+                  <span>{KIND_LABEL[kind] || 'File'}</span>
+                  {typeof file.size === 'number' && <><i>·</i><span>{formatBytes(file.size)}</span></>}
+                  {file.encrypted && <span className="pv-sealed"><Lock size={8} />sealed</span>}
+                </p>
+              </div>
+            </div>
+            <div className="pv-top-r">
+              <button type="button" className="pv-act" onClick={handleDownload} title="Download">
+                <Download size={13} /><span>Download</span>
+              </button>
+              <button type="button" className="pv-act" onClick={handleShare} title="Share">
+                <Share2 size={13} /><span>Share</span>
+              </button>
+              <button type="button" className="pv-act pv-act-ico" onClick={() => leave(true)} aria-label="Close preview" title="Close">
+                <X size={14} />
+              </button>
+            </div>
+          </div>
           <FloatingDock reduce={reduce} side={isCbVideo ? 'edge' : 'corner'} resetKey={file.id} onMinimize={close} onClose={() => leave(true)} />
         </div>
         <VaultUnlockDialog open={vaultUnlockOpen} userId={file.user_id || ''}

@@ -1946,44 +1946,47 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
               <div className="df-topbar" data-scrolled={shellScrolled ? 'true' : 'false'}>
                 <button
                   type="button"
-                  className="df-topb"
+                  className="df-topb df-topb-store"
                   onClick={() => setIsStorageManagerOpen(true)}
                   aria-label={`Storage provider: ${providerLabel}`}
                   title="Storage provider"
                 >
-                  <svg className="df-topb-glyph" width="15" height="15" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <ellipse cx="12" cy="6" rx="7.5" ry="3" />
-                    <path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6" />
-                    <path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
-                  </svg>
-                  {providerLabel}
+                  <span className="df-topb-mark" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none"
+                      stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+                      <ellipse cx="12" cy="6" rx="7.5" ry="3" />
+                      <path d="M4.5 6v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3V6" />
+                      <path d="M4.5 12v6c0 1.66 3.36 3 7.5 3s7.5-1.34 7.5-3v-6" />
+                    </svg>
+                  </span>
+                  <span className="df-topb-name">{providerLabel}</span>
                   <svg className="df-topb-chev" width="11" height="11" viewBox="0 0 24 24" fill="none"
                     stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                     <path d="M6 9.5l6 6 6-6" />
                   </svg>
                 </button>
-                <span style={{ flex: '1 1 auto' }} />
+                <span className="df-topbar-gap" aria-hidden="true" />
                 <span className="df-topsearch-wrap">
-                <input
-                  className="df-topsearch"
-                  aria-label="Search"
-                  placeholder="Search files"
-                  value={rawSearch}
-                  onChange={(e) => {
-                    setRawSearch(e.target.value);
-                    if (e.target.value && activeTab !== 'files') setActiveTab('files');
-                  }}
-                  onKeyDown={(e) => {
-                    if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
-                      e.preventDefault();
-                      setIsSpotlightOpen(true);
-                    }
-                  }}
-                />
-                <kbd className="df-topkbd" aria-hidden="true">⌘K</kbd>
+                  <Search className="df-topsearch-ico" size={14} aria-hidden="true" />
+                  <input
+                    className="df-topsearch"
+                    aria-label="Search"
+                    placeholder="Search files and folders"
+                    value={rawSearch}
+                    onChange={(e) => {
+                      setRawSearch(e.target.value);
+                      if (e.target.value && activeTab !== 'files') setActiveTab('files');
+                    }}
+                    onKeyDown={(e) => {
+                      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+                        e.preventDefault();
+                        setIsSpotlightOpen(true);
+                      }
+                    }}
+                  />
+                  <kbd className="df-topkbd" aria-hidden="true">⌘K</kbd>
                 </span>
-                <SignalsBell className="df-topbell" iconClassName="h-[18px] w-[18px]" />
+                <SignalsBell className="df-topbell" iconClassName="h-[17px] w-[17px]" />
               </div>
               <div className={cn(activeTab === 'files' ? 'flex w-full flex-1 flex-col' : 'sq-page')}>
 

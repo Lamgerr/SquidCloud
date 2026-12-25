@@ -11,7 +11,7 @@ import { ItemContextMenu, type MenuState, type MenuItem } from '@/components/Ite
 import {
   FolderOpen, Code2, Download, Share2, FolderInput, Info,
   MessageSquare, Code, CheckSquare, Square, Trash2, FolderPlus,
-  LayoutGrid, LayoutList, Eye,
+  LayoutGrid, LayoutList, Eye, ArrowUpDown, RotateCw,
 } from '@/lib/icon-map';
 
 const Ico = (Icon: React.FC<{ className?: string }>) => <Icon className="dfx-glyph" />;
@@ -303,55 +303,86 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
         }}
       >
         <header className="df-head">
-          {currentFolder && (
-            <button type="button" className="df-b df-back" onClick={onGoBack} aria-label="Back" title="Back">
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M14.5 6.5L9 12l5.5 5.5" />
-              </svg>
-            </button>
-          )}
-          <h1 key={`t-${currentFolder}`} className="df-title df-in-title">
-            {folderName}
-            {!loading && total > 0 && <span className="df-count">{total}</span>}
-          </h1>
-
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <button type="button" className="df-b" aria-label={`Sort: ${SORT_LABELS[sortBy] || 'Sort'}`}>
-                {SORT_LABELS[sortBy] || 'Sort'} <ChevronDown size={11} />
+          <div className="df-head-l">
+            {currentFolder && (
+              <button type="button" className="df-tool df-tool-ico" onClick={onGoBack} aria-label="Back" title="Back">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M14.5 6.5L9 12l5.5 5.5" />
+                </svg>
               </button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-40">
-              {Object.entries(SORT_LABELS).map(([value, label]) => (
-                <DropdownMenuItem key={value} onClick={() => onSortChange(value)} className="text-[13px]">
-                  {label}
-                  {sortBy === value && <Check className="ml-auto h-3.5 w-3.5" />}
-                </DropdownMenuItem>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
+            )}
+            <div className="df-head-t">
+              <h1 key={`t-${currentFolder}`} className="df-title df-in-title">{folderName}</h1>
+              <p className="df-sub">
+                {loading ? 'Loading…' : `${total} ${total === 1 ? 'item' : 'items'}`}
+                <span aria-hidden="true">·</span>
+                {SORT_LABELS[sortBy] || 'Newest'}
+              </p>
+            </div>
+          </div>
 
-          <button type="button" className="df-b" onClick={onToggleSelection} aria-pressed={selectionMode}>
-            {selectionMode ? 'Done' : 'Select'}
-          </button>
+          <div className="df-tools">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  className="df-tool df-tool-label"
+                  aria-label={`Sort by ${SORT_LABELS[sortBy] || 'name'}`}
+                >
+                  <ArrowUpDown size={13} aria-hidden="true" />
+                  {SORT_LABELS[sortBy] || 'Sort'}
+                  <ChevronDown size={11} className="df-tool-chev" aria-hidden="true" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end" className="w-44">
+                {Object.entries(SORT_LABELS).map(([value, label]) => (
+                  <DropdownMenuItem key={value} onClick={() => onSortChange(value)} className="text-[13px]">
+                    {label}
+                    {sortBy === value && <Check className="ml-auto h-3.5 w-3.5" />}
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuContent>
+            </DropdownMenu>
 
-          <button
-            type="button"
-            className="df-b df-view"
-            onClick={() => setViewMode(list ? 'grid' : 'list')}
-            aria-label={list ? 'Switch to grid view' : 'Switch to list view'}
-          >
-            {list ? 'Grid view' : 'List view'}
-          </button>
+            <button
+              type="button"
+              className="df-tool df-tool-label"
+              onClick={onToggleSelection}
+              aria-pressed={selectionMode}
+              title={selectionMode ? 'Exit selection' : 'Select files'}
+            >
+              {selectionMode ? <CheckSquare size={13} aria-hidden="true" /> : <Square size={13} aria-hidden="true" />}
+              {selectionMode ? 'Done' : 'Select'}
+            </button>
 
-          <button type="button" className="df-b df-back" onClick={onRefresh} aria-label="Refresh" title="Refresh">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-              strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              <path d="M20 12a8 8 0 1 1-2.6-5.9" />
-              <path d="M20 4.5V10h-5.5" />
-            </svg>
-          </button>
+            <div className="df-seg" role="group" aria-label="View">
+              <button
+                type="button"
+                className="df-tool df-tool-ico"
+                onClick={() => setViewMode('grid')}
+                aria-pressed={!list}
+                aria-label="Grid view"
+                title="Grid view"
+              >
+                <LayoutGrid size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className="df-tool df-tool-ico"
+                onClick={() => setViewMode('list')}
+                aria-pressed={list}
+                aria-label="List view"
+                title="List view"
+              >
+                <LayoutList size={14} aria-hidden="true" />
+              </button>
+            </div>
+
+            <button type="button" className="df-tool df-tool-ico" onClick={onRefresh} aria-label="Refresh" title="Refresh">
+              <RotateCw size={14} aria-hidden="true" />
+            </button>
+          </div>
         </header>
 
         {error && (

@@ -94,8 +94,56 @@ export const FILES_CSS = `
 .df-bell { width: 36px; min-width: 36px; padding: 0; }
 
 /* page header */
-.df-head { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 4px 0 20px; }
+.df-head {
+  display: flex; align-items: flex-end; justify-content: space-between;
+  gap: 14px 18px; flex-wrap: wrap; padding: 2px 0 22px;
+}
+.df-head-l { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.df-head-t { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.df-sub {
+  margin: 0; display: flex; align-items: center; gap: 6px;
+  font-size: 11.5px; font-weight: 500; letter-spacing: .005em;
+  color: rgba(255,255,255,.38); font-variant-numeric: tabular-nums;
+}
+.df-sub span { opacity: .45; }
 .df-back { width: 30px; min-width: 30px; padding: 0; }
+
+/* toolbar: one hairline cluster instead of loose text buttons */
+.df-tools { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+.df-tool {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+  height: 30px; padding: 0 10px; border-radius: 9px; cursor: pointer;
+  border: 1px solid rgba(255,255,255,.075);
+  background: rgba(255,255,255,.028);
+  color: rgba(255,255,255,.66);
+  font: 500 12px/1 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
+  letter-spacing: -.002em; white-space: nowrap;
+  transition: background-color .18s, color .18s, border-color .18s, transform .3s var(--df-s);
+}
+.df-tool:hover { background: rgba(255,255,255,.07); border-color: rgba(255,255,255,.13); color: ${DF.text}; }
+.df-tool:active { transform: scale(.96); }
+.df-tool:focus-visible { outline: 1px solid rgba(255,255,255,.32); outline-offset: 2px; }
+.df-tool[aria-pressed="true"] {
+  background: rgba(255,255,255,.11); border-color: rgba(255,255,255,.18); color: #fff;
+}
+.df-tool-ico { width: 30px; padding: 0; }
+.df-tool-label { padding: 0 10px; }
+.df-tool-label svg:first-child { opacity: .6; }
+.df-tool-chev { opacity: .42; margin-left: -1px; }
+.df-tool:hover .df-tool-chev { opacity: .75; }
+.df-seg {
+  display: inline-flex; align-items: center; gap: 2px; padding: 2px;
+  border-radius: 11px; border: 1px solid rgba(255,255,255,.075); background: rgba(255,255,255,.028);
+}
+.df-seg .df-tool {
+  width: 27px; height: 26px; padding: 0; border: 0; background: transparent; border-radius: 8px;
+}
+.df-seg .df-tool:hover { background: rgba(255,255,255,.06); }
+.df-seg .df-tool[aria-pressed="true"] { background: rgba(255,255,255,.13); color: #fff; }
+@media (max-width: 720px) {
+  .df-head { align-items: flex-start; }
+  .df-tools { width: 100%; }
+}
 .df-count {
   margin-left: 9px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 11px; font-weight: 400; letter-spacing: .02em;
@@ -239,24 +287,38 @@ export const SHELL_CSS = `
 }
 
 .df-topb, .df-topbell {
-  min-height: 32px; border: 0; border-radius: 9px; background: transparent;
+  min-height: 34px; border: 0; border-radius: 10px; background: transparent;
   color: ${DF.text}; font: 13px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif;
   font-weight: 500; letter-spacing: -.006em;
   cursor: pointer; padding: 0 9px;
   transition: transform .45s cubic-bezier(.3,1.6,.45,1), background-color .2s;
 }
-.df-topb { display: inline-flex; align-items: center; gap: 7px; }
+.df-topb { display: inline-flex; align-items: center; gap: 8px; padding-right: 7px; }
 .df-topb:hover, .df-topbell:hover { background: ${DF.hover}; }
 .df-topb:active, .df-topbell:active { transform: scale(.96); }
+/* the storage mark sits in its own tile so the label reads as a name, not a link */
+.df-topb-mark {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 22px; height: 22px; border-radius: 6px; flex: none;
+  background: rgba(255,255,255,.08); box-shadow: inset 0 0 0 1px rgba(255,255,255,.05);
+  color: rgba(255,255,255,.8);
+}
+.df-topb-name { max-width: 15ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.df-topbar-gap { flex: 1 1 auto; }
 .df-topb:focus-visible, .df-topbell:focus-visible, .df-topsearch:focus-visible {
   outline: 1px solid rgba(255,255,255,.28); outline-offset: 1px;
 }
 .df-topb-glyph { opacity: .82; flex: none; }
 .df-topb-chev { opacity: .42; flex: none; transition: transform .35s var(--df-s), opacity .2s; }
 .df-topb:hover .df-topb-chev { opacity: .72; transform: translateY(1px); }
-.df-topbell { width: 32px; min-width: 32px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
+.df-topbell { width: 34px; min-width: 34px; padding: 0; display: inline-flex; align-items: center; justify-content: center; }
 
-.df-topsearch-wrap { position: relative; display: inline-flex; align-items: center; flex: 0 1 280px; }
+.df-topsearch-wrap { position: relative; display: inline-flex; align-items: center; flex: 0 1 300px; }
+.df-topsearch-ico {
+  position: absolute; left: 10px; pointer-events: none;
+  color: rgba(255,255,255,.42); transition: color .18s;
+}
+.df-topsearch-wrap:focus-within .df-topsearch-ico { color: rgba(255,255,255,.72); }
 .df-topkbd {
   position: absolute; right: 7px; pointer-events: none;
   display: inline-flex; align-items: center; justify-content: center;
@@ -267,7 +329,7 @@ export const SHELL_CSS = `
 }
 .df-topsearch:focus + .df-topkbd, .df-topsearch:not(:placeholder-shown) + .df-topkbd { opacity: 0; }
 .df-topsearch {
-  flex: 1 1 auto; width: 100%; height: 32px; padding: 0 44px 0 11px; border: 0; border-radius: 9px;
+  flex: 1 1 auto; width: 100%; height: 34px; padding: 0 44px 0 32px; border: 0; border-radius: 10px;
   background: ${DF.field}; color: ${DF.text};
   font: 13px/1.4 -apple-system, BlinkMacSystemFont, Inter, sans-serif; outline: none;
   transition: background-color .2s, box-shadow .2s;
