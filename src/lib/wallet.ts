@@ -67,14 +67,56 @@ export interface WalletPayment {
   token?: { address: string; decimals: number };
 }
 
+interface ProviderDetail {
+  info?: { name?: string; rdns?: string };
+  provider?: Eip1193Provider;
+}
+
+/* EIP-6963 lets every installed wallet announce itself, which is the only
+   reliable way to see them when several extensions fight over `window.ethereum`. */
+const announced: Array<{ name: string; provider: Eip1193Provider }> = [];
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('eip6963:announceProvider', (event) => {
+    const detail = (event as CustomEvent<ProviderDetail>).detail;
+    if (!detail?.provider) return;
+    const name = `${detail.info?.name || ''} ${detail.info?.rdns || ''}`.toLowerCase();
+    if (!announced.some((a) => a.provider === detail.provider)) {
+      announced.push({ name, provider: detail.provider });
+    }
+  });
+  window.dispatchEvent(new Event('eip6963:requestProvider'));
+}
+
 export function detectProvider(): Eip1193Provider | null {
   if (typeof window === 'undefined') return null;
+  const preferred = announced.find((a) => a.name.includes('trust')) || announced[0];
+  if (preferred) return preferred.provider;
   const injected = window.trustwallet || window.ethereum;
   if (!injected) return null;
   if (injected.providers?.length) {
     return injected.providers.find((p) => (p as { isTrust?: boolean }).isTrust) || injected.providers[0];
   }
   return injected;
+}
+
+/* Extensions inject after first paint often enough that a click can beat them,
+   so give announcements a short window before declaring "no wallet". */
+export async function resolveProvider(timeout = 700): Promise<Eip1193Provider | null> {
+  const immediate = detectProvider();
+  if (immediate) return immediate;
+  if (typeof window === 'undefined') return null;
+
+  return new Promise((resolve) => {
+    const finish = () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('eip6963:announceProvider', finish);
+      resolve(detectProvider());
+    };
+    const timer = window.setTimeout(finish, timeout);
+    window.addEventListener('eip6963:announceProvider', finish);
+    window.dispatchEvent(new Event('eip6963:requestProvider'));
+  });
 }
 
 export function walletPaymentFor(coinId: string, network: string): WalletPayment | null {

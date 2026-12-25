@@ -13,7 +13,7 @@ import {
   type PaygateCoin, type PaygateAddress,
 } from '@/lib/paygate';
 import {
-  detectProvider, requestAccounts, sendFromWallet, signWalletLink,
+  detectProvider, resolveProvider, requestAccounts, sendFromWallet, signWalletLink,
   explorerTxUrl, walletPaymentFor,
   type WalletPayment,
 } from '@/lib/wallet';
@@ -136,6 +136,10 @@ const CK_CSS = `
 .jp .ck-coin:hover{color:var(--ink);border-color:var(--line2)}
 .jp .ck-coin.on{color:var(--ink);border-color:var(--ink);background:rgba(255,255,255,.05)}
 .jp .ck-coin.paused{opacity:.55}
+.jp .ck-coin-main{display:flex;align-items:center;gap:7px;min-width:0}
+.jp .ck-coin.with-net{align-items:flex-start;flex-direction:column;gap:1px}
+.jp .ck-coin.with-net small{font-family:'Geist Mono',monospace;font-size:8.5px;letter-spacing:.1em;
+  text-transform:uppercase;color:var(--faint);padding-left:22px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
 .jp .ck-coin em{font-style:normal;font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.04em;
   white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jp .ck-status{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;
@@ -165,6 +169,12 @@ const CK_CSS = `
 .jp .ck-actions{display:flex;gap:8px;margin-top:2px}
 .jp .ck-actions .btn{flex:1;justify-content:center}
 .jp .ck-shield-note{margin:0;font-size:10.5px;line-height:1.5;color:var(--faint)}
+.jp .ck-wallet-label{display:inline-flex;align-items:center;justify-content:center;gap:7px;line-height:1}
+.jp .ck-wallet-label svg{opacity:.85}
+.jp .ck-wallet-slot{display:flex;flex-direction:column;gap:8px;margin-top:12px}
+.jp .ck-or{font-family:'Geist Mono',monospace;font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);text-align:center}
+.jp .ck-wallet.alt{border-color:var(--line2);background:transparent;color:var(--ink);font-size:12.5px;padding:9px 12px}
+.jp .ck-wallet.alt:hover:not(:disabled){border-color:var(--ink);background:rgba(255,255,255,.05)}
 .jp .ck-copy-amt{margin-left:auto;background:transparent;border:1px solid var(--line2);color:var(--mute);cursor:pointer;
   padding:3px 8px;font-family:'Geist Mono',monospace;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase}
 .jp .ck-copy-amt:hover{color:var(--ink);border-color:var(--ink)}
@@ -250,6 +260,24 @@ function DocTitle({ t }: { t: string }) {
 const Shield = () => (
   <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
     <path d="M12 3l7 3v6c0 4.2-2.9 7.6-7 9-4.1-1.4-7-4.8-7-9V6l7-3z" />
+  </svg>
+);
+
+const WalletGlyph = ({ size = 15 }: { size?: number }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.6"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    aria-hidden="true"
+  >
+    <path d="M3 8.5A2.5 2.5 0 0 1 5.5 6H18a3 3 0 0 1 3 3v7a2 2 0 0 1-2 2H5.5A2.5 2.5 0 0 1 3 15.5v-7Z" />
+    <path d="M3 9h15" />
+    <circle cx="16.5" cy="12.75" r="1.25" fill="currentColor" stroke="none" />
   </svg>
 );
 
@@ -380,6 +408,18 @@ export default function CheckoutPage() {
   }, [status, expiresAt, remaining]);
 
   useEffect(() => {
+    let alive = true;
+    resolveProvider()
+      .then((provider) => {
+        if (alive && provider) setWalletPresent(true);
+      })
+      .catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  useEffect(() => {
     if (!user) return;
     let alive = true;
     void supabase
@@ -479,6 +519,38 @@ export default function CheckoutPage() {
     }
   }
 
+  async function mintAddress(): Promise<PaygateAddress | null> {
+    if (!user || !selected) return null;
+    setStatus('creating');
+    const reference = `${planId}_${billing}_${user.id}_${Date.now()}`;
+    setOrderId(reference);
+    try {
+      const intent = await createPaygateAddress({
+        id: selected.id,
+        orderId: reference,
+        amountUsd: finalAmount,
+      });
+      setPay(intent);
+      setTx(null);
+      setExpiresAt(Date.now() + HOLD_MS);
+      setRemaining(HOLD_MS);
+      setStatus('awaiting');
+      return intent;
+    } catch (err: unknown) {
+      const paused = err instanceof PaygateError && err.code === 'GATEWAY_PAUSED';
+      if (paused) {
+        // The gateway stopped minting addresses for this network. Re-read the
+        // catalogue so the picker reflects reality instead of retrying blindly.
+        void loadCoins(true);
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not reach the payment provider.');
+      }
+      setStatus('error');
+      return null;
+    }
+  }
+
   async function startPayment() {
     if (!user || !meta || !amount) return;
     if (discountResult?.valid && discountResult.price === 0) {
@@ -504,61 +576,46 @@ export default function CheckoutPage() {
       return;
     }
 
-    setStatus('creating');
-    const reference = `${planId}_${billing}_${user.id}_${Date.now()}`;
-    setOrderId(reference);
-    try {
-      const intent = await createPaygateAddress({
-        id: selected.id,
-        orderId: reference,
-        amountUsd: finalAmount,
-      });
-      setPay(intent);
-      setTx(null);
-      setExpiresAt(Date.now() + HOLD_MS);
-      setRemaining(HOLD_MS);
-      setStatus('awaiting');
-    } catch (err: unknown) {
-      const paused = err instanceof PaygateError && err.code === 'GATEWAY_PAUSED';
-      if (paused) {
-        // The gateway stopped minting addresses for this network. Re-read the
-        // catalogue so the picker reflects reality instead of retrying blindly.
-        void loadCoins(true);
-        setError(err.message);
-      } else {
-        setError(err instanceof Error ? err.message : 'Could not reach the payment provider.');
-      }
-      setStatus('error');
-    }
+    await mintAddress();
   }
 
   async function payFromWallet() {
-    if (!pay || !user) return;
-    const provider = detectProvider();
+    if (!user || !meta || !amount) return;
+
+    if (finalAmount === 0) {
+      await startPayment();
+      return;
+    }
+
+    const coin = pay ?? selected;
+    if (!coin) {
+      setError('Pick a coin first.');
+      return;
+    }
+
+    const provider = await resolveProvider();
     if (!provider) {
       setError('No browser wallet found. Install MetaMask or Trust Wallet, or pay by scanning the QR.');
       return;
     }
-    const payment = walletPaymentFor(pay.id, pay.network);
+    setWalletPresent(true);
+
+    const payment = walletPaymentFor(coin.id, coin.network);
     if (!payment) {
       setError('Wallet payments are not available for this coin yet — scan the QR or copy the address.');
       return;
     }
-    if (pay.amountCoin == null) {
-      setError('The gateway did not quote this order in coin. Refresh the address and try again.');
-      return;
-    }
 
-    setWalletBusy(true);
     setError('');
+    setWalletBusy(true);
     try {
       const accounts = await requestAccounts(provider, false);
       const from = accounts[0];
       if (!from) throw new Error('The wallet did not share an account.');
+      setWalletAddress(from);
 
       if (!walletLinked) {
         const { message, signature } = await signWalletLink(provider, from, payment.chain.id);
-        setWalletAddress(from);
         await supabase.from('wallet_links').upsert(
           {
             user_id: user.id,
@@ -573,8 +630,13 @@ export default function CheckoutPage() {
         setWalletLinked(true);
       }
 
-      const sent = await sendFromWallet(provider, payment, pay.address, pay.amountCoin);
-      setWalletAddress(sent.from);
+      const intent = pay ?? (await mintAddress());
+      if (!intent) return;
+      if (intent.amountCoin == null) {
+        throw new Error('The gateway did not quote this order in coin. Get a new address and try again.');
+      }
+
+      const sent = await sendFromWallet(provider, payment, intent.address, intent.amountCoin);
       setTx({ hash: sent.hash, url: explorerTxUrl(sent.chain, sent.hash) });
     } catch (err) {
       setError(err instanceof Error ? err.message : 'The wallet rejected the payment.');
@@ -742,7 +804,10 @@ export default function CheckoutPage() {
     .filter((c, i, all) => all.findIndex((o) => o.ticker === c.ticker) === i)
     .slice(0, 8);
   const gatewayDown = coins.length > 0 && payable.length === 0;
-  const walletPayment: WalletPayment | null = pay ? walletPaymentFor(pay.id, pay.network) : null;
+  const walletCoin = pay ?? selected;
+  const walletPayment: WalletPayment | null = walletCoin ? walletPaymentFor(walletCoin.id, walletCoin.network) : null;
+  const [walletPresent, setWalletPresent] = useState(() => Boolean(detectProvider()));
+  const walletShort = walletAddress ? `${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}` : '';
   const holdClock = `${Math.floor(remaining / 60000)}:${String(Math.floor((remaining % 60000) / 1000)).padStart(2, '0')}`;
   const amountText = pay?.amountCoin != null ? String(pay.amountCoin) : '';
 
@@ -814,11 +879,14 @@ export default function CheckoutPage() {
                     </a>
                   ) : walletPayment ? (
                     <button type="button" className="ck-wallet" onClick={payFromWallet} disabled={walletBusy}>
-                      {walletBusy
-                        ? 'Confirm in your wallet…'
-                        : walletAddress
-                          ? `Pay from ${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`
-                          : 'Pay from wallet'}
+                      <span className="ck-wallet-label">
+                        <WalletGlyph />
+                        {walletBusy
+                          ? 'Confirm in your wallet…'
+                          : walletShort
+                            ? `Pay from ${walletShort}`
+                            : 'Pay from wallet'}
+                      </span>
                       {!walletLinked && !walletBusy && <small>MetaMask · Trust · any browser wallet</small>}
                     </button>
                   ) : null}
@@ -828,6 +896,15 @@ export default function CheckoutPage() {
                       Wallet authorised for faster checkout ·{' '}
                       <button type="button" onClick={unlinkWallet}>
                         forget
+                      </button>
+                    </p>
+                  )}
+
+                  {error && (
+                    <p className="ck-err" role="alert">
+                      {error}{' '}
+                      <button type="button" className="ck-refresh" onClick={() => setError('')}>
+                        dismiss
                       </button>
                     </p>
                   )}
@@ -863,6 +940,11 @@ export default function CheckoutPage() {
                 Quotes move, so this address was held for five minutes. Nothing was charged — request a fresh
                 one to keep going.
               </p>
+              {error && (
+                <p className="ck-err" role="alert">
+                  {error}
+                </p>
+              )}
               <div className="ck-actions">
                 <button type="button" className="btn btn-w" onClick={startPayment} disabled={redeeming}>
                   Get a new address
@@ -1003,7 +1085,7 @@ export default function CheckoutPage() {
                               <button
                                 key={c.id}
                                 type="button"
-                                className={`ck-coin${c.id === coinId ? ' on' : ''}${c.available === false ? ' paused' : ''}`}
+                                className={`ck-coin${label === 'matches' ? ' with-net' : ''}${c.id === coinId ? ' on' : ''}${c.available === false ? ' paused' : ''}`}
                                 aria-pressed={c.id === coinId}
                                 title={
                                   c.available === false
@@ -1012,8 +1094,11 @@ export default function CheckoutPage() {
                                 }
                                 onClick={() => setCoinId(c.id)}
                               >
-                                <CryptoMark ticker={c.ticker} logo={c.logo} size={15} />
-                                <em>{c.ticker.toUpperCase()}</em>
+                                <span className="ck-coin-main">
+                                  <CryptoMark ticker={c.ticker} logo={c.logo} size={15} />
+                                  <em>{c.ticker.toUpperCase()}</em>
+                                </span>
+                                {label === 'matches' && <small>{NETWORK_LABEL[c.network] || c.network}</small>}
                               </button>
                             ))}
                           </div>
@@ -1063,6 +1148,51 @@ export default function CheckoutPage() {
                     {finalAmount === 0 ? 'Activate plan' : `Pay ${totalLabel}${totalSuffix}`}
                   </button>
                 </div>
+
+                {finalAmount > 0 && selected && (
+                  <div className="ck-wallet-slot">
+                    {walletPayment ? (
+                      <>
+                        <span className="ck-or">or pay straight from a browser wallet</span>
+                        <button
+                          type="button"
+                          className="ck-wallet alt"
+                          onClick={payFromWallet}
+                          disabled={walletBusy || redeeming}
+                        >
+                          <span className="ck-wallet-label">
+                            <WalletGlyph />
+                            {walletBusy
+                              ? 'Confirm in your wallet…'
+                              : walletShort
+                                ? `Pay from ${walletShort}`
+                                : 'Connect wallet'}
+                          </span>
+                          <small>
+                            {walletLinked && walletShort
+                              ? 'Authorised · one signature, no QR'
+                              : walletPresent
+                                ? 'MetaMask · Trust · Coinbase · any browser wallet'
+                                : 'No wallet detected — install MetaMask or Trust Wallet'}
+                          </small>
+                        </button>
+                        {walletLinked && (
+                          <p className="ck-wallet-note">
+                            Authorised for faster checkout ·{' '}
+                            <button type="button" onClick={unlinkWallet}>
+                              forget
+                            </button>
+                          </p>
+                        )}
+                      </>
+                    ) : (
+                      <p className="ck-wallet-note">
+                        Wallet pay covers ETH and stablecoins on Ethereum, BNB, Polygon, Base, Arbitrum,
+                        Optimism and Avalanche. {selected.ticker.toUpperCase()} uses the QR or the address.
+                      </p>
+                    )}
+                  </div>
+                )}
 
                 <p className="ck-fine">
                   <Shield /> Settled by PayGate.to · no account with the gateway
