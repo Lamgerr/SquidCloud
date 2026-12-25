@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { useIsMobile } from '@/hooks/use-mobile';
-import { Switch } from '@/components/ui/switch';
+
 import { useToast } from '@/hooks/use-toast';
 import {
   getMyFileRequests, toggleFileRequest, deleteFileRequest, getFileRequestSubmissions, downloadFile,
@@ -31,9 +31,10 @@ interface FileRequestItem {
 
 interface ManageFileRequestsProps {
   refreshToken?: number;
+  onCreate?: () => void;
 }
 
-export const ManageFileRequests: React.FC<ManageFileRequestsProps> = ({ refreshToken = 0 }) => {
+export const ManageFileRequests: React.FC<ManageFileRequestsProps> = ({ refreshToken = 0, onCreate }) => {
   const isMobile = useIsMobile();
   const [requests, setRequests] = useState<FileRequestItem[]>([]);
   const [loading, setLoading] = useState(true);
@@ -116,129 +117,167 @@ export const ManageFileRequests: React.FC<ManageFileRequestsProps> = ({ refreshT
     );
   }
 
+  if (requests.length === 0) {
+    return (
+      <div className="sq-empty">
+        <Inbox className="h-6 w-6 opacity-35" />
+        <span className="sq-empty-title">No file requests yet</span>
+        <span className="sq-empty-hint">
+          A file request is a public link anyone can drop files into — no account needed.
+        </span>
+        {onCreate && (
+          <button type="button" className="sq-btn mt-2" data-variant="solid" onClick={onCreate}>
+            New file request
+          </button>
+        )}
+      </div>
+    );
+  }
+
+  const limits = (req: FileRequestItem) => [
+    req.max_files ? `${req.max_files} file${req.max_files === 1 ? '' : 's'} max` : null,
+    req.max_size_per_file ? `${formatBytes(req.max_size_per_file)} each` : null,
+  ].filter(Boolean) as string[];
+
   return (
     <>
-      {requests.length === 0 ? (
-        <div className="sq-empty">
-          <Inbox className="h-6 w-6 opacity-35" />
-          <span className="sq-empty-title">No file requests yet</span>
-          <span className="sq-empty-hint">
-            Create a file request to collect uploads from anyone, even without an account.
-          </span>
-        </div>
-      ) : (
-        <div className="sq-rows">
-          {requests.map(req => {
-            const expired = !!req.expires_at && new Date(req.expires_at) < new Date();
-            return (
-              <div key={req.id}>
-                <div className="sq-row">
-                  <Inbox className="h-4 w-4 shrink-0 opacity-45" />
-                  <div className="sq-row-main">
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span className="sq-row-title">{req.title}</span>
-                      <span className="sq-chip" style={expired ? { color: 'rgba(229,121,111,.9)' } : undefined}>
-                        {expired ? 'Expired' : req.is_active ? 'Active' : 'Paused'}
-                      </span>
-                    </div>
-                    <div className="sq-row-meta">
-                      <span>/r/{req.slug}</span>
-                      {req.folder_path && (<><span className="sq-dot" /><span>→ {req.folder_path}</span></>)}
-                      {req.expires_at && (
-                        <>
-                          <span className="sq-dot" />
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                            <Calendar className="w-3 h-3" />
-                            {formatDistanceToNow(new Date(req.expires_at), { addSuffix: true })}
-                          </span>
-                        </>
-                      )}
-                    </div>
+      <style>{FR_CSS}</style>
+      <div className="fr-rows">
+        {requests.map(req => {
+          const expired = !!req.expires_at && new Date(req.expires_at) < new Date();
+          const status = expired ? 'Expired' : req.is_active ? 'Active' : 'Paused';
+          const open = expandedId === req.id;
+          return (
+            <div key={req.id} className="fr-item" data-open={open ? 'true' : undefined}>
+              <div className="fr-row">
+                <span className="fr-tile" aria-hidden="true"><Inbox className="h-4 w-4" /></span>
+
+                <div className="fr-main">
+                  <div className="fr-title-line">
+                    <span className="fr-title" title={req.title}>{req.title}</span>
+                    <span className="fr-status" data-status={status.toLowerCase()}>{status}</span>
                   </div>
-                  <div className="sq-row-actions">
-                    <button type="button" className="sq-btn" onClick={() => toggleExpand(req.id)} title="View submissions" aria-label="View submissions">
-                      <Eye className="h-3.5 w-3.5" />
-                    </button>
-                    <button type="button" className="sq-btn" onClick={() => copyLink(req.slug)} title="Copy link" aria-label="Copy link">
-                      <Copy className="h-3.5 w-3.5" />
-                    </button>
-                    <button type="button" className="sq-btn" onClick={() => window.open(`/r/${req.slug}`, '_blank')} title="Open link" aria-label="Open link">
-                      <ExternalLink className="h-3.5 w-3.5" />
-                    </button>
-                    <Switch checked={req.is_active} onCheckedChange={(v) => handleToggle(req.id, v)} aria-label="Accept uploads" />
-                    <button
-                      type="button"
-                      className="sq-btn"
-                      data-variant="danger"
-                      onClick={() => setDeleteTarget({ id: req.id, title: req.title })}
-                      title="Delete"
-                      aria-label="Delete file request"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                  <div className="fr-meta">
+                    {req.slug && (
+                      <button type="button" className="fr-slug" onClick={() => copyLink(req.slug)} title="Copy upload link">
+                        /r/{req.slug}
+                        <Copy className="h-3 w-3" />
+                      </button>
+                    )}
+                    {req.folder_path && (<><span className="sq-dot" /><span className="fr-dest">→ {req.folder_path}</span></>)}
+                    {limits(req).map(l => <React.Fragment key={l}><span className="sq-dot" /><span>{l}</span></React.Fragment>)}
+                    {req.expires_at && (
+                      <>
+                        <span className="sq-dot" />
+                        <span>{expired ? 'Ended' : 'Ends'} {formatDistanceToNow(new Date(req.expires_at), { addSuffix: true })}</span>
+                      </>
+                    )}
                   </div>
                 </div>
 
-                {expandedId === req.id && (
-                  <div style={{ padding: '4px 12px 14px 34px' }}>
-                    {submissionsLoading ? (
-                      <div className="sq-row-meta"><span>Loading submissions…</span></div>
-                    ) : submissions.length === 0 ? (
-                      <div className="sq-row-meta"><span>No submissions yet</span></div>
-                    ) : (
-                      <div className="sq-rows" style={{ borderTop: 'none' }}>
-                        {submissions.map((sub: any) => (
-                          <div key={sub.id} className="sq-row" style={{ padding: '8px 0' }}>
-                            <Download className="h-3.5 w-3.5 shrink-0 opacity-45" />
-                            <div className="sq-row-main">
-                              <div className="sq-row-title" style={{ fontSize: 12.5 }}>{sub.file_name}</div>
-                              <div className="sq-row-meta">
-                                <span>{formatBytes(sub.file_size)}</span>
-                                {sub.uploader_name && (<><span className="sq-dot" /><span>{sub.uploader_name}</span></>)}
-                                <span className="sq-dot" />
-                                <span>{formatDistanceToNow(new Date(sub.created_at), { addSuffix: true })}</span>
-                              </div>
-                            </div>
-                            <div className="sq-row-actions">
-                              <button
-                                type="button"
-                                className="sq-btn"
-                                title="Download"
-                                aria-label="Download submission"
-                                onClick={async () => {
-                                  try {
-                                    const blob = await downloadFile(sub.file_id);
-                                    const url = URL.createObjectURL(blob);
-                                    const a = document.createElement('a');
-                                    a.href = url;
-                                    a.download = sub.file_name;
-                                    a.click();
-                                    URL.revokeObjectURL(url);
-                                  } catch (err: any) {
-                                    toast({ title: 'Download failed', description: err.message, variant: 'destructive' });
-                                  }
-                                }}
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </button>
-                              <button type="button" className="sq-btn" title="Preview" aria-label="Preview submission" onClick={() => setPreviewFile(sub)}>
-                                <Eye className="h-3.5 w-3.5" />
-                              </button>
-                              <button type="button" className="sq-btn" title="Move" aria-label="Move submission" onClick={() => setMoveFileIds([sub.file_id])}>
-                                <Move className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-                )}
+                <div className="fr-actions">
+                  <button type="button" className="sq-btn fr-expand" onClick={() => toggleExpand(req.id)}
+                    aria-expanded={open} aria-label={`Submissions for ${req.title}`}>
+                    <Eye className="h-3.5 w-3.5" />
+                    <span className="fr-expand-label">Submissions</span>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                      strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                      style={{ transform: open ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}>
+                      <path d="M6 9.5l6 6 6-6" />
+                    </svg>
+                  </button>
+                  <button type="button" className="sq-btn" onClick={() => copyLink(req.slug)} title="Copy link" aria-label="Copy link">
+                    <Copy className="h-3.5 w-3.5" />
+                  </button>
+                  <button type="button" className="sq-btn" onClick={() => window.open(`/r/${req.slug}`, '_blank')} title="Open link" aria-label="Open link">
+                    <ExternalLink className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={req.is_active}
+                    aria-label={req.is_active ? 'Pause uploads' : 'Accept uploads'}
+                    title={req.is_active ? 'Accepting uploads — click to pause' : 'Paused — click to accept uploads'}
+                    className="fr-switch"
+                    data-on={req.is_active ? 'true' : 'false'}
+                    onClick={() => handleToggle(req.id, !req.is_active)}
+                  >
+                    <span className="fr-switch-knob" />
+                  </button>
+                  <button
+                    type="button"
+                    className="sq-btn"
+                    data-variant="danger"
+                    onClick={() => setDeleteTarget({ id: req.id, title: req.title })}
+                    title="Delete"
+                    aria-label="Delete file request"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
               </div>
-            );
-          })}
-        </div>
-      )}
+
+              {open && (
+                <div className="fr-subs">
+                  {submissionsLoading ? (
+                    <p className="fr-sub-empty">Loading submissions…</p>
+                  ) : submissions.length === 0 ? (
+                    <p className="fr-sub-empty">Nothing submitted yet. Share the link and uploads land here.</p>
+                  ) : (
+                    <>
+                      <div className="fr-sub-head">
+                        <span>{submissions.length} submission{submissions.length === 1 ? '' : 's'}</span>
+                      </div>
+                      {submissions.map((sub: any) => (
+                        <div key={sub.id} className="fr-sub">
+                          <Download className="h-3.5 w-3.5 shrink-0 opacity-45" />
+                          <div className="fr-sub-main">
+                            <span className="fr-sub-name" title={sub.file_name}>{sub.file_name}</span>
+                            <span className="fr-sub-meta">
+                              {formatBytes(sub.file_size)}
+                              {sub.uploader_name && ` · ${sub.uploader_name}`}
+                              {` · ${formatDistanceToNow(new Date(sub.created_at), { addSuffix: true })}`}
+                            </span>
+                          </div>
+                          <div className="fr-actions">
+                            <button
+                              type="button"
+                              className="sq-btn"
+                              title="Download"
+                              aria-label="Download submission"
+                              onClick={async () => {
+                                try {
+                                  const blob = await downloadFile(sub.file_id);
+                                  const url = URL.createObjectURL(blob);
+                                  const a = document.createElement('a');
+                                  a.href = url;
+                                  a.download = sub.file_name;
+                                  a.click();
+                                  URL.revokeObjectURL(url);
+                                } catch (err: any) {
+                                  toast({ title: 'Download failed', description: err.message, variant: 'destructive' });
+                                }
+                              }}
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </button>
+                            <button type="button" className="sq-btn" title="Preview" aria-label="Preview submission" onClick={() => setPreviewFile(sub)}>
+                              <Eye className="h-3.5 w-3.5" />
+                            </button>
+                            <button type="button" className="sq-btn" title="Move" aria-label="Move submission" onClick={() => setMoveFileIds([sub.file_id])}>
+                              <Move className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
       {previewFile && (
         <EnhancedInstantPreviewModal
           file={{ id: previewFile.file_id, name: previewFile.file_name, type: previewFile.file?.type || '', size: previewFile.file_size }}
@@ -283,5 +322,71 @@ export const ManageFileRequests: React.FC<ManageFileRequestsProps> = ({ refreshT
     </>
   );
 };
+
+const FR_CSS = `
+.fr-panel { border: 1px solid rgba(255,255,255,.07); border-radius: 12px; padding: 4px 6px; background: rgba(255,255,255,.012); }
+.fr-rows { border-top: 1px solid rgba(255,255,255,.06); }
+.fr-item { border-bottom: 1px solid rgba(255,255,255,.06); }
+.fr-row { display: flex; align-items: center; gap: 12px; padding: 12px; border-radius: 9px; transition: background-color .18s; }
+.fr-row:hover, .fr-item[data-open='true'] > .fr-row { background: rgba(255,255,255,.035); }
+.fr-tile {
+  display: grid; place-items: center; flex: none;
+  width: 32px; height: 32px; border-radius: 9px;
+  background: rgba(255,255,255,.06); color: rgba(255,255,255,.62);
+}
+.fr-main { min-width: 0; flex: 1 1 auto; }
+.fr-title-line { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.fr-title { font-size: 13.5px; font-weight: 500; letter-spacing: -.01em; color: var(--sq-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-status {
+  flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: 5px;
+  background: rgba(255,255,255,.06); color: rgba(255,255,255,.5);
+  font-size: 9.5px; font-weight: 600; letter-spacing: .08em; text-transform: uppercase;
+}
+.fr-status[data-status='active'] { background: rgba(126,200,143,.14); color: rgba(150,215,165,.95); }
+.fr-status[data-status='expired'] { background: rgba(229,121,111,.14); color: rgba(240,150,140,.95); }
+.fr-meta { margin-top: 4px; display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: 12px; color: var(--sq-dim); min-width: 0; }
+.fr-slug {
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px; border-radius: 5px;
+  border: 1px solid rgba(255,255,255,.08); background: rgba(255,255,255,.03);
+  color: rgba(255,255,255,.62); font: 11.5px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; cursor: pointer;
+  transition: color .18s, border-color .18s, background-color .18s;
+}
+.fr-slug:hover { color: var(--sq-text); border-color: rgba(255,255,255,.2); background: rgba(255,255,255,.06); }
+.fr-dest { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 28ch; }
+.fr-actions { display: flex; align-items: center; gap: 4px; flex: none; }
+.fr-switch {
+  position: relative; flex: none; width: 30px; height: 17px; padding: 0;
+  border: 0; border-radius: 999px; cursor: pointer;
+  background: rgba(255,255,255,.14);
+  transition: background-color .18s;
+}
+.fr-switch[data-on='true'] { background: rgba(126,200,143,.85); }
+.fr-switch-knob {
+  position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%;
+  background: #0c0d0c; box-shadow: 0 1px 2px rgba(0,0,0,.4);
+  transition: transform .18s cubic-bezier(.2,.8,.2,1), background-color .18s;
+}
+.fr-switch[data-on='true'] .fr-switch-knob { transform: translateX(13px); background: #10231a; }
+.fr-switch:focus-visible { outline: 1px solid rgba(255,255,255,.4); outline-offset: 2px; }
+.fr-expand { gap: 5px; padding: 0 8px !important; }
+.fr-expand-label { font-size: 12px; }
+.fr-subs {
+  margin: 0 8px 8px; padding: 2px 12px 10px 48px;
+  border-radius: 9px; background: rgba(255,255,255,.022);
+  border-top: 1px solid rgba(255,255,255,.05);
+}
+.fr-sub-head { padding: 6px 0 8px; font-size: 10.5px; letter-spacing: .08em; text-transform: uppercase; color: rgba(255,255,255,.34); }
+.fr-sub { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid rgba(255,255,255,.045); }
+.fr-sub-main { min-width: 0; flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+.fr-sub-name { font-size: 12.5px; color: var(--sq-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fr-sub-meta { font-size: 11.5px; color: var(--sq-dim); font-variant-numeric: tabular-nums; }
+.fr-sub-empty { padding: 10px 0 4px; font-size: 12.5px; color: var(--sq-dim); }
+@media (max-width: 720px) {
+  .fr-expand-label, .fr-dest { display: none; }
+  .fr-subs { padding-left: 12px; }
+  .fr-row { flex-wrap: wrap; }
+  .fr-actions { margin-left: auto; }
+}
+`;
 
 export default ManageFileRequests;

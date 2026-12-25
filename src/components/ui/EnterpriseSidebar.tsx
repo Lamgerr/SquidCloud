@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { cn } from '@/lib/utils';
 import { motion, useReducedMotion } from 'framer-motion';
@@ -9,10 +10,6 @@ import {
   Inbox, Zap, Lock, Plus, Check, Briefcase,
   type Icon,
 } from '@/lib/icon-map';
-import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuSeparator, DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu';
 import SwitchAccountSheet from '@/components/SwitchAccountSheet';
 import {
   PALETTES, PALETTE_ORDER, setIconTheme, useIconTheme,
@@ -114,6 +111,8 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
   const reduce = !!useReducedMotion();
   const collapsed = sidebarCollapsed;
   const [switchOpen, setSwitchOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const accountRef = useRef<HTMLDivElement>(null);
   const navRef = useRef<HTMLElement>(null);
   const fileIcons = useIconTheme();
 
@@ -136,6 +135,23 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
   const planLabel = profile?.is_premium
     ? (profile?.tier === 'supporter-plus' ? 'Supporter+' : 'Supporter')
     : 'Free';
+  useEffect(() => {
+    if (!accountOpen) return;
+    const onDown = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (accountRef.current?.contains(t)) return;
+      if ((t as HTMLElement).closest?.('[aria-haspopup="menu"]')) return;
+      setAccountOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setAccountOpen(false); };
+    document.addEventListener('pointerdown', onDown);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('pointerdown', onDown);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [accountOpen]);
+
   const displayName = profile?.full_name || user?.email?.split('@')[0] || 'User';
   const initial = displayName.charAt(0).toUpperCase();
   const activeWorkspace = workspaces.find(w => w.id === activeWorkspaceId);
@@ -208,99 +224,106 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
       </nav>
 
       <div className="sb-foot">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`Account menu, ${displayName}`}
-              title={collapsed ? displayName : undefined}
-              className={cn('sb-row sb-account', collapsed && 'sb-row-icon')}
-            >
-              <span className="sb-ico">
-                <span className="sb-avatar" aria-hidden="true">{initial}</span>
-              </span>
-              {!collapsed && (
-                <>
-                  <span className="sb-label">{displayName}</span>
-                  <svg className="sb-caret" width="11" height="11" viewBox="0 0 24 24" fill="none"
-                    stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <path d="M6 9.5l6 6 6-6" />
-                  </svg>
-                </>
-              )}
-            </button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align={collapsed ? 'center' : 'start'} side="right" sideOffset={12} className="w-64">
-            <div className="px-2 py-1.5">
-              <p className="truncate text-[13px] font-medium text-foreground">{profile?.full_name || 'User'}</p>
-              <p className="truncate text-[12px] text-muted-foreground">{user?.email}</p>
-              <p className="mt-1 inline-flex rounded border border-border px-1.5 py-px font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">{planLabel} plan</p>
+        <button
+          type="button"
+          aria-label={`Account menu, ${displayName}`}
+          aria-haspopup="menu"
+          aria-expanded={accountOpen}
+          title={collapsed ? displayName : undefined}
+          onClick={() => setAccountOpen(v => !v)}
+          className={cn('sb-row sb-account', collapsed && 'sb-row-icon', accountOpen && 'sb-row-on')}
+        >
+          <span className="sb-ico">
+            <span className="sb-avatar" aria-hidden="true">{initial}</span>
+          </span>
+          {!collapsed && (
+            <>
+              <span className="sb-label">{displayName}</span>
+              <svg className="sb-caret" width="11" height="11" viewBox="0 0 24 24" fill="none"
+                stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"
+                style={{ transform: accountOpen ? 'rotate(180deg)' : 'none', transition: 'transform .2s' }}>
+                <path d="M6 9.5l6 6 6-6" />
+              </svg>
+            </>
+          )}
+        </button>
+
+        {accountOpen && createPortal(
+          <div
+            ref={accountRef}
+            role="menu"
+            aria-label="Account"
+            className="sb-panel"
+            style={{ left: (collapsed ? 68 : 188) + 10 }}
+          >
+            <div className="sb-panel-head">
+              <span className="sb-avatar h-7 w-7 text-[12px]" aria-hidden="true">{initial}</span>
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-medium text-foreground">{profile?.full_name || 'User'}</p>
+                <p className="truncate text-[11.5px] text-muted-foreground">{user?.email}</p>
+              </div>
+              <span className="sb-plan">{planLabel}</span>
             </div>
 
-            {/* Workspace switcher — moved here from the top bar. */}
-            <DropdownMenuSeparator />
-            <p className="px-2 pb-1 pt-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">
-              Workspace
-            </p>
-            <div className="max-h-56 overflow-y-auto px-1">
+            <p className="sb-sec-sm">Workspace</p>
+            <div className="sb-ws-list">
               {workspaces.map((w) => (
                 <button
                   key={w.id}
                   type="button"
-                  onClick={() => onSwitchWorkspace?.(w.id)}
+                  role="menuitem"
+                  onClick={() => { onSwitchWorkspace?.(w.id); setAccountOpen(false); }}
                   aria-current={w.id === activeWorkspaceId ? 'true' : undefined}
-                  className={cn(
-                    'flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-[13px] transition-colors',
-                    w.id === activeWorkspaceId ? 'bg-accent text-foreground' : 'text-muted-foreground hover:bg-accent/50 hover:text-foreground',
-                  )}
+                  className={cn('sb-item', w.id === activeWorkspaceId && 'sb-item-on')}
                 >
-                  <Briefcase className="h-3.5 w-3.5 shrink-0" />
+                  <Briefcase className="h-3.5 w-3.5 shrink-0 opacity-70" />
                   <span className="min-w-0 flex-1 truncate">{w.name}</span>
                   {w.id === activeWorkspaceId && <Check className="h-3.5 w-3.5 shrink-0" />}
                 </button>
               ))}
-              {workspaces.length === 0 && (
-                <p className="px-2 py-1.5 text-[12px] text-muted-foreground">Default workspace</p>
-              )}
+              {workspaces.length === 0 && <p className="sb-item sb-item-muted">Default workspace</p>}
             </div>
+
             {activeWorkspace && canAdministerWorkspace && (
               <>
-                <DropdownMenuItem className="cursor-pointer gap-2 text-[13px]" onClick={onOpenCollaborators}>
-                  <Users className="h-3.5 w-3.5" /><span>Collaborators</span>
-                </DropdownMenuItem>
-                <DropdownMenuItem className="cursor-pointer gap-2 text-[13px]" onClick={onOpenWorkspaceSettings}>
-                  <Settings2 className="h-3.5 w-3.5" /><span>Workspace settings</span>
-                </DropdownMenuItem>
+                <button type="button" role="menuitem" className="sb-item"
+                  onClick={() => { setAccountOpen(false); onOpenCollaborators?.(); }}>
+                  <Users className="h-3.5 w-3.5 shrink-0 opacity-70" /><span>Collaborators</span>
+                </button>
+                <button type="button" role="menuitem" className="sb-item"
+                  onClick={() => { setAccountOpen(false); onOpenWorkspaceSettings?.(); }}>
+                  <Settings2 className="h-3.5 w-3.5 shrink-0 opacity-70" /><span>Workspace settings</span>
+                </button>
               </>
             )}
-            <DropdownMenuItem className="cursor-pointer gap-2 text-[13px]" onClick={onCreateWorkspace}>
-              <Plus className="h-3.5 w-3.5" /><span>Create workspace</span>
-            </DropdownMenuItem>
+            <button type="button" role="menuitem" className="sb-item"
+              onClick={() => { setAccountOpen(false); onCreateWorkspace?.(); }}>
+              <Plus className="h-3.5 w-3.5 shrink-0 opacity-70" /><span>Create workspace</span>
+            </button>
+            <button type="button" role="menuitem" className="sb-item"
+              onClick={() => { setAccountOpen(false); navigate('/pricing'); }}>
+              <Star className="h-3.5 w-3.5 shrink-0 opacity-70" />
+              <span>{profile?.is_premium ? 'Manage plan' : 'Upgrade plan'}</span>
+            </button>
 
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="cursor-pointer gap-2 text-[13px]" onClick={() => navigate('/pricing')}>
-              <Star className="h-3.5 w-3.5" /><span>{profile?.is_premium ? 'Manage plan' : 'Upgrade plan'}</span>
-            </DropdownMenuItem>
+            <div className="sb-div" />
 
-            {/* Display size — the user's zoom preference. */}
-            <div className="px-2 py-1.5">
-              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">Display size</p>
-              <div className="flex gap-1 rounded-full border border-border bg-muted/40 p-0.5">
+            <div className="sb-field">
+              <p className="sb-sec-sm">Display size</p>
+              <div className="sb-seg">
                 {([['compact', 'S'], ['default', 'M'], ['large', 'L'], ['xlarge', 'XL']] as const).map(([v, label]) => (
                   <button key={v} type="button" onClick={() => setScale(v === 'default' ? '' : v)}
                     aria-pressed={(scale || 'default') === v}
-                    className={cn('h-7 flex-1 rounded-full text-[11px] transition-colors',
-                      (scale || 'default') === v ? 'bg-foreground text-background' : 'text-muted-foreground hover:bg-foreground/5 hover:text-foreground')}>
+                    className={cn('sb-seg-btn', (scale || 'default') === v && 'sb-seg-on')}>
                     {label}
                   </button>
                 ))}
               </div>
             </div>
 
-            {/* File icons — colours every folder and file icon in My Files. */}
-            <div className="px-2 py-1.5">
-              <p className="mb-1.5 font-mono text-[10px] uppercase tracking-[0.12em] text-muted-foreground">File icons</p>
-              <div className="flex items-center gap-1" role="radiogroup" aria-label="File icon colour">
+            <div className="sb-field">
+              <p className="sb-sec-sm">File icons</p>
+              <div className="sb-swatches" role="radiogroup" aria-label="File icon colour">
                 {PALETTE_ORDER.map((key) => {
                   const palette = PALETTES[key];
                   const active = fileIcons.key === key;
@@ -313,33 +336,35 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
                       aria-label={palette.label}
                       title={palette.label}
                       onClick={() => setIconTheme(key)}
-                      className={cn(
-                        'h-[18px] w-[18px] rounded-full transition-transform hover:scale-110',
-                        active ? 'ring-2 ring-foreground ring-offset-2 ring-offset-background' : 'ring-1 ring-border',
-                      )}
+                      className={cn('sb-swatch', active && 'sb-swatch-on')}
                       style={{ background: `linear-gradient(150deg, ${palette.light}, ${palette.base} 55%, ${palette.deep})` }}
                     />
                   );
                 })}
               </div>
-              <p className="mt-1.5 flex items-center gap-1.5 text-[11px] text-muted-foreground">
-                <img src={`/icons/pebble/folder-${fileIcons.key}.svg`} width={14} height={14} alt="" className="opacity-90" />
+              <p className="sb-swatch-label">
+                <img src={`/icons/pebble/folder-${fileIcons.key}.svg`} width={14} height={14} alt="" />
                 {fileIcons.label}
               </p>
             </div>
 
-            <DropdownMenuItem className="cursor-pointer gap-2 text-[13px]" onClick={() => setOverlayOpen(true)}>
-              <Keyboard className="h-3.5 w-3.5" /><span>Shortcuts</span>
-            </DropdownMenuItem>
-            <DropdownMenuItem className="cursor-pointer gap-2 text-[13px]" onClick={() => setSwitchOpen(true)}>
-              <User className="h-3.5 w-3.5" /><span>Switch account</span>
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="cursor-pointer gap-2 text-[13px] text-destructive focus:bg-destructive/10 focus:text-destructive" onClick={onSignOut}>
-              <LogOut className="h-3.5 w-3.5" /><span>Sign out</span>
-            </DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+            <div className="sb-div" />
+
+            <button type="button" role="menuitem" className="sb-item"
+              onClick={() => { setAccountOpen(false); setOverlayOpen(true); }}>
+              <Keyboard className="h-3.5 w-3.5 shrink-0 opacity-70" /><span>Keyboard shortcuts</span>
+            </button>
+            <button type="button" role="menuitem" className="sb-item"
+              onClick={() => { setAccountOpen(false); setSwitchOpen(true); }}>
+              <User className="h-3.5 w-3.5 shrink-0 opacity-70" /><span>Switch account</span>
+            </button>
+            <button type="button" role="menuitem" className="sb-item sb-item-danger"
+              onClick={() => { setAccountOpen(false); onSignOut(); }}>
+              <LogOut className="h-3.5 w-3.5 shrink-0" /><span>Sign out</span>
+            </button>
+          </div>,
+          document.body,
+        )}
       </div>
 
       <SwitchAccountSheet open={switchOpen} onOpenChange={setSwitchOpen} />
@@ -400,6 +425,75 @@ const SB_CSS = `
   font-size: 9.5px; letter-spacing: .14em; text-transform: uppercase;
   color: rgba(255,255,255,.3);
 }
+.sb-foot { position: relative; }
+.sb-panel {
+  position: fixed; bottom: 10px; z-index: 130;
+  width: 286px;
+  /* html is zoomed by --sq-scale, so vh has to be divided by it or the panel
+     grows past the bottom of the window. */
+  max-height: calc(100vh / var(--sq-scale, 1) - 20px);
+  overflow-y: auto; overscroll-behavior: contain;
+  padding: 6px; border-radius: 14px;
+  border: 1px solid rgba(255,255,255,.09);
+  background: rgba(20,20,21,.94);
+  -webkit-backdrop-filter: blur(22px) saturate(1.3); backdrop-filter: blur(22px) saturate(1.3);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.05), 0 24px 60px -24px rgba(0,0,0,.85);
+  animation: sb-panel-in .16s cubic-bezier(.2,.8,.2,1);
+}
+.sb-panel::-webkit-scrollbar { width: 6px; }
+.sb-panel::-webkit-scrollbar-thumb { border-radius: 3px; background: rgba(255,255,255,.14); }
+@keyframes sb-panel-in { from { opacity: 0; transform: translateY(6px) scale(.985); } to { opacity: 1; transform: none; } }
+.sb-panel-head { display: flex; align-items: center; gap: 10px; padding: 8px 8px 10px; }
+.sb-plan {
+  flex: none; padding: 1px 6px; border-radius: 5px; border: 1px solid rgba(255,255,255,.1);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: rgba(255,255,255,.5);
+}
+.sb-sec-sm {
+  margin: 8px 0 4px; padding: 0 8px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase; color: rgba(255,255,255,.32);
+}
+.sb-ws-list { max-height: 148px; overflow-y: auto; }
+.sb-ws-list::-webkit-scrollbar { width: 5px; }
+.sb-ws-list::-webkit-scrollbar-thumb { border-radius: 3px; background: rgba(255,255,255,.12); }
+.sb-item {
+  display: flex; align-items: center; gap: 9px; width: 100%;
+  padding: 7px 8px; border: 0; border-radius: 8px; background: transparent;
+  color: rgba(255,255,255,.72); font: inherit; font-size: 12.5px; text-align: left; cursor: pointer;
+  transition: background-color .15s, color .15s;
+}
+.sb-item:hover { background: rgba(255,255,255,.06); color: #fff; }
+.sb-item-on { background: rgba(255,255,255,.075); color: #fff; }
+.sb-item-muted { color: rgba(255,255,255,.4); cursor: default; }
+.sb-item-danger { color: rgba(229,121,111,.9); }
+.sb-item-danger:hover { background: rgba(229,121,111,.12); color: #ff9d93; }
+.sb-field { padding: 2px 8px 6px; }
+.sb-seg { display: flex; gap: 2px; padding: 2px; border-radius: 8px; background: rgba(255,255,255,.05); }
+.sb-seg-btn {
+  flex: 1; height: 24px; border: 0; border-radius: 6px; background: transparent;
+  color: rgba(255,255,255,.55); font: inherit; font-size: 11px; cursor: pointer;
+  transition: background-color .15s, color .15s;
+}
+.sb-seg-btn:hover { color: #fff; }
+.sb-seg-on { background: rgba(255,255,255,.14); color: #fff; }
+.sb-swatches { display: flex; flex-wrap: wrap; gap: 7px; padding: 2px 0; }
+.sb-swatch {
+  width: 18px; height: 18px; border-radius: 50%; border: 0; cursor: pointer;
+  box-shadow: 0 0 0 1px rgba(255,255,255,.12);
+  transition: transform .15s, box-shadow .15s;
+}
+.sb-swatch:hover { transform: scale(1.12); }
+.sb-swatch-on { box-shadow: 0 0 0 2px #141415, 0 0 0 3.5px rgba(255,255,255,.75); }
+.sb-swatch-label { margin-top: 6px; display: flex; align-items: center; gap: 6px; font-size: 11px; color: rgba(255,255,255,.45); }
+.sb-menu {
+  /* Radix publishes the space its collision logic measured; honouring it keeps
+     the menu inside the window instead of guessing a height. */
+  max-height: var(--radix-dropdown-menu-content-available-height, 70vh);
+  overflow-y: auto; overscroll-behavior: contain;
+}
+.sb-menu::-webkit-scrollbar { width: 6px; }
+.sb-menu::-webkit-scrollbar-thumb { border-radius: 3px; background: rgba(255,255,255,.14); }
 .sb-foot { margin-top: auto; padding-top: 8px; border-top: 1px solid ${DF.hairline}; }
 .sb-account { color: ${DF.text}; }
 .sb-caret { position: relative; z-index: 1; opacity: .45; flex: none; }

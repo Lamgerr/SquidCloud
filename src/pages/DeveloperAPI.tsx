@@ -50,13 +50,30 @@ const DV_CSS = `
   .dv-root { --lq-spring: ${SPRING}; --lq-jelly: ${JELLY}; }
 }
 
+/* Page frame: same width cap as the files pane, left aligned like the dashboard. */
+.dv-root .sa-wrap { max-width: 1400px; }
+.dv-root .sa-code.inline { max-width: 100%; }
+.dv-root .sa-code.inline code { flex: 1 1 auto; min-width: 0; }
+.dv-root .sa-code pre { max-width: 100%; }
+.dv-root .sa-panel, .dv-root .sa-panel-b, .dv-root .dv-col { min-width: 0; }
+.dv-page-head {
+  max-width: 1400px; margin: 0 auto; padding: 26px var(--sa-gut) 0;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+}
+.dv-page-head h1 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; }
+.dv-page-head p { margin: 6px 0 0; font-size: 12.5px; color: var(--g-mute); }
+.dv-page-head .dv-head-actions { display: flex; align-items: center; gap: 8px; flex: none; }
+@media (max-width: 720px) { .dv-page-head { padding-top: 18px; } .dv-page-head h1 { font-size: 19px; } }
+
 /* Floating top section dock */
 .dv-dock-wrap {
   position: sticky;
   top: 58px;
   z-index: 35;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
+  max-width: 1400px;
+  margin: 0 auto;
   padding: 12px var(--sa-gut) 4px;
   pointer-events: none;
 }
@@ -204,7 +221,7 @@ const DV_CSS = `
   color: var(--g-ink);
 }
 
-.dv-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.dv-split { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 16px; align-items: start; }
 .dv-split > *, .dv-col, .dv-col > *, .dv-lines > * { min-width: 0; }
 .dv-split > .sa-panel + .sa-panel, .dv-col > .sa-panel + .sa-panel { margin-top: 16px; }
 .dv-split .sa-code.inline { display: flex; width: 100%; border-radius: 999px; }
@@ -264,8 +281,9 @@ const DV_CSS = `
 .dv-form .g2 { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 10px; }
 .dv-form .g2 > *, .dv-dl > * { min-width: 0; }
 .dv-ta { height: auto; font-family: var(--sa-mono); font-size: 12.5px; line-height: 1.6; resize: vertical; }
-.dv-send { display: flex; align-items: center; gap: 10px; }
-.dv-send .sa-btn { flex: 1; }
+.dv-send { display: flex; align-items: center; justify-content: flex-end; gap: 10px; }
+.dv-send .sa-btn { flex: none; min-width: 132px; }
+.dv-send .hide-sm { color: var(--g-mute); }
 
 .dv-ep { border-top: 1px solid var(--g-line); }
 .dv-ep:first-child { border-top: 0; }
@@ -1212,6 +1230,13 @@ const DeveloperAPI = () => {
         <TopBar crumbs={[{ label: 'Dashboard', to: '/dashboard' }, { label: 'API' }]}>
           <span className="hide-sm"><Pill>v4.0</Pill></span>
         </TopBar>
+
+        <div className="dv-page-head">
+          <div>
+            <h1>Developer API</h1>
+            <p>Keys, quota and endpoints for building against SquidCloud storage.</p>
+          </div>
+        </div>
 
         <div className="dv-dock-wrap">
           <div className="dv-dock" role="tablist" aria-label="Developer API sections">

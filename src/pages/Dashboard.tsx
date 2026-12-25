@@ -1451,19 +1451,19 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
               )}
               {activeTab === 'file-requests' && (
                 profile?.is_premium ? (
-                  <div className="space-y-3">
-                    <div className="rounded-lg border border-border/50 bg-card/80 p-3">
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="min-w-0">
-                          <h2 className="text-sm font-semibold text-foreground">File Requests</h2>
-                          <p className="text-xs text-muted-foreground mt-0.5">Public upload links for anyone to submit files.</p>
-                        </div>
-                        <Button size="sm" onClick={() => setFileRequestOpen(true)} className="gap-1.5 h-8">
-                          <Plus className="w-3.5 h-3.5" />
-                          New
-                        </Button>
-                      </div>
-                      <ManageFileRequests refreshToken={fileRequestsRefreshToken} />
+                  <div className="space-y-4">
+                    <TabHeader
+                      title="File Requests"
+                      subtitle="Public upload links for anyone to submit files."
+                      primaryLabel="New request"
+                      primaryIcon={Plus}
+                      onPrimary={() => setFileRequestOpen(true)}
+                    />
+                    <div className="fr-panel">
+                      <ManageFileRequests
+                        refreshToken={fileRequestsRefreshToken}
+                        onCreate={() => setFileRequestOpen(true)}
+                      />
                     </div>
                     <CreateFileRequestDialog
                       open={fileRequestOpen}

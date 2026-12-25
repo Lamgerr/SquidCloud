@@ -101,7 +101,7 @@ html.sq-app-root .tv-root :is(.lg-card, .sa-panel, [data-tab-card]) {
   background: var(--tv-glass) !important;
   background-image: none !important;
   border: 1px solid var(--tv-line) !important;
-  border-radius: 26px !important;
+  border-radius: 16px !important;
   -webkit-backdrop-filter: blur(22px) !important;
   backdrop-filter: blur(22px) !important;
   box-shadow: inset 0 1px 0 var(--tv-rim), 0 22px 48px -22px rgba(0, 0, 0, 0.85) !important;
@@ -136,8 +136,15 @@ html.sq-app-root :is(.auth-left, .auth-hero, .auth-aside, [data-auth-left]) {
 }
 
 /* ── Top floating HUD ── */
+.tv-page-head {
+  max-width: 1180px; margin: 0 auto 14px; padding: 0 28px;
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 16px;
+}
+.tv-page-head h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.02em; line-height: 1.15; }
+.tv-page-head p { margin: 6px 0 0; font-size: 12.5px; color: var(--sa-mute, #8d8f89); }
+@media (max-width: 880px) { .tv-page-head { padding: 0 16px; margin-bottom: 10px; } .tv-page-head h1 { font-size: 20px; } }
 .tv-hud {
-  max-width: 1040px;
+  max-width: 1180px;
   margin: 0 auto 26px;
   padding: 0 28px;
   display: flex;
@@ -181,7 +188,7 @@ html.sq-app-root :is(.auth-left, .auth-hero, .auth-aside, [data-auth-left]) {
 /* ── Liquid glass pod ── */
 .tv-pod {
   position: relative;
-  border-radius: 26px;
+  border-radius: 16px;
   background: var(--tv-glass);
   border: 1px solid var(--tv-line);
   -webkit-backdrop-filter: blur(22px);
@@ -636,8 +643,8 @@ html.sq-app-root :is(.auth-left, .auth-hero, .auth-aside, [data-auth-left]) {
 }
 
 /* ── settings shell: grouped glass rail + calm content pane ─────── */
-.tv-layout{display:grid;grid-template-columns:196px minmax(0,720px);justify-content:center;gap:56px;
-  width:100%;max-width:1040px;margin:0 auto;padding:8px 28px 72px;
+.tv-layout{display:grid;grid-template-columns:196px minmax(0,1fr);justify-content:stretch;gap:44px;
+  width:100%;max-width:1180px;margin:0 auto;padding:8px 28px 72px;
   align-content:start;align-items:start;box-sizing:border-box}
 /* No enclosing rectangle — the rail is just floating text with a glass thumb. */
 .tv-rail{position:sticky;top:72px;align-self:start;display:flex;flex-direction:column;gap:10px;
@@ -662,12 +669,27 @@ html.sq-app-root .tv-root .tv-rail[role="tablist"]::before{display:none!importan
   box-shadow:inset 0 1px 0 rgba(232,231,225,.08),0 0 0 1px rgba(232,231,225,.1),0 6px 18px -6px rgba(0,0,0,.55)}
 .tv-rail-item svg,.tv-rail-text{position:relative;z-index:1}
 .tv-rail-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tv-pane{min-width:0;width:100%;max-width:720px;padding-bottom:32px}
-.tv-pane-head{margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid var(--tv-line)}
+.tv-pane{min-width:0;width:100%;max-width:none;padding-bottom:32px}
+.tv-idcard{display:flex;align-items:center;gap:14px;padding:14px 16px;margin-bottom:18px;
+  border-radius:12px;background:rgba(255,255,255,.028);border:1px solid var(--tv-line)}
+.tv-idcard-avatar{display:grid;place-items:center;width:44px;height:44px;border-radius:50%;
+  background:rgba(255,255,255,.1);color:var(--tv-ink);font-size:17px;font-weight:550;flex:none}
+.tv-idcard-main{min-width:0}
+.tv-idcard-name{margin:0;font-size:14px;font-weight:550;letter-spacing:-.01em;color:var(--tv-ink);
+  overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-idcard-mail{margin:2px 0 0;font-size:12px;color:var(--sa-mute,#8d8f89);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tv-idcard-meta{margin-top:8px;display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.tv-idcard-chip{display:inline-flex;align-items:center;height:19px;padding:0 7px;border-radius:5px;
+  font-size:10px;font-weight:600;letter-spacing:.07em;text-transform:uppercase;
+  background:rgba(255,255,255,.06);color:rgba(255,255,255,.55)}
+.tv-idcard-chip[data-tone='ok']{background:rgba(126,200,143,.14);color:rgba(150,215,165,.95)}
+.tv-idcard-chip[data-tone='accent']{background:rgba(255,255,255,.1);color:rgba(255,255,255,.8)}
+.tv-idcard-since{font-size:11px;color:rgba(255,255,255,.36)}
+.tv-pane-head{margin-bottom:20px;padding-bottom:14px;border-bottom:1px solid var(--tv-line)}
 .tv-form-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
   padding-top:16px;margin-top:2px;border-top:1px solid var(--tv-line)}
 .tv-form-hint{font-size:11.5px;color:var(--tv-dim,#62655f);letter-spacing:.01em}
-.tv-pane-head h1{margin:0;font-size:clamp(28px,4vw,40px);font-weight:300;letter-spacing:-.04em;line-height:1.05}
+.tv-pane-head h1{margin:0;font-size:20px;font-weight:600;letter-spacing:-.016em;line-height:1.2}
 .tv-pane-sub{margin:9px 0 0;font-size:12px;color:var(--sa-mute,#8d8f89)}
 @media(max-width:880px){
   .tv-layout{display:block;padding:72px 16px 40px}
@@ -786,15 +808,15 @@ const DEFAULT_ACCOUNT_PREFERENCES: AccountPreferenceSettings = {
 };
 
 const SETTINGS_CATEGORIES = [
-  { id: 'profile', label: 'Profile', icon: User },
-  { id: 'security', label: 'Security', icon: Shield },
-  { id: 'plans', label: 'Plan', icon: Crown },
-  { id: 'byok', label: 'Encryption', icon: Lock },
-  { id: 'developer', label: 'API', icon: Code },
-  { id: 'webhooks', label: 'Webhooks', icon: Repeat },
-  { id: 'devices', label: 'CLI', icon: Smartphone },
-  { id: 'migration', label: 'Import', icon: FileArchive },
-  { id: 'preferences', label: 'System', icon: Settings },
+  { id: 'profile', label: 'Profile', icon: User, blurb: 'The name and handle attached to everything you share.' },
+  { id: 'security', label: 'Security', icon: Shield, blurb: 'Sign-in methods, two-factor codes and active sessions.' },
+  { id: 'plans', label: 'Plan', icon: Crown, blurb: 'What you pay for, what it includes, and your receipts.' },
+  { id: 'byok', label: 'Encryption', icon: Lock, blurb: 'Your own keys, and what the vault does with them.' },
+  { id: 'developer', label: 'API', icon: Code, blurb: 'Keys, quotas and the endpoints that use them.' },
+  { id: 'webhooks', label: 'Webhooks', icon: Repeat, blurb: 'Where SquidCloud calls out when something changes.' },
+  { id: 'devices', label: 'CLI', icon: Smartphone, blurb: 'Machines signed in to your account.' },
+  { id: 'migration', label: 'Import', icon: FileArchive, blurb: 'Bring files over from another provider.' },
+  { id: 'preferences', label: 'System', icon: Settings, blurb: 'Notifications and the defaults for this browser.' },
 ] as const;
 
 type SettingsCategory = typeof SETTINGS_CATEGORIES[number]['id'];
@@ -1558,6 +1580,32 @@ const AccountSettings = () => {
 
   /* ── Section Renderers (Ultra-minimal tvOS pods) ── */
 
+  function renderIdentityCard() {
+    const name = profile?.full_name || user?.email?.split('@')[0] || 'You';
+    const initial = name.charAt(0).toUpperCase();
+    const joined = user?.created_at
+      ? new Date(user.created_at).toLocaleDateString('en-US', { month: 'short', year: 'numeric' })
+      : null;
+    return (
+      <div className="tv-idcard">
+        <span className="tv-idcard-avatar" aria-hidden="true">{initial}</span>
+        <div className="tv-idcard-main">
+          <p className="tv-idcard-name">{name}</p>
+          <p className="tv-idcard-mail">{user?.email}</p>
+          <div className="tv-idcard-meta">
+            <span className="tv-idcard-chip" data-tone={isPremium ? 'accent' : 'muted'}>
+              {isPremium ? 'Premium plan' : 'Free plan'}
+            </span>
+            <span className="tv-idcard-chip" data-tone={vaultState ? 'ok' : 'muted'}>
+              Vault {vaultState ? 'unlocked' : 'locked'}
+            </span>
+            {joined && <span className="tv-idcard-since">Member since {joined}</span>}
+          </div>
+        </div>
+      </div>
+    );
+  }
+
   function renderProfileSection() {
     const dirty = fullName.trim() !== (profile?.full_name || '') || displayName.trim() !== (profile?.display_name || '');
     return (
@@ -1566,6 +1614,7 @@ const AccountSettings = () => {
         icon={<User className="h-4 w-4" />}
         actions={dirty ? <TvBadge tone="warn" dot>Unsaved</TvBadge> : undefined}
       >
+        {renderIdentityCard()}
         <form
           style={{ display: 'grid', gap: 14 }}
           onSubmit={(e) => { e.preventDefault(); handleSaveProfile(); }}
@@ -2199,6 +2248,13 @@ const AccountSettings = () => {
           </div>
         </header>
 
+        <div className="tv-page-head">
+          <div>
+            <h1>Account settings</h1>
+            <p>{user?.email || 'Profile, security and developer access'}</p>
+          </div>
+        </div>
+
         {/* ── Settings shell: grouped glass rail + content pane ── */}
         <div className="tv-layout">
           <nav className="tv-rail" role="tablist" aria-label="Settings navigation" aria-orientation="vertical" onKeyDown={onDockKey}>
@@ -2231,7 +2287,7 @@ const AccountSettings = () => {
           <main className="tv-pane">
             <div className="tv-pane-head">
               <h1>{current.label}</h1>
-              <p className="tv-pane-sub">{user?.email}</p>
+              <p className="tv-pane-sub">{current.blurb}</p>
             </div>
             <AnimatePresence mode="wait">
               <motion.div
