@@ -174,7 +174,9 @@ const CK_CSS = `
 .jp .ck-wallet:hover:not(:disabled){background:rgba(255,255,255,.09)}
 .jp .ck-wallet:disabled{opacity:.6;cursor:default}
 .jp .ck-wallet small{font-family:'Geist Mono',monospace;font-size:9.5px;letter-spacing:.08em;color:var(--faint)}
-.jp .ck-wallet.done{border-color:var(--brand);color:var(--brand);text-decoration:none;font-family:'Geist Mono',monospace;font-size:11.5px}
+.jp .ck-wallet.done{border-color:var(--line2);color:var(--ink);background:rgba(255,255,255,.03);text-decoration:none;
+  font-family:'Geist Mono',monospace;font-size:11.5px;letter-spacing:.02em}
+.jp .ck-wallet.done:hover{background:rgba(255,255,255,.07)}
 .jp .ck-wallet-note{margin:0;font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.05em;color:var(--faint)}
 .jp .ck-wallet-note button{background:none;border:0;padding:0;color:var(--mute);cursor:pointer;text-decoration:underline;font:inherit}
 .jp .ck-expired{border:1px solid var(--line2);padding:26px 22px;text-align:center}
