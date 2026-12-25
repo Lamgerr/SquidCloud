@@ -39,6 +39,20 @@ team `team_aHowIY2wXendVJjpYVwXqphN`, prod alias `squidcloud.vercel.app`).
   Then poll `GET /v13/deployments/<id>?teamId=…` until `readyState` is `READY` and
   `readySubstate` is `PROMOTED`, and confirm `/version.json` on the alias.
 
+## Landing page (`src/pages/Index.tsx`)
+
+- The pixel bonsai is authored, not random: `TRUNK` / `LIMBS` / `PADS` constants place
+  every limb and foliage pad in the 720x460 design space, and `buildBonsai(seed)` renders
+  them as `<rect>`s. The seed only varies grain and pad jitter, so the silhouette is stable
+  across the hero, whyrag, and footer placements. Pads are filled on a 7px grid; a random
+  scatter reads as confetti at any scale.
+- The hero is a two-column grid (copy | tree), not an art block stacked above the headline.
+- `.rv` reveals fire from an IntersectionObserver, so anything below the fold stays at
+  opacity 0 until scrolled — screenshots must walk the page first.
+- `docs/screenshots/` holds the review shots; `.agent_tmp/landing-shots.py` regenerates
+  them from the local dev server, `.agent_tmp/prod-check.py` verifies production.
+- Pricing is three cards (Free, Supporter, Supporter+); the Enterprise card was removed.
+
 ## Verifying a deploy
 
 Chunk hashes differ from local builds. Find the live chunk name in the entry bundle, e.g.
