@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import '@fontsource/geist-pixel/400.css';
 import { useAuth } from '@/contexts/AuthContext';
@@ -51,7 +51,15 @@ const CSS = `
 
 /* hero — tree is a background layer, text always clear of it */
 .jp .hero{position:relative;padding:56px 0 0;overflow:hidden}
-.jp .tree-bg{position:relative;width:min(760px,100%);margin:56px auto 0;pointer-events:none}
+.jp .hero-grid{display:grid;grid-template-columns:1.04fr .96fr;gap:40px;align-items:center}
+.jp .hero-copy{position:relative;z-index:1}
+.jp .tree-bg{position:relative;width:118%;margin-inline-end:-9%;pointer-events:none}
+.jp .tree-tag{position:absolute;display:inline-flex;align-items:center;gap:8px;
+  font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute)}
+.jp .tree-tag::before{content:'';width:8px;height:8px;background:#fff;flex:none}
+.jp .tree-tag.tv{left:6%;top:20%}
+.jp .tree-tag.tc{right:2%;top:26%}
+.jp .tree-tag.tk{right:9%;bottom:20%}
 .jp .announce{font-family:'Geist Pixel',monospace;font-size:15px;line-height:1.55;color:var(--brand);max-width:680px;position:relative;z-index:1}
 .jp .hero h1{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(46px,6.4vw,84px);line-height:1.18;margin-top:20px;max-width:13ch;position:relative;z-index:1}
 .jp .hero .sub{color:var(--mute);font-size:17.5px;line-height:1.65;max-width:38ch;margin-top:28px;position:relative;z-index:1}
@@ -80,6 +88,12 @@ const CSS = `
 .jp .cells .s{font-family:Georgia,serif;font-weight:400}
 .jp .cells .m{font-family:'Geist Mono',monospace;font-weight:400;font-size:14px}
 .jp .bstats{display:grid;grid-template-columns:repeat(4,1fr);border:1px solid var(--line2);margin-top:24px}
+.jp .raised{text-align:center;padding:64px 0 8px}
+.jp .raised .big{font-family:'Geist Pixel',monospace;font-size:clamp(22px,3vw,34px);line-height:1.3;
+  display:flex;align-items:center;justify-content:center;gap:18px}
+.jp .raised .big::before,.jp .raised .big::after{content:'';width:14px;height:14px;background:var(--brand);flex:none}
+.jp .raised .names{color:var(--mute);font-size:15px;margin-top:16px}
+.jp .raised .names span+span::before{content:'|';margin:0 16px;color:var(--faint)}
 .jp .bstat{position:relative;padding:28px 24px 32px}
 .jp .bstat+.bstat{border-inline-start:1px solid var(--line2)}
 .jp .bstat::before,.jp .bstat::after{content:'';position:absolute;width:15px;height:15px;pointer-events:none;z-index:2}
@@ -174,8 +188,11 @@ const CSS = `
 /* use cases */
 .jp .uc-grid{display:grid;grid-template-columns:1fr 1.4fr;border:1px solid var(--line2);margin-top:52px}
 .jp .uc-list{display:grid;align-content:start}
-.jp .uc-list div{padding:24px 26px;font-size:17px;border-bottom:1px solid var(--line2);color:var(--mute)}
-.jp .uc-list div.on{background:#5A5A5A;color:#fff}
+.jp .uc-list button{
+  padding:24px 26px;font:400 17px 'Geist Sans',sans-serif;text-align:start;border:0;border-bottom:1px solid var(--line2);
+  background:transparent;color:var(--mute);cursor:pointer;transition:background .2s,color .2s}
+.jp .uc-list button:hover{color:var(--ink);background:rgba(255,255,255,.03)}
+.jp .uc-list button[aria-selected="true"]{background:#5A5A5A;color:#fff}
 .jp .uc-side{display:grid;grid-template-rows:1fr 1fr}
 .jp .uc-side>div{padding:30px 34px}
 .jp .uc-side>div:first-child{border-bottom:1px solid var(--line2)}
@@ -189,7 +206,7 @@ const CSS = `
 .jp .bill button[aria-pressed="true"]{background:var(--brand);color:#fff}
 .jp .bill .bdg{font-family:'Geist Mono',monospace;font-size:10.5px;background:rgba(255,196,35,.18);color:var(--amber);padding:2px 7px}
 .jp .bill button[aria-pressed="true"] .bdg{background:rgba(255,255,255,.2);color:#fff}
-.jp .plans{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:48px;align-items:stretch}
+.jp .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:48px;align-items:stretch}
 .jp .plan{background:#fff;color:#0B0B0B;padding:28px 26px 0;display:flex;flex-direction:column;border:1px solid transparent}
 .jp .plan.hot{background:var(--brand);color:#fff}
 .jp .plan .t-top{display:flex;gap:14px;align-items:center;padding-bottom:20px;border-bottom:1px solid rgba(0,0,0,.14)}
@@ -211,7 +228,7 @@ const CSS = `
 .jp .plan.hot .lead{color:#fff!important}
 .jp .plan .btn{width:calc(100% + 52px);margin:auto -26px 0;height:54px}
 .jp .pnote-line{font-family:'Geist Mono',monospace;font-size:12px;color:var(--faint);text-align:center;margin-top:24px}
-.jp .pnote-line b{color:var(--muted);font-weight:500}
+.jp .pnote-line b{color:var(--mute);font-weight:500}
 
 /* faq white slab */
 .jp .faqslab{background:#fff;color:#0B0B0B;margin-top:100px;padding:96px 0 104px;position:relative}
@@ -221,7 +238,7 @@ const CSS = `
 .jp .faq summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:20px;padding:22px 6px;font-size:17.5px;font-weight:500}
 .jp .faq summary::-webkit-details-marker{display:none}
 .jp .faq summary::after{content:'+';margin-inline-start:auto;font-family:'Geist Mono',monospace;color:#0B0B0B}
-.jp .faq details[open ] summary::after{content:'−'}
+.jp .faq details[open] summary::after{content:'−'}
 .jp .faq .a{padding:0 28px 26px 6px;font-size:15.5px;line-height:1.75;color:#4C4C48;max-width:72ch}
 .jp .pix-corner{position:absolute;top:0;width:180px;height:64px;pointer-events:none}
 
@@ -233,7 +250,7 @@ const CSS = `
 /* footer (inline — no external footer component) */
 .jp footer{background:#000;border-top:1px solid var(--line2);padding:72px 0 0;overflow:hidden}
 .jp .foot-grid{display:grid;grid-template-columns:1.6fr 1fr 1fr 1.2fr;gap:48px}
-.jp .foot-brand p{color:var(--muted);font-size:14.5px;margin:16px 0 0;line-height:1.7;max-width:30ch}
+.jp .foot-brand p{color:var(--mute);font-size:14.5px;margin:16px 0 0;line-height:1.7;max-width:30ch}
 .jp footer h3{font-size:14px;margin:0 0 18px;font-weight:500}
 .jp footer ul{list-style:none;display:grid;gap:12px}
 .jp footer a{color:var(--mute);text-decoration:none;font-size:14.5px}
@@ -273,7 +290,10 @@ const CSS = `
   .jp .bench-row{grid-template-columns:1.2fr 1fr 1fr}
   .jp .bench-row>div:last-child{display:none}
   .jp .foot-grid{grid-template-columns:1fr 1fr}
+  .jp .hero-grid{grid-template-columns:1fr;gap:34px}
+  .jp .tree-bg{width:100%;margin-inline-end:0}
   .jp .nlinks a{display:none}
+  .jp .tree-tag{display:none}
   .jp .hex-stage{height:560px}
   .jp .hex-chip.tl,.jp .hex-chip.bl{left:4%}
   .jp .hex-chip.tr,.jp .hex-chip.br{right:4%}
@@ -316,6 +336,34 @@ const CMP_ROWS: [string, string][] = [
   ['One breach exposes everything, names included', 'A breach yields noise — chunks without keys'],
   ['Sharing multiplies uncontrolled copies', 'Threads you can cut in one click'],
   ['You rent access; they keep the keys', 'Your key, your storage, your rules (BYOK)'],
+];
+
+const USE_CASES: { name: string; withIt: string; withoutIt: string }[] = [
+  {
+    name: 'Privacy-First Teams',
+    withIt: 'Builds a sealed archive of files, threads, and decisions so you always know exactly what exists — and who can open it.',
+    withoutIt: 'Files sit readable across drives and inboxes, copy by copy — missing the thread, the key, and the whole picture.',
+  },
+  {
+    name: 'Regulated Teams',
+    withIt: 'Client files stay sealed under your own key, so retention and access rules are enforced by cryptography instead of a policy page.',
+    withoutIt: 'Compliance rests on promises. One support export or legal request reaches every file you hold.',
+  },
+  {
+    name: 'Creators & Studios',
+    withIt: 'Master files stay encrypted until your device opens them; clients receive links that expire instead of permanent copies.',
+    withoutIt: 'Unreleased work sits in shared folders — one screenshot or forwarded link away from leaking early.',
+  },
+  {
+    name: 'Families & Estates',
+    withIt: 'One sealed vault for documents, photos, and passwords, shared with the people you choose and revocable when circumstances change.',
+    withoutIt: 'Records scatter across old drives and dead accounts. The people left behind cannot find them, let alone open them.',
+  },
+  {
+    name: 'Developers',
+    withIt: 'The same vault from CLI, API, and SDK: encrypt on the client, store ciphertext, rotate keys without re-uploading a byte.',
+    withoutIt: 'Plaintext in a bucket means writing your own crypto — or accepting that somebody else can read every object.',
+  },
 ];
 
 const BENCH_ROWS: [string, string, string, string][] = [
@@ -364,148 +412,169 @@ function PixelMark({ size = 26 }: { size?: number }) {
   );
 }
 
-/** Dense pixel tree drawn as square particles along recursive branches (canvas). */
+/* ── Pixel bonsai ──────────────────────────────────────────────────────────
+   Square particles laid along curved branches: tiered colour by depth, flat
+   foliage pads at the tips, root flare, soil, tapered pot. Built in a 720x460
+   design space and scaled into whatever box the caller asks for, so the same
+   tree stays sharp from the 300px footer strip to the 760px hero. */
+type Pixel = { x: number; y: number; s: number; c: string };
+
+const TIERS = ['#E63E0D', '#FF571A', '#FF8A3D', '#FFC423'];
+const SOIL_Y = 402;
+const POT = { x: 272, w: 176, rimY: SOIL_Y + 2, rimH: 13, bodyTop: SOIL_Y + 15, bodyH: 30 };
+
+function mulberry32(a: number) {
+  return () => {
+    a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+// Authored bonsai: every limb and foliage pad is placed by hand in the 720x460
+// design space, so the silhouette reads as a tree at any size instead of a
+// random spray of particles. The seed only varies grain and pad jitter.
+type Seg = [number, number, number, number, number, number, number]; // x1,y1,cx,cy,x2,y2,width
+
+const TRUNK: Seg[] = [
+  [360, SOIL_Y, 336, 372, 340, 342, 15],
+  [340, 342, 360, 322, 362, 300, 13],
+  [362, 300, 334, 280, 336, 256, 11],
+  [336, 256, 350, 236, 352, 214, 9],
+  [352, 214, 342, 192, 348, 170, 7.5],
+  [348, 170, 356, 158, 350, 144, 6],
+];
+
+const LIMBS: Seg[] = [
+  [354, 320, 292, 290, 206, 268, 7],
+  [354, 308, 428, 284, 514, 262, 7],
+  [346, 270, 282, 238, 188, 216, 6],
+  [350, 260, 432, 230, 530, 208, 6],
+  [344, 224, 292, 186, 232, 164, 5.2],
+  [348, 216, 400, 178, 462, 156, 5.2],
+  [350, 188, 328, 148, 312, 128, 4.4],
+  [350, 188, 384, 142, 400, 124, 4.4],
+  [351, 190, 352, 152, 352, 118, 4.4],
+];
+
+const PADS: [number, number, number, number][] = [ // cx, cy, rx, ry
+  [198, 258, 40, 19],
+  [522, 252, 40, 19],
+  [182, 206, 36, 18],
+  [538, 198, 36, 18],
+  [228, 156, 31, 16],
+  [468, 148, 31, 16],
+  [308, 120, 25, 13],
+  [402, 116, 25, 13],
+  [352, 102, 31, 14],
+  [288, 220, 27, 13],
+  [418, 224, 27, 13],
+];
+
+function buildBonsai(seed: number): Pixel[] {
+  const rnd = mulberry32(seed);
+  const px: Pixel[] = [];
+
+  const put = (x: number, y: number, s: number, c: string) => {
+    if (y < 12 || y > SOIL_Y - 2 || x < 8 || x > 712) return;
+    px.push({ x: x - s / 2, y: y - s / 2, s, c });
+  };
+
+  const along = (seg: Seg, tier: number) => {
+    const [x1, y1, cx, cy, x2, y2, w] = seg;
+    const steps = Math.max(4, Math.round((Math.hypot(x2 - x1, y2 - y1) * 1.2) / 4.5));
+    for (let i = 0; i <= steps; i++) {
+      const t = i / steps;
+      const it = 1 - t;
+      const x = it * it * x1 + 2 * it * t * cx + t * t * x2;
+      const y = it * it * y1 + 2 * it * t * cy + t * t * y2;
+      const c = TIERS[Math.min(2, tier + (rnd() < 0.18 ? 1 : 0))];
+      put(x + (rnd() - 0.5) * 1.5, y + (rnd() - 0.5) * 1.5, w * (1 - t * 0.22), c);
+    }
+  };
+
+  for (const seg of TRUNK) along(seg, 0);
+  LIMBS.forEach((seg, i) => along(seg, i > 1 ? 1 : 0));
+
+  // Root flare: short tapering runs either side of the trunk base.
+  for (const sgn of [-1, 1]) {
+    for (let i = 0; i < 10; i++) {
+      put(360 + sgn * (5 + i * 5.5), SOIL_Y - 2 + (rnd() - 0.5) * 2, Math.max(2.6, 8 - i * 0.55), TIERS[0]);
+    }
+  }
+
+  // Foliage: each pad is a solid pixel mass filled on a grid, lit along its top
+  // edge and deeper underneath — a scatter of loose squares reads as confetti.
+  const CELL = 7;
+  for (const [cx, cy, rx, ry] of PADS) {
+    const jx = cx + (rnd() - 0.5) * 4;
+    const jy = cy + (rnd() - 0.5) * 3;
+    for (let gy = -ry; gy <= ry; gy += CELL) {
+      for (let gx = -rx; gx <= rx; gx += CELL) {
+        const d = (gx / rx) ** 2 + (gy / ry) ** 2;
+        if (d > 1 + (rnd() - 0.5) * 0.22) continue;
+        const band = gy / ry;
+        const c = rnd() < 0.03
+          ? '#FFFFFF'
+          : band < -0.35
+            ? TIERS[3]
+            : band < 0.4
+              ? TIERS[2]
+              : TIERS[1];
+        put(jx + gx + (rnd() - 0.5) * 1.4, jy + gy + (rnd() - 0.5) * 1.4, CELL - rnd() * 1.6, c);
+      }
+    }
+  }
+
+  // Soil grit inside the pot.
+  for (let i = 0; i < 60; i++) {
+    px.push({
+      x: 280 + rnd() * 160,
+      y: SOIL_Y - 1 + rnd() * 4,
+      s: 2 + rnd() * 2.2,
+      c: rnd() < 0.5 ? '#2A2620' : '#3A342B',
+    });
+  }
+
+  return px;
+}
+
 function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; seed?: number }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const canvas = ref.current;
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    if (!ctx) return;
-    const S = 2;
-    ctx.setTransform(S, 0, 0, S, 0, 0);
-    ctx.clearRect(0, 0, w, h);
-    let sd = seed >>> 0;
-    const rnd = () => {
-      sd |= 0;
-      sd = (sd + 0x6d2b79f5) | 0;
-      let t = Math.imul(sd ^ (sd >>> 15), 1 | sd);
-      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-    };
-    const k = w / 720;
-    const soilY = h * 0.8;
-    const tips: [number, number, number][] = [];
-    const col = (depth: number) => {
-      const r = rnd();
-      if (depth <= 0) return '#E63E0D';
-      if (depth <= 2) return '#FF571A';
-      if (depth <= 4) return r < 0.6 ? '#FF571A' : '#FF8A3D';
-      if (depth <= 5) return r < 0.55 ? '#FF8A3D' : '#FFC423';
-      return r < 0.7 ? '#FFC423' : '#FF8A3D';
-    };
-    const sq = (x: number, y: number, sz: number, c: string) => {
-      ctx.fillStyle = c;
-      ctx.fillRect(x - sz / 2, y - sz / 2, sz, sz);
-    };
-    const drawSeg = (x: number, y: number, ang: number, length: number, wid: number, depth: number, bend: number) => {
-      const steps = Math.max(2, Math.floor(length / 3));
-      let a = ang;
-      let px = x;
-      let py = y;
-      for (let s2 = 0; s2 <= steps; s2++) {
-        if (py < 16) break;
-        const t = s2 / steps;
-        const sz = Math.max(2.5, wid * (1 - t * 0.3));
-        sq(px + (rnd() - 0.5) * 2, py + (rnd() - 0.5) * 2, sz, col(depth) as string);
-        px += Math.cos(a) * 3;
-        py += Math.sin(a) * 3;
-        a += bend;
-      }
-      return { x: px, y: py, a };
-    };
-    const seg = (x1: number, y1: number, x2: number, y2: number, w1: number, w2: number) => {
-      const steps = Math.max(2, Math.floor(Math.hypot(x2 - x1, y2 - y1) / 3));
-      for (let s2 = 0; s2 <= steps; s2++) {
-        const t = s2 / steps;
-        const sz = Math.max(2.5, w1 + (w2 - w1) * t);
-        sq(x1 + (x2 - x1) * t + (rnd() - 0.5) * 2, y1 + (y2 - y1) * t + (rnd() - 0.5) * 2, sz, col(0) as string);
-      }
-    };
-    const branch = (x: number, y: number, ang: number, length: number, wid: number, depth: number) => {
-      const bend = (rnd() - 0.5) * 0.012;
-      const end = drawSeg(x, y, ang, length, wid, depth, bend);
-      if (depth >= 5 || length < 12 * k || end.y < 34 || (depth >= 4 && rnd() < 0.3)) {
-        tips.push([end.x, end.y, depth]);
-        return;
-      }
-      const n = depth < 2 && rnd() < 0.3 ? 3 : 2;
-      for (let q = 0; q < n; q++) {
-        const off = n === 2 ? (q - 0.5) * 2 * (0.2 + rnd() * 0.24) : (q - 1) * (0.34 + rnd() * 0.16);
-        let na = Math.max(-2.85, Math.min(-0.3, end.a + off));
-        na += (-Math.PI / 2 - na) * 0.06;
-        branch(end.x, end.y, na, length * (0.68 + rnd() * 0.18), Math.max(2.5 * k, wid - 1), depth + 1);
-      }
-    };
-    // S-curved trunk
-    const pts: [number, number][] = [
-      [w * 0.5, soilY],
-      [w * 0.478, soilY - h * 0.113],
-      [w * 0.503, soilY - h * 0.209],
-      [w * 0.492, soilY - h * 0.296],
-    ];
-    for (let s2 = 0; s2 < pts.length - 1; s2++) {
-      seg(pts[s2][0], pts[s2][1], pts[s2 + 1][0], pts[s2 + 1][1], (13 - s2 * 2.5) * k, (13 - (s2 + 1) * 2.5) * k);
-    }
-    // roots along the soil
-    for (const sgn of [-1, 1]) {
-      for (let i2 = 0; i2 < 9; i2++) {
-        sq(w * 0.5 + sgn * i2 * 7 * k, soilY - 2 + (rnd() - 0.5) * 3, Math.max(2.5, (7 - i2 * 0.45) * k), '#E63E0D');
-      }
-    }
-    // tiered primary branches (bonsai pad structure)
-    branch(pts[1][0], pts[1][1], -0.66, h * 0.257, 6 * k, 1);
-    branch(pts[2][0], pts[2][1], -2.41, h * 0.265, 6 * k, 1);
-    branch(pts[2][0], pts[2][1], -0.98, h * 0.226, 6 * k, 1);
-    branch(pts[3][0], pts[3][1], -2.07, h * 0.183, 5 * k, 2);
-    branch(pts[3][0], pts[3][1], -1.49, h * 0.17, 6 * k, 2);
-    // foliage pads at tips: flattened pixel clusters
-    for (const [x, y, depth] of tips) {
-      for (let i2 = 0; i2 < 24; i2++) {
-        const a = rnd() * Math.PI * 2;
-        const rr = Math.sqrt(rnd());
-        const px2 = x + Math.cos(a) * rr * 44 * k;
-        const py2 = y + Math.sin(a) * rr * 12 * k;
-        if (py2 < 14) continue;
-        const sz = (2.5 + rnd() * 3.5) * Math.max(0.6, k);
-        sq(px2, py2, sz, rnd() < 0.06 ? '#FFFFFF' : (col(depth + 2) as string));
-      }
-    }
-    // soil + pebbles
-    ctx.fillStyle = '#201D19';
-    ctx.fillRect(w * 0.3, soilY - 6 * k, w * 0.4, 8 * k);
-    for (let i2 = 0; i2 < 90; i2++) {
-      sq(w * 0.31 + rnd() * w * 0.38, soilY - 5 * k + rnd() * 6 * k, (1.5 + rnd() * 2.5) * k, rnd() < 0.5 ? '#8A8171' : '#4A4438');
-    }
-    // shallow pot: rim, orange rule, trapezoid body, feet
-    const rimY = soilY + 2 * k;
-    const rimH = 16 * k;
-    ctx.fillStyle = '#2E2E30';
-    ctx.fillRect(w * 0.275, rimY, w * 0.45, rimH);
-    ctx.fillStyle = '#4A4A4E';
-    ctx.fillRect(w * 0.275, rimY, w * 0.45, 3 * k);
-    ctx.fillStyle = '#FF571A';
-    ctx.fillRect(w * 0.275, rimY + rimH - 4 * k, w * 0.45, 4 * k);
-    const topW = w * 0.42;
-    const botW = w * 0.36;
-    const potH = h * 0.1;
-    for (let row = 0; row < potH; row++) {
-      const t = row / potH;
-      const ww = topW + (botW - topW) * t;
-      const shade = Math.round(38 - 12 * t);
-      ctx.fillStyle = `rgb(${shade},${shade},${shade + 2})`;
-      ctx.fillRect((w - ww) / 2, rimY + rimH + row, ww, 1);
-    }
-    ctx.fillStyle = '#1C1C1E';
-    ctx.fillRect(w * 0.36, rimY + rimH + potH, 44 * k, 9 * k);
-    ctx.fillRect(w * 0.6, rimY + rimH + potH, 44 * k, 9 * k);
-  }, [w, h, seed]);
-  return <canvas ref={ref} width={w * 2} height={h * 2} style={{ width: '100%', height: 'auto', display: 'block' }} aria-hidden="true" />;
+  const pixels = useMemo(() => buildBonsai(seed), [seed]);
+  const k = Math.min(w / 720, h / 460);
+  const ox = (w - 720 * k) / 2;
+  const oy = h - 460 * k;
+  return (
+    <svg
+      viewBox={`0 0 ${w} ${h}`}
+      aria-hidden="true"
+      shapeRendering="crispEdges"
+      style={{ width: '100%', height: 'auto', display: 'block' }}
+    >
+      <g transform={`translate(${ox.toFixed(2)} ${oy.toFixed(2)}) scale(${k.toFixed(4)})`}>
+        <rect x={POT.x + 5} y={SOIL_Y - 5} width={POT.w - 10} height={9} fill="#241F1A" />
+        {pixels.map((p, i) => (
+          <rect key={i} x={p.x} y={p.y} width={p.s} height={p.s} fill={p.c} />
+        ))}
+        <rect x={POT.x} y={POT.rimY} width={POT.w} height={POT.rimH} fill="#2E2E30" />
+        <rect x={POT.x} y={POT.rimY} width={POT.w} height={3} fill="#55555A" />
+        <rect x={POT.x} y={POT.rimY + POT.rimH - 4} width={POT.w} height={4} fill="#FF571A" />
+        <polygon
+          points={`${POT.x + 10},${POT.bodyTop} ${POT.x + POT.w - 10},${POT.bodyTop} ${POT.x + POT.w - 24},${POT.bodyTop + POT.bodyH} ${POT.x + 24},${POT.bodyTop + POT.bodyH}`}
+          fill="#232325"
+        />
+        <rect x={POT.x + 42} y={POT.bodyTop + POT.bodyH} width={26} height={7} fill="#1A1A1C" />
+        <rect x={POT.x + POT.w - 68} y={POT.bodyTop + POT.bodyH} width={26} height={7} fill="#1A1A1C" />
+      </g>
+    </svg>
+  );
 }
 
 export default function Index() {
   const { user } = useAuth();
   const [billing, setBilling] = useState<Billing>('monthly');
+  const [useCase, setUseCase] = useState(0);
   const to = user ? '/dashboard' : '/auth?tab=signup';
 
   useEffect(() => {
@@ -548,29 +617,34 @@ export default function Index() {
 
       <main>
         <section className="hero">
-          <div className="tree-bg" aria-hidden="true">
-            <PixelTree w={720} h={460} seed={11} />
-          </div>
-          <div className="wrap">
-            <p className="announce rv">
-              Zero-knowledge cloud storage — free &amp; open source.
-              <br />
-              Pay only for speed. Your files stay yours →
-            </p>
-            <h1 className="rv rv-d1">The Vault Behind Your Company&rsquo;s Files</h1>
-            <p className="sub rv rv-d2">
-              SquidCloud is cloud storage that keeps your files private. They are encrypted on
-              your device first, so only you can open them — on the web, phone, and desktop.
-            </p>
-            <div className="acts rv rv-d2">
-              <span className="split">
-                <a className="btn btn-w" href={REPO} target="_blank" rel="noreferrer noopener">Self-host free</a>
-                <Link className="btn btn-b" to={to}>Sign Up</Link>
-              </span>
+          <div className="wrap hero-grid">
+            <div className="hero-copy">
+              <p className="announce rv">
+                Zero-knowledge cloud storage — free &amp; open source.
+                <br />
+                Pay only for speed. Your files stay yours →
+              </p>
+              <h1 className="rv rv-d1">The Vault Behind Your Company&rsquo;s Files</h1>
+              <p className="sub rv rv-d2">
+                SquidCloud is cloud storage that keeps your files private. They are encrypted on
+                your device first, so only you can open them — on the web, phone, and desktop.
+              </p>
+              <div className="acts rv rv-d2">
+                <span className="split">
+                  <a className="btn btn-w" href={REPO} target="_blank" rel="noreferrer noopener">Self-host free</a>
+                  <Link className="btn btn-b" to={to}>Sign Up</Link>
+                </span>
+              </div>
+              <p className="note rv rv-d2">
+                <b>Free forever.</b> Unlimited storage. No card required.
+              </p>
             </div>
-            <p className="note rv rv-d2">
-              <b>Free forever.</b> Unlimited storage. No card required.
-            </p>
+            <div className="tree-bg" aria-hidden="true">
+              <PixelTree w={720} h={460} seed={11} />
+              <span className="tree-tag tv">vault</span>
+              <span className="tree-tag tc">chunks</span>
+              <span className="tree-tag tk">your key</span>
+            </div>
           </div>
 
           <div className="wrap">
@@ -581,6 +655,15 @@ export default function Index() {
               <div className="m">ciphertext</div>
               <div>THREADS</div>
               <div className="px">OPEN SRC</div>
+            </div>
+            <div className="raised rv">
+              <p className="big">Open Source, Forever</p>
+              <p className="names">
+                <span>Free to self-host</span>
+                <span>No lock-in</span>
+                <span>Audit every line</span>
+                <span>and more</span>
+              </p>
             </div>
             <div className="bstats">
               <div className="bstat"><div className="num">0</div><p className="lab">Passwords stored</p></div>
@@ -685,7 +768,30 @@ export default function Index() {
                 <h3>Recall<br />Everything</h3>
                 <p>Reassemble any archive from its pieces — unlocked by passkey or biometrics, opened only on your device, nowhere else.</p>
                 <div className="visual">
-                  <PixelTree w={520} h={190} seed={23} />
+                  <svg viewBox="0 0 520 190" fill="none" aria-hidden="true" style={{ width: '100%', height: 'auto' }}>
+                    <g stroke="#FF571A" strokeWidth="5" strokeLinecap="square">
+                      <path d="M260 190 C 265 140 255 110 235 85 C 220 66 198 54 175 44" />
+                    </g>
+                    <g stroke="#FF8A3D" strokeWidth="5" strokeLinecap="square">
+                      <path d="M260 190 C 275 135 290 105 320 82 C 345 64 375 56 405 52" />
+                    </g>
+                    <g stroke="#FFC423" strokeWidth="4" strokeLinecap="square">
+                      <path d="M235 85 C 215 95 195 95 175 88" />
+                    </g>
+                    <g stroke="#F2F2F0" strokeWidth="4" strokeLinecap="square">
+                      <path d="M320 82 C 345 92 370 92 395 84" />
+                    </g>
+                    <g fill="#fff">
+                      <rect x="168" y="37" width="12" height="12" />
+                      <rect x="398" y="45" width="12" height="12" />
+                      <rect x="254" y="178" width="12" height="12" />
+                    </g>
+                    <g fill="#9D9D99" fontFamily="'Geist Mono',monospace" fontSize="12">
+                      <text x="118" y="48">data</text>
+                      <text x="420" y="52">preference</text>
+                      <text x="205" y="172">chat</text>
+                    </g>
+                  </svg>
                 </div>
               </div>
               <div className="feat">
@@ -866,25 +972,31 @@ export default function Index() {
             <p className="sectag rv" style={{ textAlign: 'center' }}>// Use Cases //</p>
             <h2 className="sectitle rv" style={{ textAlign: 'center', marginInline: 'auto' }}>Built For People Who Need A Real Private Archive</h2>
             <div className="uc-grid rv">
-              <div className="uc-list">
-                <div className="on">Privacy-First Teams</div>
-                <div>Founders &amp; Operators</div>
-                <div>Creators &amp; Studios</div>
-                <div>Families &amp; Estates</div>
-                <div>Developers</div>
+              <div className="uc-list" role="tablist" aria-label="Use cases">
+                {USE_CASES.map((c, i) => (
+                  <button
+                    key={c.name}
+                    type="button"
+                    role="tab"
+                    aria-selected={useCase === i}
+                    onClick={() => setUseCase(i)}
+                  >
+                    {c.name}
+                  </button>
+                ))}
               </div>
-              <div className="uc-side">
+              <div className="uc-side" aria-live="polite">
                 <div>
                   <h3>With SquidCloud
                     <svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="#fff"><rect x="15" y="2" width="10" height="10"/><rect x="2" y="15" width="10" height="10"/><rect x="15" y="15" width="10" height="10"/><rect x="28" y="15" width="10" height="10"/><rect x="15" y="28" width="10" height="10"/></g></svg>
                   </h3>
-                  <p>Builds a sealed archive of files, threads, and decisions so you always know exactly what exists — and who can open it.</p>
+                  <p>{USE_CASES[useCase].withIt}</p>
                 </div>
                 <div>
                   <h3>Without SquidCloud
                     <svg width="20" height="20" viewBox="0 0 40 40" aria-hidden="true"><g fill="#9D9D99"><rect x="4" y="4" width="12" height="12"/><rect x="24" y="4" width="12" height="12"/><rect x="4" y="24" width="12" height="12"/><rect x="24" y="24" width="12" height="12"/></g></svg>
                   </h3>
-                  <p>Files sit readable across drives and inboxes, copy by copy — missing the thread, the key, and the whole picture.</p>
+                  <p>{USE_CASES[useCase].withoutIt}</p>
                 </div>
               </div>
             </div>
@@ -960,20 +1072,6 @@ export default function Index() {
                   <li>Always-active published sites</li>
                 </ul>
                 <Link className="btn btn-d" to={`/checkout?plan=supporter-plus&billing=${billing}`}>Go Unlimited</Link>
-              </article>
-
-              <article className="plan hot rv rv-d2">
-                <div className="t-top">
-                  <span className="t-ic"><svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor"><rect x="15" y="2" width="10" height="10"/><rect x="15" y="15" width="10" height="10"/><rect x="15" y="28" width="10" height="10"/><rect x="2" y="15" width="10" height="10"/><rect x="28" y="15" width="10" height="10"/></g></svg></span>
-                  <span><span className="t-name">Enterprise</span><br /><span className="t-sub">For production teams</span></span>
-                </div>
-                <div className="price">Custom</div>
-                <ul>
-                  <li>Dedicated sealed infrastructure</li>
-                  <li>Option to self-host</li>
-                  <li>Priority support &amp; advisory</li>
-                </ul>
-                <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Start now</Link>
               </article>
             </div>
             <p className="pnote-line">
