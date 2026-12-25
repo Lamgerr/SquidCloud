@@ -1,13 +1,15 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { useAuth } from '@/contexts/AuthContext';
 import { supabase } from '@/integrations/supabase/client';
 import { LANDING_CSS, PER, PixelMark, REPO } from '@/pages/Index';
 import { useDocTitle } from '@/components/custom/squid-app';
 import { CryptoMark } from '@/components/crypto/CryptoMark';
+import { PaymentGuard } from '@/components/PaymentGuard';
+import { PaymentQr } from '@/components/PaymentQr';
 import {
-  listPaygateCoins, createPaygateAddress, createPaygateHosted, readPaymentStatus,
-  formatCoinAmount,
+  listPaygateCoins, createPaygateAddress, readPaymentStatus,
+  formatCoinAmount, PaygateError,
   type PaygateCoin, type PaygateAddress,
 } from '@/lib/paygate';
 
@@ -25,12 +27,6 @@ const NETWORK_LABEL: Record<string, string> = {
   doge: 'Dogecoin', zec: 'Zcash', xmr: 'Monero',
 };
 
-/* All of these are EVM chains: one 0x address receives on every one of them. */
-const EVM_NETWORKS = new Set([
-  'eth', 'erc20', 'bep20', 'polygon', 'arbitrum', 'avax-c', 'base', 'optimism',
-  'linea', 'monad', 'bera', 'arc', 'robinhood',
-]);
-
 const PLAN_META: Record<string, { name: string; tier: 'supporter' | 'plus'; blurb: string }> = {
   supporter: { name: 'Supporter', tier: 'supporter', blurb: 'For serious creators' },
   'supporter-plus': { name: 'Supporter+', tier: 'plus', blurb: 'For power users & teams' },
@@ -43,22 +39,12 @@ const PLAN_AMOUNTS: Record<string, Record<string, number>> = {
 
 const BILLING_LABEL: Record<string, string> = { weekly: 'Weekly', monthly: 'Monthly', annual: 'Annual' };
 
-const FEATURES: Record<string, string[]> = {
-  supporter: [
-    'Priority queue — skip the line',
-    'File Requests — collect files from anyone',
-    'Always Active sites — never archived',
-    'Custom domains for published sites',
-    '10× more concurrent ops & API tokens',
-  ],
-  'supporter-plus': [
-    'Highest priority queue',
-    'File Requests — unlimited',
-    'Always Active sites',
-    'Unlimited everything — no caps at all',
-    'Priority support',
-  ],
-};
+/* Chips above the full list: the coins people actually reach for. Missing ids
+   are skipped, so the row adapts to whatever the gateway still offers. */
+const POPULAR_IDS = [
+  'btc', 'eth', 'erc20/usdt', 'erc20/usdc', 'trc20/usdt', 'sol/sol',
+  'xrp', 'ltc', 'doge', 'bch', 'ton/usdt', 'zec',
+];
 
 const TIER_MARK = {
   supporter: (
@@ -76,193 +62,147 @@ const TIER_MARK = {
 };
 
 const CK_CSS = `
-.jp .ck-hero{padding:88px 0 0}
-.jp .ck-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(400px,460px);border:1px solid var(--line2);margin-top:44px;align-items:start}
-.jp .ck-main{padding:44px}
-.jp .ck-side{border-left:1px solid var(--line2);position:sticky;top:0}
-.jp .ck-eyebrow{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint);margin:0}
-.jp .ck-tier{display:flex;align-items:center;gap:14px;margin-top:18px;color:var(--ink)}
-.jp .ck-tier h2{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(28px,3.2vw,40px);line-height:1.1;margin:0}
-.jp .ck-tier-sub{font-family:'Geist Mono',monospace;font-size:11.5px;letter-spacing:.05em;color:var(--faint);margin:8px 0 0}
-.jp .ck-price{display:flex;align-items:baseline;gap:8px;margin:34px 0 0}
-.jp .ck-price b{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(44px,5.4vw,64px);line-height:1;letter-spacing:-.02em}
-.jp .ck-price small{font-family:'Geist Mono',monospace;font-size:13px;color:var(--faint);letter-spacing:.04em}
-.jp .ck-incl{list-style:none;margin:34px 0 0;padding:0}
-.jp .ck-incl li{display:flex;gap:12px;padding:13px 0;border-top:1px solid var(--line2);font-size:15px;color:var(--mute);line-height:1.5}
-.jp .ck-incl li:last-child{border-bottom:1px solid var(--line2)}
-.jp .ck-incl li i{font-style:normal;color:var(--brand);font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.1em;padding-top:3px}
-.jp .ck-steps{display:grid;grid-template-columns:repeat(3,1fr);gap:0;margin:40px 0 0;border:1px solid var(--line2)}
-.jp .ck-step{padding:18px 18px 20px}
-.jp .ck-step+.ck-step{border-left:1px solid var(--line2)}
-.jp .ck-step b{display:block;font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.18em;color:var(--faint)}
-.jp .ck-step span{display:block;margin-top:8px;font-size:13.5px;line-height:1.5;color:var(--mute)}
-.jp .ck-step.on b{color:var(--brand)}
-.jp .ck-step.on span{color:var(--ink)}
-.jp .ck-side-head{display:flex;align-items:center;justify-content:space-between;padding:18px 24px;border-bottom:1px solid var(--line2)}
-.jp .ck-side-head h2{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink);margin:0;font-weight:400}
-.jp .ck-side-head span{font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.16em;color:var(--faint)}
-.jp .ck-sum{padding:8px 24px 4px}
-.jp .ck-row{display:flex;align-items:baseline;justify-content:space-between;gap:16px;padding:12px 0;font-size:13.5px;border-bottom:1px solid var(--line)}
-.jp .ck-row span{color:var(--faint)}
-.jp .ck-row b{color:var(--ink);font-weight:400;font-family:'Geist Mono',monospace;font-size:12.5px;letter-spacing:.02em}
-.jp .ck-row .neg{color:var(--brand)}
-.jp .ck-total{display:flex;align-items:flex-end;justify-content:space-between;padding:18px 0 20px}
-.jp .ck-total span{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
-.jp .ck-total b{font-family:'Geist Pixel',monospace;font-weight:400;font-size:34px;line-height:1;letter-spacing:-.02em;color:var(--ink)}
-.jp .ck-total b small{font-family:'Geist Mono',monospace;font-size:12px;color:var(--faint);margin-left:5px;letter-spacing:.03em}
-.jp .ck-code{padding:16px 24px 20px;border-top:1px solid var(--line2)}
-.jp .ck-code label{display:block;font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint);margin-bottom:9px}
-.jp .ck-code-row{display:flex;gap:8px}
-.jp .ck-code input{flex:1;min-width:0;background:transparent;border:0;border-bottom:1px solid var(--line2);color:var(--ink);
-  font-family:'Geist Mono',monospace;font-size:13px;letter-spacing:.08em;padding:8px 0;outline:none}
-.jp .ck-code input::placeholder{color:var(--faint);letter-spacing:.04em}
-.jp .ck-code input:focus{border-bottom-color:var(--ink)}
-.jp .ck-code .apply{background:transparent;border:1px solid var(--line2);color:var(--mute);font-family:'Geist Mono',monospace;
-  font-size:11px;letter-spacing:.12em;text-transform:uppercase;padding:0 14px;cursor:pointer;transition:color .15s,border-color .15s}
-.jp .ck-code .apply:hover:not(:disabled){color:var(--ink);border-color:var(--ink)}
-.jp .ck-code .apply:disabled{opacity:.45;cursor:not-allowed}
-.jp .ck-applied{display:flex;align-items:center;justify-content:space-between;gap:10px}
-.jp .ck-applied code{font-family:'Geist Mono',monospace;font-size:12.5px;letter-spacing:.08em;color:var(--brand);overflow:hidden;text-overflow:ellipsis}
-.jp .ck-applied button{background:transparent;border:1px solid var(--line2);color:var(--faint);cursor:pointer;padding:4px 9px;
-  font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.1em}
+.jp .ck{padding:38px 0 90px}
+.jp .ck-wrap{width:min(920px,calc(100% - 36px));margin:0 auto}
+.jp .ck-top{display:flex;align-items:center;justify-content:space-between;gap:16px;padding-bottom:16px}
+.jp .ck-top a{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);text-decoration:none}
+.jp .ck-top a:hover{color:var(--ink)}
+.jp .ck-top h1{font-family:'Geist Pixel',monospace;font-weight:400;font-size:17px;letter-spacing:-.01em;margin:0}
+.jp .ck-top-total{font-family:'Geist Pixel',monospace;font-size:19px;letter-spacing:-.01em}
+.jp .ck-top-total small{font-family:'Geist Mono',monospace;font-size:11px;color:var(--faint);margin-left:4px}
+.jp .ck-sheet{display:grid;grid-template-columns:minmax(0,290px) minmax(0,1fr);border:1px solid var(--line2)}
+.jp .ck-sum{padding:20px;border-right:1px solid var(--line2)}
+.jp .ck-line{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:9px 0;font-size:12.5px;
+  color:var(--faint);border-bottom:1px solid var(--line)}
+.jp .ck-line b{color:var(--ink);font-weight:400;font-family:'Geist Mono',monospace;font-size:12px}
+.jp .ck-line .neg{color:var(--brand)}
+.jp .ck-line-total{border-bottom:0;padding:14px 0 0;align-items:flex-end}
+.jp .ck-line-total span{font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.18em;text-transform:uppercase}
+.jp .ck-line-total b{font-family:'Geist Pixel',monospace;font-size:26px;line-height:1;letter-spacing:-.02em}
+.jp .ck-line-total b small{font-family:'Geist Mono',monospace;font-size:11px;color:var(--faint);margin-left:4px}
+.jp .ck-code-toggle{align-self:flex-start;margin-top:16px;padding:0 0 2px;background:none;border:0;border-bottom:1px solid var(--line2);
+  font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);cursor:pointer}
+.jp .ck-code-toggle:hover{color:var(--ink);border-bottom-color:var(--ink)}
+.jp .ck-code-row{display:flex;gap:6px;margin-top:10px}
+.jp .ck-code-row input{flex:1;min-width:0;background:transparent;border:1px solid var(--line2);color:var(--ink);padding:7px 9px;
+  font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.08em;outline:none}
+.jp .ck-code-row input:focus{border-color:var(--ink)}
+.jp .ck-code-row input::placeholder{color:var(--faint);letter-spacing:.04em}
+.jp .ck-code-row button{background:transparent;border:1px solid var(--line2);color:var(--mute);padding:0 11px;cursor:pointer;
+  font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
+.jp .ck-code-row button:hover:not(:disabled){color:var(--ink);border-color:var(--ink)}
+.jp .ck-code-row button:disabled{opacity:.45;cursor:not-allowed}
+.jp .ck-applied{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px}
+.jp .ck-applied code{font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.08em;color:var(--brand);overflow:hidden;text-overflow:ellipsis}
+.jp .ck-applied button{background:transparent;border:1px solid var(--line2);color:var(--faint);cursor:pointer;padding:3px 8px;
+  font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.1em}
 .jp .ck-applied button:hover{color:var(--ink);border-color:var(--ink)}
-.jp .ck-err{font-size:12.5px;color:#d76b5a;padding-top:8px}
-.jp .ck-pick{border-top:1px solid var(--line2);padding:18px 24px 22px}
-.jp .ck-pick-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
-.jp .ck-pick-head h3{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.2em;text-transform:uppercase;color:var(--ink);margin:0;font-weight:400}
-.jp .ck-pick-head span{font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.1em;color:var(--faint)}
-.jp .ck-search{width:100%;background:transparent;border:1px solid var(--line2);color:var(--ink);padding:9px 11px;margin-bottom:10px;
-  font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.04em;outline:none}
-.jp .ck-search:focus{border-color:var(--ink)}
-.jp .ck-search::placeholder{color:var(--faint)}
-.jp .ck-scroll{max-height:330px;overflow-y:auto;margin:0 -6px;padding:0 6px;scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
-.jp .ck-scroll::-webkit-scrollbar{width:6px}
-.jp .ck-scroll::-webkit-scrollbar-thumb{background:var(--line2)}
-.jp .ck-group{font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint);margin:14px 0 8px}
-.jp .ck-group:first-child{margin-top:0}
-.jp .ck-coins{display:grid;grid-template-columns:1fr 1fr;gap:6px}
-.jp .ck-coin{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--line);background:transparent;
+.jp .ck-err{margin:8px 0 0;font-size:12px;line-height:1.5;color:#c96450}
+.jp .ck-pay{padding:20px}
+.jp .ck-pay-head{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:12px}
+.jp .ck-pay-head h2{font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;
+  color:var(--ink);margin:0;font-weight:400}
+.jp .ck-refresh{font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);
+  background:transparent;border:1px solid var(--line2);padding:4px 9px;cursor:pointer;transition:color .15s,border-color .15s}
+.jp .ck-refresh:hover:not(:disabled){color:var(--ink);border-color:var(--ink)}
+.jp .ck-refresh:disabled{opacity:.55;cursor:default}
+.jp .ck-chips{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+.jp .ck-chip{display:flex;align-items:center;gap:8px;padding:9px 10px;border:1px solid var(--line);background:transparent;
   color:var(--mute);cursor:pointer;text-align:left;transition:border-color .15s,color .15s,background .15s}
-.jp .ck-coin:hover:not(:disabled){color:var(--ink);border-color:var(--line2)}
-.jp .ck-coin:disabled{opacity:.38;cursor:not-allowed}
-.jp .ck-coin:disabled em{text-decoration:line-through;text-decoration-color:var(--faint)}
-.jp .ck-coin[aria-pressed="true"]{color:var(--ink);border-color:var(--ink);background:rgba(255,255,255,.045)}
-.jp .ck-coin em{font-style:normal;display:block;font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.05em;line-height:1.2}
-.jp .ck-coin small{display:block;font-family:'Geist Mono',monospace;font-size:9.5px;letter-spacing:.08em;color:var(--faint);
-  margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:88px}
-.jp .ck-note-inline{margin:26px 0 0;font-size:13px;line-height:1.7;color:var(--faint);max-width:46ch}
-.jp .ck-evm{margin:10px 0 0;font-size:11.5px;line-height:1.55;color:var(--faint)}
-.jp .ck-evm b{color:var(--mute);font-weight:400}
-.jp .ck-cta{border-top:1px solid var(--line2);padding:20px 24px 24px}
-.jp .ck-cta .btn{width:100%;justify-content:center;text-align:center}
-.jp .ck-fine{display:flex;align-items:center;justify-content:center;gap:7px;margin:13px 0 0;font-size:11.5px;color:var(--faint);text-align:center}
-.jp .ck-fine svg{flex:none}
-.jp .ck-note{padding:16px 24px;border-top:1px solid var(--line2);font-size:12.5px;line-height:1.6;color:var(--mute)}
-.jp .ck-note b{color:var(--ink);font-weight:400}
-.jp .ck-qr{display:grid;place-items:center;padding:24px;border-bottom:1px solid var(--line2)}
-.jp .ck-qr div{background:#fff;padding:12px;line-height:0}
-.jp .ck-qr img{width:186px;height:186px;image-rendering:pixelated}
-.jp .ck-send{padding:20px 24px;border-bottom:1px solid var(--line2)}
-.jp .ck-send-k{font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint);margin:0}
-.jp .ck-send-v{display:flex;align-items:center;gap:10px;margin-top:10px;font-family:'Geist Pixel',monospace;font-size:26px;line-height:1.1;letter-spacing:-.01em}
-.jp .ck-send-v small{font-family:'Geist Mono',monospace;font-size:11.5px;color:var(--faint);letter-spacing:.06em;margin-left:auto}
-.jp .ck-addr{padding:18px 24px;border-bottom:1px solid var(--line2)}
-.jp .ck-addr code{display:block;margin-top:10px;font-family:'Geist Mono',monospace;font-size:12.5px;line-height:1.65;color:var(--ink);word-break:break-all}
-.jp .ck-addr-row{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
-.jp .ck-mini{background:transparent;border:1px solid var(--line2);color:var(--mute);cursor:pointer;padding:6px 10px;flex:none;
-  font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.12em;text-transform:uppercase;transition:color .15s,border-color .15s}
-.jp .ck-mini:hover{color:var(--ink);border-color:var(--ink)}
-.jp .ck-meta{padding:4px 24px 8px}
-.jp .ck-poll{display:flex;align-items:center;gap:9px;padding:16px 24px;border-top:1px solid var(--line2);
-  font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.1em;color:var(--faint)}
-.jp .ck-dot{width:6px;height:6px;border-radius:50%;background:var(--brand);animation:ck-pulse 1.8s ease-in-out infinite}
-@keyframes ck-pulse{0%,100%{opacity:.25;transform:scale(.85)}50%{opacity:1;transform:scale(1)}}
-.jp .ck-actions{display:flex;gap:8px;padding:16px 24px 22px;border-top:1px solid var(--line2)}
-.jp .ck-actions .btn{flex:1;justify-content:center;padding-left:0;padding-right:0}
-.jp .ck-skel{padding:44px 24px;display:grid;gap:12px;justify-items:center;text-align:center}
-.jp .ck-skel p{margin:0;font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.1em;color:var(--faint)}
-.jp .ck-bar{width:100%;height:2px;background:var(--line2);overflow:hidden;margin-top:6px}
-.jp .ck-bar i{display:block;height:100%;width:40%;background:var(--ink);animation:ck-slide 1.3s ease-in-out infinite}
-@keyframes ck-slide{0%{transform:translateX(-100%)}100%{transform:translateX(350%)}}
-
-
-/* pricing vocabulary this page reuses (owned by pricing, mirrored here) */
-.jp .pg-head{display:flex;justify-content:space-between;align-items:flex-end;gap:32px;flex-wrap:wrap}
-.jp .pg-title{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(38px,5vw,62px);line-height:1.22;margin:0;max-width:18ch}
-.jp .pg-note{font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.06em;color:var(--faint);margin-top:16px}
-.jp .sectitle{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(30px,3.8vw,48px);line-height:1.22;margin:10px 0 0}
-.jp .lede{color:var(--mute);font-size:15.5px;line-height:1.75;max-width:56ch;margin:16px 0 0}
-.jp .paygrid{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:0;border:1px solid var(--line2);margin-top:44px}
-.jp .paygrid>div{padding:44px}
-.jp .paygrid>div+div{border-left:1px solid var(--line2);display:flex;flex-direction:column;gap:22px;justify-content:space-between}
-.jp .paygrid h3{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(24px,2.8vw,34px);line-height:1.3;margin:0 0 14px}
-.jp .paygrid p{color:var(--mute);font-size:15px;line-height:1.75;max-width:44ch;margin:0}
-.jp .paygrid p b{color:var(--ink);font-weight:500}
-.jp .pay-k{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
-.jp .coins{display:flex;flex-wrap:wrap;gap:8px}
-.jp .coin{border:1px solid var(--line);padding:11px 15px;font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.1em;color:var(--mute)}
-@media(max-width:900px){
-  .jp .paygrid{grid-template-columns:1fr}
-  .jp .paygrid>div{padding:28px}
-  .jp .paygrid>div+div{border-left:0;border-top:1px solid var(--line2)}
-}
-
-/* success: the receipt tears along its perforation */
-.jp .ck-done{padding:88px 0 0}
-.jp .ck-done-head{text-align:center;max-width:640px;margin:0 auto}
-.jp .ck-done-head h1{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(34px,4.4vw,54px);line-height:1.18;margin:14px 0 0}
-.jp .ck-done-head p{color:var(--mute);font-size:15.5px;line-height:1.7;margin:14px 0 0}
-.jp .ck-receipt{display:block;width:100%;max-width:540px;margin:48px auto 0;position:relative}
-.jp .ck-receipt-half{display:block;width:100%;background:#0b0c0b;border:1px solid var(--line2)}
-.jp .ck-receipt-top{padding:26px 28px 20px;border-bottom:0;transition:transform .95s cubic-bezier(.16,1,.3,1),box-shadow .95s cubic-bezier(.16,1,.3,1)}
-.jp .ck-receipt-bot{padding:32px 28px 26px;position:relative;transition:transform .95s cubic-bezier(.16,1,.3,1),box-shadow .95s cubic-bezier(.16,1,.3,1)}
-.jp .ck-receipt-seam{position:relative;border-top:1px dashed rgba(232,231,225,.3);transition:border-color .4s}
-.jp .ck-receipt-seam::before,.jp .ck-receipt-seam::after{content:'';position:absolute;top:-9px;width:18px;height:18px;border-radius:50%;
-  background:var(--bg);border:1px solid var(--line2)}
-.jp .ck-receipt-seam::before{left:-10px}
-.jp .ck-receipt-seam::after{right:-10px}
-.jp .ck-receipt.split .ck-receipt-top{transform:translateY(-14px) rotate(-.55deg);box-shadow:0 28px 64px rgba(0,0,0,.6)}
-.jp .ck-receipt.split .ck-receipt-bot{transform:translateY(14px) rotate(.55deg);box-shadow:0 28px 64px rgba(0,0,0,.6)}
-.jp .ck-receipt.split .ck-receipt-seam{border-color:transparent}
-.jp .ck-receipt-head{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
-.jp .ck-receipt-brand{display:flex;align-items:center;gap:9px;color:var(--ink);font-size:14px;letter-spacing:-.01em}
-.jp .ck-receipt-brand b{font-weight:500}
-.jp .ck-receipt-ref{font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.14em;color:var(--faint);text-align:right;line-height:1.7}
-.jp .ck-receipt-plan{display:flex;align-items:baseline;justify-content:space-between;gap:16px;margin-top:26px}
-.jp .ck-receipt-plan b{font-family:'Geist Pixel',monospace;font-weight:400;font-size:26px;line-height:1.1}
-.jp .ck-receipt-plan span{font-family:'Geist Mono',monospace;font-size:11.5px;color:var(--faint);letter-spacing:.06em}
-.jp .ck-receipt-line{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:11px 0;
-  border-top:1px solid var(--line);font-size:13px;color:var(--faint)}
-.jp .ck-receipt-line b{color:var(--ink);font-weight:400;font-family:'Geist Mono',monospace;font-size:12.5px}
-.jp .ck-receipt-total{display:flex;align-items:flex-end;justify-content:space-between;padding-top:14px;border-top:1px solid var(--line2);margin-top:6px}
-.jp .ck-receipt-total span{font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
-.jp .ck-receipt-total b{font-family:'Geist Pixel',monospace;font-weight:400;font-size:32px;line-height:1;letter-spacing:-.02em}
-.jp .ck-receipt-stamp{position:absolute;left:50%;top:0;z-index:2;background:#0b0c0b;border:1.5px solid var(--brand);
-  color:var(--brand);padding:8px 18px;font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.3em;
-  text-transform:uppercase;transform:translate(-50%,-50%) rotate(-7deg) scale(.8);opacity:0;
-  transition:opacity .5s .6s,transform .5s .6s}
+.jp .ck-chip:hover:not(:disabled){color:var(--ink);border-color:var(--line2)}
+.jp .ck-chip:disabled{opacity:.4;cursor:not-allowed}
+.jp .ck-chip:disabled em{text-decoration:line-through;text-decoration-color:var(--faint)}
+.jp .ck-chip[aria-pressed="true"]{color:var(--ink);border-color:var(--ink);background:rgba(255,255,255,.045)}
+.jp .ck-chip.paused{opacity:.62}
+.jp .ck-chip.paused::after{content:'';width:5px;height:5px;border-radius:50%;background:#c96450;margin-left:auto;flex:none}
+.jp .ck-chip em{font-style:normal;font-family:'Geist Mono',monospace;font-size:11.5px;letter-spacing:.05em}
+.jp .ck-select{margin-top:8px;width:100%;background:transparent;border:1px solid var(--line2);color:var(--ink);padding:9px 10px;
+  font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.03em;cursor:pointer}
+.jp .ck-select:focus{outline:none;border-color:var(--ink)}
+.jp .ck-status{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;
+  font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.06em;color:var(--faint)}
+.jp .ck-paused{margin:10px 0 0;padding:9px 11px;border:1px solid rgba(215,120,90,.35);font-size:12px;line-height:1.55;color:var(--ink)}
+.jp .ck-cta{margin-top:18px}
+.jp .ck-cta .btn{width:100%;justify-content:center}
+.jp .ck-fine{display:flex;align-items:center;justify-content:center;gap:6px;margin:10px 0 0;font-size:11px;color:var(--faint);text-align:center}
+.jp .ck-qr-skel{width:180px;height:180px;background:linear-gradient(100deg,#f2f2f2,#fafafa,#f2f2f2);background-size:200% 100%;animation:ckbar 1.2s linear infinite}
+.jp .ck-qr-fallback{margin:0;max-width:180px;text-align:center;font-size:11.5px;color:#111}
+.jp .ck-await{display:grid;grid-template-columns:232px minmax(0,1fr);border:1px solid var(--line2);position:relative}
+.jp .ck-await-qr{display:grid;place-items:center;padding:20px;border-right:1px solid var(--line2)}
+.jp .ck-await-qr img{display:block;width:180px;height:180px;background:#fff;padding:8px}
+.jp .ck-await-body{display:flex;flex-direction:column;gap:12px;padding:20px;min-width:0}
+.jp .ck-k{margin:0;font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+.jp .ck-amount{display:flex;align-items:center;gap:8px;font-family:'Geist Pixel',monospace;font-size:22px;letter-spacing:-.01em}
+.jp .ck-amount small{font-family:'Geist Mono',monospace;font-size:11px;color:var(--faint)}
+.jp .ck-addr{display:flex;align-items:center;gap:10px;border:1px solid var(--line2);padding:9px 11px;min-width:0}
+.jp .ck-addr code{flex:1;min-width:0;font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.02em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.jp .ck-addr button{flex:none;background:transparent;border:1px solid var(--line2);color:var(--mute);cursor:pointer;padding:4px 9px;
+  font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.1em;text-transform:uppercase}
+.jp .ck-addr button:hover{color:var(--ink);border-color:var(--ink)}
+.jp .ck-poll{display:flex;align-items:center;gap:7px;font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.06em;color:var(--mute)}
+.jp .ck-dot{width:5px;height:5px;border-radius:50%;background:var(--brand);animation:ckpulse 1.8s ease-in-out infinite}
+@keyframes ckpulse{0%,100%{opacity:1}50%{opacity:.25}}
+.jp .ck-actions{display:flex;gap:8px;margin-top:2px}
+.jp .ck-actions .btn{flex:1;justify-content:center}
+.jp .ck-shield-note{margin:0;font-size:10.5px;line-height:1.5;color:var(--faint)}
+.jp .ck-skel{padding:44px 24px;display:grid;gap:14px;justify-items:center;border:1px solid var(--line2)}
+.jp .ck-skel p{margin:0;font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.1em;color:var(--faint)}
+.jp .ck-bar{width:min(240px,72%);height:2px;background:var(--line2);overflow:hidden}
+.jp .ck-bar i{display:block;height:100%;width:35%;background:var(--ink);animation:ckbar 1.1s ease-in-out infinite}
+@keyframes ckbar{0%{transform:translateX(-100%)}100%{transform:translateX(320%)}}
+.jp .pg-shield{position:relative;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-user-drag:none}
+.jp .pg-veil{position:absolute;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:7px;
+  border:0;background:rgba(250,250,249,.95);backdrop-filter:blur(12px);color:var(--ink);font:inherit;cursor:pointer;text-align:center;padding:20px}
+.jp .pg-veil span{font-size:13px}
+.jp .pg-veil small{font-size:11.5px;line-height:1.5;color:var(--mute);max-width:28ch}
+.jp .pg-notice{position:absolute;left:10px;right:10px;bottom:10px;z-index:6;margin:0;padding:8px 11px;background:#111;color:#fff;
+  font-size:11.5px;line-height:1.45;text-align:center}
+.jp .ck-done{padding:80px 0 90px}
+.jp .ck-done-head{text-align:center;max-width:520px;margin:0 auto}
+.jp .ck-done-head h1{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(30px,4vw,44px);line-height:1.08;letter-spacing:-.02em;margin:14px 0 0}
+.jp .ck-done-head p{font-size:14.5px;line-height:1.65;color:var(--mute);margin:14px 0 0}
+.jp .ck-receipt{position:relative;width:min(430px,100%);margin:44px auto 0;border:1px solid var(--line2);overflow:hidden}
+.jp .ck-receipt-half{padding:22px 26px;transition:transform .6s ease}
+.jp .ck-receipt-top{background:#0b0c0b;border-bottom:1px dashed var(--line2);transform:translateY(0)}
+.jp .ck-receipt.split .ck-receipt-top{transform:translateY(-2px)}
+.jp .ck-receipt-bot{background:#0b0c0b;transform:translateY(0)}
+.jp .ck-receipt.split .ck-receipt-bot{transform:translateY(2px)}
+.jp .ck-receipt-seam{height:1px;background:transparent}
+.jp .ck-receipt-head{display:flex;align-items:flex-start;justify-content:space-between;gap:14px}
+.jp .ck-receipt-brand{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:var(--ink)}
+.jp .ck-receipt-ref{font-family:'Geist Mono',monospace;font-size:9.5px;line-height:1.7;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);text-align:right}
+.jp .ck-receipt-plan{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:20px}
+.jp .ck-receipt-plan b{font-family:'Geist Pixel',monospace;font-weight:400;font-size:24px;letter-spacing:-.01em}
+.jp .ck-receipt-plan span{font-family:'Geist Mono',monospace;font-size:10.5px;color:var(--faint);letter-spacing:.08em}
+.jp .ck-receipt-line{display:flex;align-items:baseline;justify-content:space-between;gap:14px;padding:10px 0;
+  border-top:1px solid var(--line);font-size:12.5px;color:var(--faint)}
+.jp .ck-receipt-line b{color:var(--ink);font-weight:400;font-family:'Geist Mono',monospace;font-size:12px}
+.jp .ck-receipt-total{display:flex;align-items:flex-end;justify-content:space-between;padding-top:12px;border-top:1px solid var(--line2);margin-top:4px}
+.jp .ck-receipt-total span{font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+.jp .ck-receipt-total b{font-family:'Geist Pixel',monospace;font-weight:400;font-size:28px;line-height:1;letter-spacing:-.02em}
+.jp .ck-receipt-stamp{position:absolute;left:50%;top:0;z-index:2;background:#0b0c0b;border:1.5px solid var(--brand);color:var(--brand);
+  padding:7px 16px;font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.3em;text-transform:uppercase;
+  transform:translate(-50%,-50%) rotate(-7deg) scale(.8);opacity:0;transition:opacity .5s .6s,transform .5s .6s}
 .jp .ck-receipt.split .ck-receipt-stamp{opacity:1;transform:translate(-50%,-50%) rotate(-7deg) scale(1)}
-.jp .ck-receipt-foot{margin-top:22px;text-align:center;font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.1em;color:var(--faint)}
-.jp .ck-done-actions{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:34px}
+.jp .ck-receipt-foot{margin-top:18px;text-align:center;font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.1em;color:var(--faint)}
+.jp .ck-done-actions{display:flex;gap:9px;justify-content:center;flex-wrap:wrap;margin-top:30px}
 @media (prefers-reduced-motion:reduce){
   .jp .ck-receipt-top,.jp .ck-receipt-bot{transition:none}
-  .jp .ck-receipt.split .ck-receipt-top,.jp .ck-receipt.split .ck-receipt-bot{transform:none}
   .jp .ck-dot{animation:none;opacity:1}
   .jp .ck-bar i{animation:none;width:100%}
+  .jp .ck-qr-skel{animation:none}
 }
-@media(max-width:980px){
-  .jp .ck-grid{grid-template-columns:1fr}
-  /* on a phone the payment sheet comes first: the recap is inside it anyway */
-  .jp .ck-side{border-left:0;border-top:1px solid var(--line2);position:static;order:1}
-  .jp .ck-main{order:2;border-top:1px solid var(--line2)}
-  .jp .ck-main{padding:28px}
-  .jp .ck-scroll{max-height:none}
-  .jp .ck-steps{grid-template-columns:1fr}
-  .jp .ck-step+.ck-step{border-left:0;border-top:1px solid var(--line2)}
+@media(max-width:820px){
+  .jp .ck-sheet{grid-template-columns:1fr}
+  .jp .ck-sum{border-right:0;border-bottom:1px solid var(--line2)}
+  .jp .ck-await{grid-template-columns:1fr}
+  .jp .ck-await-qr{border-right:0;border-bottom:1px solid var(--line2)}
 }
-@media(max-width:560px){
-  .jp .ck-coins{grid-template-columns:1fr}
-  .jp .ck-receipt-top,.jp .ck-receipt-bot{padding-left:20px;padding-right:20px}
+@media(max-width:480px){
+  .jp .ck{padding-top:24px}
+  .jp .ck-chips{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .jp .ck-top h1{display:none}
 }
 `;
 
@@ -292,8 +232,10 @@ export default function CheckoutPage() {
   const [discountError, setDiscountError] = useState('');
   const [redeeming, setRedeeming] = useState(false);
   const [coins, setCoins] = useState<PaygateCoin[]>([]);
+  const [checkedAt, setCheckedAt] = useState<number | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [coinId, setCoinId] = useState('');
-  const [search, setSearch] = useState('');
+  const [codeOpen, setCodeOpen] = useState(false);
   const [pay, setPay] = useState<PaygateAddress | null>(null);
   const [orderId, setOrderId] = useState('');
   const [checking, setChecking] = useState(false);
@@ -340,19 +282,28 @@ export default function CheckoutPage() {
     }
   }, [sessionId, status, planId, billing, user?.id]);
 
+  const loadCoins = useCallback(async (force = false) => {
+    if (force) setRefreshing(true);
+    try {
+      const catalogue = await listPaygateCoins(force);
+      setCoins(catalogue.coins);
+      setCheckedAt(catalogue.checkedAt);
+      setCoinId((current) => {
+        const payable = (c: { id: string; available?: boolean }) => c.available !== false;
+        if (current && catalogue.coins.some((c) => c.id === current && payable(c))) return current;
+        return (catalogue.coins.find(payable) || catalogue.coins[0])?.id || '';
+      });
+    } catch {
+      setCoins([]);
+    } finally {
+      if (force) setRefreshing(false);
+    }
+  }, []);
+
   useEffect(() => {
     if (!user || finalAmount === 0) return;
-    listPaygateCoins()
-      .then((list) => {
-        setCoins(list);
-        setCoinId((current) => {
-          const payable = (c: { id: string; available?: boolean }) => c.available !== false;
-          if (current && list.some((c) => c.id === current && payable(c))) return current;
-          return (list.find(payable) || list[0])?.id || '';
-        });
-      })
-      .catch(() => setCoins([]));
-  }, [user, finalAmount]);
+    void loadCoins(false);
+  }, [user, finalAmount, loadCoins]);
 
   useEffect(() => {
     if (status !== 'awaiting' || !orderId || !user) return;
@@ -377,24 +328,15 @@ export default function CheckoutPage() {
   }, [status]);
 
   const groups = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    const filtered = coins.filter((c) => {
-      if (!q) return true;
-      return (
-        c.ticker.toLowerCase().includes(q) ||
-        c.coin.toLowerCase().includes(q) ||
-        (NETWORK_LABEL[c.network] || c.network).toLowerCase().includes(q)
-      );
-    });
     const map = new Map<string, PaygateCoin[]>();
-    for (const c of filtered) {
+    for (const c of coins) {
       const label = NETWORK_LABEL[c.network] || c.network.toUpperCase();
       const list = map.get(label) || [];
       list.push(c);
       map.set(label, list);
     }
     return Array.from(map.entries());
-  }, [coins, search]);
+  }, [coins]);
 
   async function applyDiscountCode() {
     if (!discountCode.trim()) return;
@@ -474,30 +416,16 @@ export default function CheckoutPage() {
       });
       setPay(intent);
       setStatus('awaiting');
-    } catch (err: any) {
-      // Some coins cannot mint a receiving address right now; hand the order to
-      // PayGate's hosted page instead of dead-ending the customer.
-      console.warn('PayGate address minting failed, falling back to hosted mode:', err);
-      try {
-        const hosted = await createPaygateHosted({ orderId: reference, amountUsd: finalAmount });
-        window.location.assign(hosted.url);
-      } catch (hostedError: any) {
-        setError(hostedError.message || 'Could not reach the payment provider.');
-        setStatus('error');
+    } catch (err: unknown) {
+      const paused = err instanceof PaygateError && err.code === 'GATEWAY_PAUSED';
+      if (paused) {
+        // The gateway stopped minting addresses for this network. Re-read the
+        // catalogue so the picker reflects reality instead of retrying blindly.
+        void loadCoins(true);
+        setError(err.message);
+      } else {
+        setError(err instanceof Error ? err.message : 'Could not reach the payment provider.');
       }
-    }
-  }
-
-  async function startHosted() {
-    if (!user) return;
-    setStatus('creating');
-    try {
-      const reference = `${planId}_${billing}_${user.id}_${Date.now()}`;
-      setOrderId(reference);
-      const hosted = await createPaygateHosted({ orderId: reference, amountUsd: finalAmount });
-      window.location.assign(hosted.url);
-    } catch (err: any) {
-      setError(err.message || 'Could not reach the payment provider.');
       setStatus('error');
     }
   }
@@ -554,7 +482,6 @@ export default function CheckoutPage() {
     );
   }
 
-  const features = FEATURES[planId] || [];
   const totalLabel = finalAmount === 0 ? 'Free' : `$${finalAmount}`;
   const totalSuffix = finalAmount === 0 ? '' : PER[billing as 'weekly'] || '';
 
@@ -648,8 +575,13 @@ export default function CheckoutPage() {
     );
   }
 
-  const step = status === 'awaiting' ? 2 : 1;
-  const selectedIsEvm = selected ? EVM_NETWORKS.has(selected.network) : false;
+  const payable = coins.filter((c) => c.available !== false);
+  const majors = POPULAR_IDS
+    .map((id) => coins.find((c) => c.id === id))
+    .filter((c): c is PaygateCoin => Boolean(c))
+    .filter((c, i, all) => all.findIndex((o) => o.ticker === c.ticker) === i)
+    .slice(0, 8);
+  const gatewayDown = coins.length > 0 && payable.length === 0;
 
   return (
     <div className="jp">
@@ -658,358 +590,254 @@ export default function CheckoutPage() {
       <DocTitle t="Checkout" />
       {header}
 
-      <main>
-        <section className="ck-hero">
-          <div className="wrap">
-            <p className="sectag">// Checkout //</p>
-            <div className="pg-head">
-              <h1 className="pg-title">Settle it on-chain.</h1>
-            </div>
-            <p className="pg-note">
-              No card, no signup with the gateway · pick a coin, send the amount, the plan activates itself
-            </p>
+      <main className="ck">
+        <div className="ck-wrap">
+          <div className="ck-top">
+            <Link to="/pricing">Plans</Link>
+            <h1>Checkout</h1>
+            <span className="ck-top-total">
+              {totalLabel}
+              {totalSuffix && <small>{totalSuffix}</small>}
+            </span>
+          </div>
 
-            <div className="ck-grid">
-              <div className="ck-main">
-                <p className="ck-eyebrow">{finalAmount === 0 ? 'Included' : 'You are buying'}</p>
-                <div className="ck-tier">
-                  <span style={{ color: 'var(--brand)' }}>{TIER_MARK[meta.tier]}</span>
-                  <div>
-                    <h2>{meta.name}</h2>
-                    <p className="ck-tier-sub">{meta.blurb} · {BILLING_LABEL[billing] || 'Monthly'} billing</p>
-                  </div>
-                </div>
-
-                <div className="ck-price">
-                  <b>{totalLabel}</b>
-                  {totalSuffix && <small>{totalSuffix}</small>}
-                </div>
-
-                <ul className="ck-incl">
-                  {features.map((f) => (
-                    <li key={f}>
-                      <i>+</i>
-                      <span>{f}</span>
-                    </li>
-                  ))}
-                </ul>
-
-                <div className="ck-steps">
-                  <div className={`ck-step${step >= 1 ? ' on' : ''}`}>
-                    <b>01</b>
-                    <span>Choose the coin you want to spend.</span>
-                  </div>
-                  <div className={`ck-step${step >= 2 ? ' on' : ''}`}>
-                    <b>02</b>
-                    <span>Send the exact amount to your own address.</span>
-                  </div>
-                  <div className="ck-step">
-                    <b>03</b>
-                    <span>The plan turns on when the chain confirms.</span>
-                  </div>
-                </div>
-
-                <p className="ck-note-inline">
-                  Your subscription starts the moment the chain confirms. Cancel anytime, no lock-in.
-                </p>
+          {status === 'creating' ? (
+            <div className="ck-skel" role="status" aria-live="polite">
+              <p>Reserving a {ticker} address…</p>
+              <div className="ck-bar">
+                <i />
               </div>
+            </div>
+          ) : status === 'awaiting' && pay ? (
+            <PaymentGuard active hint="Hidden while the window is unfocused. Click to show it again.">
+              <div className="ck-await">
+                <div className="ck-await-qr">
+                  <PaymentQr value={pay.address} size={180} />
+                </div>
+                <div className="ck-await-body">
+                  <p className="ck-k">Send exactly</p>
+                  <div className="ck-amount">
+                    <CryptoMark ticker={pay.ticker} size={22} />
+                    {formatCoinAmount(pay.amountCoin, pay.ticker)}
+                    <small>${pay.amountUsd.toFixed(2)}</small>
+                  </div>
 
-              <aside className="ck-side" aria-label="Order">
-                <div className="ck-side-head">
-                  <h2>{status === 'awaiting' ? 'Send payment' : 'Order'}</h2>
-                  <span>{status === 'awaiting' ? '02 / 03' : '01 / 03'}</span>
+                  <div>
+                    <p className="ck-k" style={{ marginBottom: 6 }}>
+                      To this address · {NETWORK_LABEL[pay.network] || pay.network}
+                    </p>
+                    <div className="ck-addr">
+                      <code>{pay.address}</code>
+                      <button type="button" onClick={() => copy(pay.address, 'address')}>
+                        {copied === 'address' ? 'Copied' : 'Copy'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="ck-poll">
+                    <span className="ck-dot" />
+                    Watching the chain · #{orderId.slice(-10)}
+                  </div>
+
+                  <div className="ck-actions">
+                    <button type="button" className="btn btn-d" onClick={checkPayment} disabled={checking}>
+                      {checking ? 'Checking…' : 'Check now'}
+                    </button>
+                    <button
+                      type="button"
+                      className="btn btn-d"
+                      onClick={() => {
+                        setStatus('idle');
+                        setPay(null);
+                        setOrderId('');
+                      }}
+                    >
+                      Change coin
+                    </button>
+                  </div>
+
+                  <p className="ck-shield-note">
+                    Screen capture, printing and saving are blocked while this is on screen. Send only{' '}
+                    {pay.ticker.toUpperCase()} on {(NETWORK_LABEL[pay.network] || pay.network).toUpperCase()}.
+                  </p>
+                </div>
+              </div>
+            </PaymentGuard>
+          ) : (
+            <div className="ck-sheet">
+              <div className="ck-sum">
+                <div className="ck-line">
+                  <span>Plan</span>
+                  <b>{meta.name} · {BILLING_LABEL[billing] || 'Monthly'}</b>
+                </div>
+                {discountResult && discountResult.price > 0 && (
+                  <>
+                    <div className="ck-line">
+                      <span>Original</span>
+                      <b>${discountResult.original_amount}</b>
+                    </div>
+                    <div className="ck-line">
+                      <span>Discount</span>
+                      <b className="neg">−{discountResult.discount_percent}%</b>
+                    </div>
+                  </>
+                )}
+                <div className="ck-line ck-line-total">
+                  <span>Total</span>
+                  <b>
+                    {totalLabel}
+                    {totalSuffix && <small>{totalSuffix}</small>}
+                  </b>
                 </div>
 
                 {adminFree && (
-                  <div className="ck-note">
-                    <b>Admin:</b> Supporter+ Weekly is free on this account — no payment step.
-                  </div>
+                  <p className="ck-err" style={{ color: 'var(--brand)' }}>
+                    Admin account — free, no payment step.
+                  </p>
                 )}
 
-                {status === 'idle' || status === 'error' ? (
-                  <>
-                    <div className="ck-sum">
-                      <div className="ck-row">
-                        <span>Plan</span>
-                        <b>{meta.name}</b>
-                      </div>
-                      <div className="ck-row">
-                        <span>Billing</span>
-                        <b>{BILLING_LABEL[billing] || 'Monthly'}</b>
-                      </div>
-                      {discountResult && discountResult.price > 0 && (
-                        <>
-                          <div className="ck-row">
-                            <span>Original</span>
-                            <b>${discountResult.original_amount}</b>
-                          </div>
-                          <div className="ck-row">
-                            <span>Discount</span>
-                            <b className="neg">-{discountResult.discount_percent}%</b>
-                          </div>
-                        </>
-                      )}
-                      <div className="ck-total">
-                        <span>Total</span>
-                        <b>
-                          {totalLabel}
-                          {totalSuffix && <small>{totalSuffix}</small>}
-                        </b>
-                      </div>
-                    </div>
-
-                    <div className="ck-code">
-                      <label htmlFor="ck-code">Discount code</label>
-                      {!discountResult ? (
-                        <div className="ck-code-row">
-                          <input
-                            id="ck-code"
-                            placeholder="Enter code"
-                            value={discountCode}
-                            onChange={(e) => setDiscountCode(e.target.value.toUpperCase())}
-                            onKeyDown={(e) => e.key === 'Enter' && applyDiscountCode()}
-                            autoComplete="off"
-                            spellCheck={false}
-                          />
-                          <button
-                            type="button"
-                            className="apply"
-                            onClick={applyDiscountCode}
-                            disabled={discountLoading || !discountCode.trim()}
-                          >
-                            {discountLoading ? '…' : 'Apply'}
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="ck-applied">
-                          <code>{discountResult.code}</code>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setDiscountResult(null);
-                              setDiscountCode('');
-                              setDiscountError('');
-                            }}
-                          >
-                            Remove
-                          </button>
-                        </div>
-                      )}
-                      {discountError && <p className="ck-err">{discountError}</p>}
-                    </div>
-
-                    {finalAmount > 0 && (
-                      <div className="ck-pick">
-                        <div className="ck-pick-head">
-                          <h3>Pay with</h3>
-                          <span>{coins.length ? `${coins.length} coins` : 'loading'}</span>
-                        </div>
-
-                        {coins.length > 8 && (
-                          <input
-                            className="ck-search"
-                            placeholder="Search coin or network"
-                            value={search}
-                            onChange={(e) => setSearch(e.target.value)}
-                            spellCheck={false}
-                            autoComplete="off"
-                            aria-label="Search coins"
-                          />
-                        )}
-
-                        <div className="ck-scroll">
-                          {groups.map(([label, list]) => (
-                            <div key={label}>
-                              <p className="ck-group">{label}</p>
-                              <div className="ck-coins" role="group" aria-label={label}>
-                                {list.map((c) => {
-                                  const off = c.available === false;
-                                  return (
-                                    <button
-                                      key={c.id}
-                                      type="button"
-                                      className="ck-coin"
-                                      aria-pressed={c.id === coinId}
-                                      aria-disabled={off}
-                                      disabled={off}
-                                      title={off ? 'Temporarily unavailable at the gateway' : undefined}
-                                      onClick={() => setCoinId(c.id)}
-                                    >
-                                      <CryptoMark ticker={c.ticker} logo={c.logo} size={20} />
-                                      <span style={{ minWidth: 0 }}>
-                                        <em>{c.ticker.toUpperCase()}</em>
-                                        <small>{off ? 'Unavailable' : NETWORK_LABEL[c.network] || c.network}</small>
-                                      </span>
-                                    </button>
-                                  );
-                                })}
-                              </div>
-                            </div>
-                          ))}
-                          {!groups.length && (
-                            <p className="ck-group" style={{ textTransform: 'none', letterSpacing: '.02em' }}>
-                              {coins.length ? 'No coin matches that search.' : 'Fetching the coin list…'}
-                            </p>
-                          )}
-                        </div>
-
-                        {selectedIsEvm && (
-                          <p className="ck-evm">
-                            <b>One address, every EVM chain.</b> Ethereum, BNB Chain, Polygon, Arbitrum,
-                            Base, Optimism, Avalanche, Linea and Monad all receive at the same 0x address.
-                          </p>
-                        )}
-                      </div>
-                    )}
-
-                    {status === 'error' && <div className="ck-note" role="alert">{error}</div>}
-
-                    <div className="ck-cta">
-                      <button
-                        type="button"
-                        className="btn btn-w"
-                        onClick={startPayment}
-                        disabled={redeeming || (finalAmount > 0 && !selected)}
-                      >
-                        {redeeming
-                          ? 'Activating…'
-                          : finalAmount === 0
-                            ? 'Activate free'
-                            : `Pay $${finalAmount} in ${ticker}`}
+                {!discountResult ? (
+                  codeOpen ? (
+                    <div className="ck-code-row">
+                      <input
+                        aria-label="Discount code"
+                        placeholder="Code"
+                        value={discountCode}
+                        onChange={(e) => setDiscountCode(e.target.value.toUpperCase())}
+                        onKeyDown={(e) => e.key === 'Enter' && applyDiscountCode()}
+                        autoComplete="off"
+                        spellCheck={false}
+                        autoFocus
+                      />
+                      <button type="button" onClick={applyDiscountCode} disabled={discountLoading || !discountCode.trim()}>
+                        {discountLoading ? '…' : 'Apply'}
                       </button>
-                      {finalAmount > 0 && (
-                        <button
-                          type="button"
-                          className="ck-mini"
-                          onClick={startHosted}
-                        >
-                          Or pay on PayGate&apos;s secure multi-coin page
-                        </button>
-                      )}
-                      <p className="ck-fine">
-                        <Shield /> Settled by PayGate.to · no account with the gateway · crypto only
-                      </p>
                     </div>
-                  </>
-                ) : status === 'creating' ? (
-                  <div className="ck-skel" role="status" aria-live="polite">
-                    <p>Reserving a {ticker} address…</p>
-                    <div className="ck-bar">
-                      <i />
-                    </div>
-                  </div>
-                ) : (
-                  pay && (
-                    <>
-                      <div className="ck-qr">
-                        <div>
-                          <img src={pay.qrUrl} alt={`${pay.ticker.toUpperCase()} payment QR code`} />
-                        </div>
-                      </div>
-
-                      <div className="ck-send">
-                        <p className="ck-send-k">Send exactly</p>
-                        <div className="ck-send-v">
-                          <CryptoMark ticker={pay.ticker} size={26} />
-                          {formatCoinAmount(pay.amountCoin, pay.ticker)}
-                          <small>${pay.amountUsd.toFixed(2)}</small>
-                        </div>
-                      </div>
-
-                      <div className="ck-addr">
-                        <div className="ck-addr-row">
-                          <div>
-                            <p className="ck-send-k">To this address</p>
-                            <code>{pay.address}</code>
-                          </div>
-                          <button type="button" className="ck-mini" onClick={() => copy(pay.address, 'address')}>
-                            {copied === 'address' ? 'Copied' : 'Copy'}
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="ck-meta">
-                        <div className="ck-row">
-                          <span>Network</span>
-                          <b>{NETWORK_LABEL[pay.network] || pay.network.toUpperCase()}</b>
-                        </div>
-                        <div className="ck-row">
-                          <span>Coin</span>
-                          <b style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                            <CryptoMark ticker={pay.ticker} size={13} />
-                            {pay.ticker.toUpperCase()}
-                          </b>
-                        </div>
-                        <div className="ck-row" style={{ borderBottom: 0 }}>
-                          <span>Reference</span>
-                          <b>#{orderId.slice(-10)}</b>
-                        </div>
-                      </div>
-
-                      <div className="ck-poll">
-                        <span className="ck-dot" />
-                        Watching the chain — activates automatically
-                      </div>
-
-                      <div className="ck-actions">
-                        <button type="button" className="btn btn-d" onClick={checkPayment} disabled={checking}>
-                          {checking ? 'Checking…' : 'Check now'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-d"
-                          onClick={() => {
-                            setStatus('idle');
-                            setPay(null);
-                            setOrderId('');
-                          }}
-                        >
-                          Change coin
-                        </button>
-                      </div>
-
-                      <p className="ck-fine" style={{ padding: '0 24px 22px', margin: 0 }}>
-                        <Shield /> Send only {pay.ticker.toUpperCase()} on{' '}
-                        {(NETWORK_LABEL[pay.network] || pay.network).toUpperCase()} — other assets are lost.
-                      </p>
-                    </>
+                  ) : (
+                    <button type="button" className="ck-code-toggle" onClick={() => setCodeOpen(true)}>
+                      Have a code?
+                    </button>
                   )
+                ) : (
+                  <div className="ck-applied">
+                    <code>{discountResult.code}</code>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDiscountResult(null);
+                        setDiscountCode('');
+                        setDiscountError('');
+                      }}
+                    >
+                      Remove
+                    </button>
+                  </div>
                 )}
-              </aside>
-            </div>
-          </div>
-        </section>
+                {discountError && <p className="ck-err">{discountError}</p>}
+              </div>
 
-        <section className="secwrap vlines" id="how">
-          <div className="wrap">
-            <div>
-              <p className="sectag">// Payments //</p>
-              <h2 className="sectitle">Nothing is held in between.</h2>
-              <p className="lede">
-                PayGate.to issues a one-off receiving address per order. Crypto lands straight in the merchant
-                wallet, the callback flips your plan, and the receipt lands in your inbox.
-              </p>
-            </div>
-            <div className="paygrid">
-              <div>
-                <h3>Straight to the wallet.</h3>
-                <p>
-                  No custodial balance, no invoice to chase. Your transaction is forwarded on-chain to the
-                  merchant address as soon as it confirms, and <b>nothing about your identity</b> travels with it.
+              <div className="ck-pay">
+                <div className="ck-pay-head">
+                  <h2>Pay with</h2>
+                  <button
+                    type="button"
+                    className="ck-refresh"
+                    onClick={() => loadCoins(true)}
+                    disabled={refreshing}
+                    title="Ask the gateway which networks can be paid right now"
+                  >
+                    {refreshing ? 'Checking…' : coins.length ? `${payable.length}/${coins.length} live` : 'loading'}
+                  </button>
+                </div>
+
+                {finalAmount > 0 && (
+                  <>
+                    <div className="ck-chips" role="group" aria-label="Popular coins">
+                      {majors.map((c) => {
+                        const paused = c.available === false;
+                        return (
+                          <button
+                            key={c.id}
+                            type="button"
+                            className={`ck-chip${paused ? ' paused' : ''}`}
+                            aria-pressed={c.id === coinId}
+                            title={
+                              paused
+                                ? `${c.coin} — the gateway is retrying this network`
+                                : c.coin
+                            }
+                            onClick={() => setCoinId(c.id)}
+                          >
+                            <CryptoMark ticker={c.ticker} logo={c.logo} size={18} />
+                            <em>{c.ticker.toUpperCase()}</em>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <select
+                      className="ck-select"
+                      aria-label="All coins"
+                      value={coinId}
+                      onChange={(e) => setCoinId(e.target.value)}
+                    >
+                      {groups.map(([label, list]) => (
+                        <optgroup key={label} label={label}>
+                          {list.map((c) => (
+                            <option key={c.id} value={c.id}>
+                              {c.ticker.toUpperCase()} — {c.coin}
+                              {c.available === false ? ' · gateway retrying' : ''}
+                            </option>
+                          ))}
+                        </optgroup>
+                      ))}
+                    </select>
+
+                    <div className="ck-status">
+                      <span>
+                        {checkedAt
+                          ? `checked ${new Date(checkedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+                          : 'checking gateway…'}
+                      </span>
+                      <span>{selected ? NETWORK_LABEL[selected.network] || selected.network : ''}</span>
+                    </div>
+
+                    {gatewayDown && (
+                      <p className="ck-paused" role="status">
+                        The gateway is not issuing addresses for any network right now. We re-check every few
+                        minutes; nothing is charged until you send.
+                      </p>
+                    )}
+                  </>
+                )}
+
+                {error && (
+                  <p className="ck-err" role="alert">
+                    {error}{' '}
+                    <button type="button" className="ck-refresh" onClick={() => loadCoins(true)} disabled={refreshing}>
+                      {refreshing ? 'Checking…' : 'Check again'}
+                    </button>
+                  </p>
+                )}
+
+                <div className="ck-cta">
+                  <button
+                    type="button"
+                    className="btn btn-w"
+                    onClick={startPayment}
+                    disabled={redeeming || (finalAmount > 0 && !selected)}
+                  >
+                    {finalAmount === 0 ? 'Activate plan' : `Pay ${totalLabel}${totalSuffix}`}
+                  </button>
+                </div>
+
+                <p className="ck-fine">
+                  <Shield /> Settled by PayGate.to · no account with the gateway
                 </p>
               </div>
-              <div>
-                <span className="pay-k">Accepted</span>
-                <div className="coins">
-                  {['BTC', 'ETH', 'USDT', 'USDC', 'SOL'].map((c) => (
-                    <span className="coin" key={c}>{c}</span>
-                  ))}
-                </div>
-                <span className="pg-note" style={{ marginTop: 0 }}>and every major chain · settled on-chain</span>
-              </div>
             </div>
-          </div>
-        </section>
+          )}
+        </div>
       </main>
 
       <footer>

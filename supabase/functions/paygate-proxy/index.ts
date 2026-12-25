@@ -79,49 +79,88 @@ const HOSTED_WALLETS: Array<[string, ...string[]]> = [
   ["xmr", "xmr"],
 ];
 
-/* PayGate rejects /crypto/{id}/wallet.php with 400 "Bad request method!" for
-   most networks right now, so probe each family once per isolate and only offer
-   coins the gateway still mints. Cached briefly so it self-heals when fixed. */
-const HEALTH_TTL_MS = 10 * 60 * 1000;
+/* Address minting is per network and PayGate turns networks on and off without
+   notice (wallet.php answers 400 "Bad request method!" while fees/convert/info
+   keep working). Probe each family's real ticker, retry once on failure, and
+   keep the answer for a few minutes so the UI can list every coin truthfully
+   and the catalogue heals itself once the gateway recovers. */
+const HEALTH_TTL_MS = 5 * 60 * 1000;
 const PROBE_COIN: Record<string, string> = {
   evm: "erc20/usdt",
-  btc: "btc",
-  bitcoincash: "bch",
+  bnb: "bep20/usdt",
   trc20: "trc20/usdt",
   solana: "sol/sol",
-  ton: "ton",
-  xrp: "xrp",
+  btc: "btc",
+  bitcoincash: "bch",
   ltc: "ltc",
   doge: "doge",
   zec: "zec",
   xmr: "xmr",
+  xrp: "xrp",
+  ton: "ton/usdt",
 };
-let healthCache: { at: number; families: Record<string, boolean> } | null = null;
 
-async function familyHealth(wallets: Record<string, string>): Promise<Record<string, boolean>> {
-  if (healthCache && Date.now() - healthCache.at < HEALTH_TTL_MS) return healthCache.families;
+export interface FamilyStatus {
+  ok: boolean;
+  checkedAt: number;
+  reason: string;
+}
 
-  const families: Record<string, boolean> = {};
+let healthCache: { at: number; families: Record<string, FamilyStatus> } | null = null;
+
+async function probeFamily(
+  family: string,
+  wallet: string,
+  coin: string,
+): Promise<FamilyStatus> {
+  const callback = `${CALLBACK_BASE}?order=probe_${family}_${Date.now()}`;
+  const url = `${API}/crypto/${coin}/wallet.php?address=${encodeURIComponent(wallet)}` +
+    `&callback=${encodeURIComponent(callback)}&pending=1`;
+
+  let reason = "Gateway did not return an address.";
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const res = await fetch(url, { headers: { Accept: "application/json" } });
+      const text = await res.text();
+      if (res.ok && text.includes("address_in")) {
+        return { ok: true, checkedAt: Date.now(), reason: "ok" };
+      }
+      reason = res.ok
+        ? `Unexpected reply: ${text.slice(0, 60)}`
+        : `Gateway answered ${res.status} ${text.slice(0, 60)}`.trim();
+    } catch (error) {
+      reason = error instanceof Error ? error.message : String(error);
+    }
+  }
+  return { ok: false, checkedAt: Date.now(), reason };
+}
+
+const HEALTH_MIN_GAP_MS = 30 * 1000;
+
+async function familyHealth(
+  wallets: Record<string, string>,
+  force = false,
+): Promise<Record<string, FamilyStatus>> {
+  const age = healthCache ? Date.now() - healthCache.at : Infinity;
+  if (age < HEALTH_TTL_MS && !(force && age > HEALTH_MIN_GAP_MS)) {
+    return healthCache!.families;
+  }
+
+  const families: Record<string, FamilyStatus> = {};
   await Promise.all(
     HOSTED_WALLETS.map(async ([family, ...networks]) => {
       const network = networks.find((candidate) => walletFor(candidate, wallets));
       const wallet = network ? walletFor(network, wallets) : "";
       const coin = PROBE_COIN[family];
       if (!wallet || !coin) {
-        families[family] = false;
+        families[family] = {
+          ok: false,
+          checkedAt: Date.now(),
+          reason: wallet ? `No probe coin for ${family}` : `No payout wallet for ${family}`,
+        };
         return;
       }
-      try {
-        const res = await fetch(
-          `${API}/crypto/${coin}/wallet.php?address=${encodeURIComponent(wallet)}` +
-            `&callback=${encodeURIComponent(`${CALLBACK_BASE}?order=healthcheck`)}&pending=1`,
-          { headers: { Accept: "application/json" } },
-        );
-        const text = await res.text();
-        families[family] = res.ok && text.includes("address_in");
-      } catch {
-        families[family] = false;
-      }
+      families[family] = await probeFamily(family, wallet, coin);
     }),
   );
   healthCache = { at: Date.now(), families };
@@ -304,17 +343,20 @@ serve(async (req) => {
     if (action === "coins") {
       const coins = await listCoins(wallets);
       if (!coins.length) {
-        return json({
-          coins: [],
-          error: "No PayGate payout wallet is configured yet.",
-        });
+        return json({ coins: [], error: "No PayGate payout wallet is configured yet." });
       }
-      const health = await familyHealth(wallets);
+      const health = await familyHealth(wallets, body.refresh === true);
+      const availability: Record<string, { ok: boolean; reason: string }> = {};
+      for (const [family, status] of Object.entries(health)) {
+        availability[family] = { ok: status.ok, reason: status.reason };
+      }
       return json({
         coins: coins.map((coin) => ({
           ...coin,
-          available: health[familyOfNetwork(String(coin.network))] === true,
+          available: health[familyOfNetwork(String(coin.network))]?.ok === true,
         })),
+        availability,
+        checkedAt: healthCache?.at ?? Date.now(),
       });
     }
 
@@ -357,7 +399,7 @@ serve(async (req) => {
       };
       const health = await familyHealth(wallets);
       for (const [key, ...networks] of HOSTED_WALLETS) {
-        if (!health[key]) continue;
+        if (!health[key]?.ok) continue;
         const wallet = networks.map((network) => walletFor(network, wallets)).find(Boolean);
         if (wallet) payload[key] = wallet;
       }
@@ -411,22 +453,39 @@ serve(async (req) => {
       if (!wallet) {
         return json({ error: `No payout wallet configured for ${network.toUpperCase()}.` }, 503);
       }
-      const health = await familyHealth(wallets);
-      if (health[familyOfNetwork(network)] === false) {
-        return json(
-          { error: `${tickerOf(id).toUpperCase()} cannot be paid right now. Pick another coin.` },
-          503,
-        );
-      }
-
       const signature = await signOrder(orderId);
       const callback =
         `${CALLBACK_BASE}?order=${encodeURIComponent(orderId)}` + (signature ? `&t=${signature}` : "");
 
-      const created = await upstream(
-        `/crypto/${id}/wallet.php?address=${encodeURIComponent(wallet)}` +
-          `&callback=${encodeURIComponent(callback)}&pending=1`,
-      );
+      const mint = () =>
+        upstream(
+          `/crypto/${id}/wallet.php?address=${encodeURIComponent(wallet)}` +
+            `&callback=${encodeURIComponent(callback)}&pending=1`,
+        );
+
+      // Health is advisory: always let the gateway answer for itself, then
+      // report exactly what it said instead of refusing from cache.
+      let created: Record<string, unknown>;
+      try {
+        created = await mint();
+      } catch (first) {
+        console.warn("PayGate mint failed, retrying once", first);
+        try {
+          created = await mint();
+        } catch (second) {
+          const family = familyOfNetwork(network);
+          const reason = second instanceof Error ? second.message : String(second);
+          if (healthCache) {
+            healthCache.families[family] = { ok: false, checkedAt: Date.now(), reason };
+          }
+          return json({
+            error: `${tickerOf(id).toUpperCase()} is not available at the gateway right now.`,
+            code: "GATEWAY_PAUSED",
+            network,
+            reason,
+          }, 503);
+        }
+      }
       const address = String(created.address_in || "");
       if (!address) throw new Error("PayGate did not return a receiving address.");
 

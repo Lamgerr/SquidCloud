@@ -1,7 +1,7 @@
 {
   "name": "squidcloud-storage",
   "private": true,
-  "version": "13.0.62",
+  "version": "13.0.66",
   "type": "module",
   "scripts": {
     "copy:wasm": "cp node_modules/argon2-browser/dist/argon2.wasm public/argon2.wasm || true",
@@ -115,6 +115,7 @@
     "path-browserify": "^1.0.1",
     "pdfjs-dist": "^5.4.149",
     "perfect-freehand": "^1.2.3",
+    "qrcode": "^1.5.4",
     "react": "^18.3.1",
     "react-day-picker": "^8.10.1",
     "react-dom": "^18.3.1",
