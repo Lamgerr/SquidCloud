@@ -3,7 +3,7 @@
   <h1>SquidCloud</h1>
   <p><strong>Privacy-first cloud storage. Your files, your keys, your infrastructure.</strong></p>
 
-  [![Version](https://img.shields.io/badge/version-13.0.48-blue.svg)](https://github.com/Lamgerr/SquidCloud/releases)
+  [![Version](https://img.shields.io/badge/version-13.0.83-blue.svg)](https://github.com/Lamgerr/SquidCloud/releases)
   [![License](https://img.shields.io/badge/license-SCPL--1.0-green.svg)](./LICENSE)
   [![TypeScript](https://img.shields.io/badge/TypeScript-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
   [![React](https://img.shields.io/badge/React-18-61DAFB?logo=react)](https://react.dev/)
@@ -98,6 +98,7 @@ local database work.
 | `cli/` | Command-line client |
 | `sdk/` | JavaScript/TypeScript SDK |
 | `android/`, `ios/` | Capacitor mobile projects |
+| `public/brand/` | Logo set: mark, wordmark and lockup in SVG and PNG |
 | `docs/` | Architecture, security audits, specs, and runbooks |
 | `scripts/` | Developer and CI scripts |
 
@@ -122,6 +123,36 @@ paths, shortcuts — is Geist Mono with tabular figures.
   the palette, `?` lists everything.
 - Every page answers "what now?" in place — an empty tab offers its primary
   action inline rather than pointing at a button in the far corner.
+
+---
+
+## Brand
+
+The logo is the pixel cross — five 10×10 squares in a 40×40 box — paired with
+`SquidCloud` set in Geist Sans 600 at `-0.01em` tracking. The mark, the word and
+the lockup are all in `public/brand/`, each as SVG and PNG, in white and in
+`#0B0B0B` for light backgrounds:
+
+| File | Contents |
+| --- | --- |
+| `mark.svg` / `mark.png` | Cross only |
+| `wordmark.svg` / `wordmark.png` | Word only |
+| `lockup.svg` / `lockup.png` | Cross and word at navbar spacing |
+| `*-dark.*` | The same three in `#0B0B0B` |
+
+The lettering is real type outlines, not a trace: the SVG paths come from the
+Geist Sans 600 font, shaped with HarfBuzz so kerning matches the header, and the
+PNGs are rasterised from those SVGs. Edit the geometry and regenerate rather
+than nudging pixels.
+
+`/dev/brand/mark`, `/dev/brand/word` and `/dev/brand/lockup` render only the
+artwork on a transparent canvas, which is what the PNGs were captured from.
+Query params: `scale` (multiple of the navbar sizes), `size` (absolute mark
+size in px) and `ink=white|dark|brand`.
+
+The tab icon is the cross on a near-black rounded tile — `public/logo.svg`,
+`public/favicon.ico`, `public/logo-1024.png` and the PWA icons — so it stays
+legible against both light and dark browser chrome.
 
 ---
 
@@ -168,4 +199,4 @@ prohibition on using the software for illegal activity.
 including commercial use and modification. Prohibits unlawful activity.
 This is not legal advice; have counsel review the license before relying on it.
 
-Version 13.0.48 · Built by the SquidCloud contributors.
+Version 13.0.83 · Built by the SquidCloud contributors.
