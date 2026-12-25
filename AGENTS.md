@@ -150,3 +150,27 @@ One surface language now covers every sidebar tab, not just My Files:
 - `get_entity_notes` can resolve to a non-array; `notes.map` then white-screens
   the dashboard. Guard with `Array.isArray(data) ? data : []` before storing RPC
   payloads in state.
+
+## Design system
+
+- `src/styles/tokens.css` is the single source for type, motion, radii and the
+  focus ring. Component CSS must read `var(--font-ui)` / `var(--font-mono)` /
+  `var(--ease-out)` / `var(--color-focus)`; a literal `-apple-system` stack or a
+  `cubic-bezier` in a component means that surface has drifted.
+- Counts, sizes, dates and column heads use `var(--font-mono)` with
+  `tabular-nums`; prose and controls stay on `var(--font-ui)`.
+- One primary CTA per view. The page header owns it; an empty state repeats it
+  inline only when the header action is off-screen or the empty state is the
+  whole view.
+
+## Deploying
+
+- Production (`squidcloud.vercel.app`, project `cloudbliss-storage`) is **not**
+  connected to this GitHub repo: a push to `fresh-main` creates no Vercel
+  deployment and no commit status. Prod therefore lags the branch by however
+  long it has been since the last manual deploy.
+- Ship with the CLI and a token: `vercel --prod --token "$VERCEL_TOKEN"
+  --yes` from the repo root (`.vercel/project.json` already pins the project).
+  Without a token the only honest state is "pushed, not deployed".
+- Verify a deploy by diffing the served bundle name against `dist/assets`:
+  `curl -s https://squidcloud.vercel.app | grep -o 'assets/index-[^"]*\.js'`.
