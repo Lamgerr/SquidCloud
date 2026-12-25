@@ -12,6 +12,11 @@ import {
   formatCoinAmount, PaygateError,
   type PaygateCoin, type PaygateAddress,
 } from '@/lib/paygate';
+import {
+  detectProvider, requestAccounts, sendFromWallet, signWalletLink,
+  explorerTxUrl, walletPaymentFor,
+  type WalletPayment,
+} from '@/lib/wallet';
 
 /* ═══════════════════════════════════════════════════════════════
    CHECKOUT — the landing page's own system (`.jp`), same as pricing.
@@ -116,9 +121,23 @@ const CK_CSS = `
 .jp .ck-chip.paused{opacity:.62}
 .jp .ck-chip.paused::after{content:'';width:5px;height:5px;border-radius:50%;background:#c96450;margin-left:auto;flex:none}
 .jp .ck-chip em{font-style:normal;font-family:'Geist Mono',monospace;font-size:11.5px;letter-spacing:.05em}
-.jp .ck-select{margin-top:8px;width:100%;background:transparent;border:1px solid var(--line2);color:var(--ink);padding:9px 10px;
-  font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.03em;cursor:pointer}
-.jp .ck-select:focus{outline:none;border-color:var(--ink)}
+.jp .ck-search{margin-top:10px;width:100%;background:transparent;border:1px solid var(--line2);color:var(--ink);padding:8px 10px;
+  font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.03em;outline:none}
+.jp .ck-search:focus{border-color:var(--ink)}
+.jp .ck-search::placeholder{color:var(--faint)}
+.jp .ck-list{margin-top:8px;max-height:212px;overflow-y:auto;scrollbar-width:thin;scrollbar-color:var(--line2) transparent;padding-right:2px}
+.jp .ck-list::-webkit-scrollbar{width:5px}
+.jp .ck-list::-webkit-scrollbar-thumb{background:var(--line2)}
+.jp .ck-group{margin:10px 0 6px;font-family:'Geist Mono',monospace;font-size:9.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint)}
+.jp .ck-group:first-child{margin-top:0}
+.jp .ck-coins{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:5px}
+.jp .ck-coin{display:flex;align-items:center;gap:7px;padding:7px 8px;border:1px solid var(--line);background:transparent;
+  color:var(--mute);cursor:pointer;text-align:left;transition:border-color .15s,color .15s,background .15s;min-width:0}
+.jp .ck-coin:hover{color:var(--ink);border-color:var(--line2)}
+.jp .ck-coin.on{color:var(--ink);border-color:var(--ink);background:rgba(255,255,255,.05)}
+.jp .ck-coin.paused{opacity:.55}
+.jp .ck-coin em{font-style:normal;font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.04em;
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .jp .ck-status{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:9px;
   font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.06em;color:var(--faint)}
 .jp .ck-paused{margin:10px 0 0;padding:9px 11px;border:1px solid rgba(215,120,90,.35);font-size:12px;line-height:1.55;color:var(--ink)}
@@ -146,6 +165,21 @@ const CK_CSS = `
 .jp .ck-actions{display:flex;gap:8px;margin-top:2px}
 .jp .ck-actions .btn{flex:1;justify-content:center}
 .jp .ck-shield-note{margin:0;font-size:10.5px;line-height:1.5;color:var(--faint)}
+.jp .ck-copy-amt{margin-left:auto;background:transparent;border:1px solid var(--line2);color:var(--mute);cursor:pointer;
+  padding:3px 8px;font-family:'Geist Mono',monospace;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase}
+.jp .ck-copy-amt:hover{color:var(--ink);border-color:var(--ink)}
+.jp .ck-hold{margin-left:auto;font-variant-numeric:tabular-nums;color:var(--faint)}
+.jp .ck-wallet{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;width:100%;padding:10px 12px;border:1px solid var(--ink);
+  background:rgba(255,255,255,.04);color:var(--ink);cursor:pointer;font:inherit;font-size:13px;transition:background .15s}
+.jp .ck-wallet:hover:not(:disabled){background:rgba(255,255,255,.09)}
+.jp .ck-wallet:disabled{opacity:.6;cursor:default}
+.jp .ck-wallet small{font-family:'Geist Mono',monospace;font-size:9.5px;letter-spacing:.08em;color:var(--faint)}
+.jp .ck-wallet.done{border-color:var(--brand);color:var(--brand);text-decoration:none;font-family:'Geist Mono',monospace;font-size:11.5px}
+.jp .ck-wallet-note{margin:0;font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.05em;color:var(--faint)}
+.jp .ck-wallet-note button{background:none;border:0;padding:0;color:var(--mute);cursor:pointer;text-decoration:underline;font:inherit}
+.jp .ck-expired{border:1px solid var(--line2);padding:26px 22px;text-align:center}
+.jp .ck-expired-note{margin:10px auto 20px;max-width:44ch;font-size:13px;line-height:1.6;color:var(--mute)}
+.jp .ck-expired .ck-actions{justify-content:center;max-width:420px;margin:0 auto}
 .jp .ck-skel{padding:44px 24px;display:grid;gap:14px;justify-items:center;border:1px solid var(--line2)}
 .jp .ck-skel p{margin:0;font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.1em;color:var(--faint)}
 .jp .ck-bar{width:min(240px,72%);height:2px;background:var(--line2);overflow:hidden}
@@ -217,7 +251,10 @@ const Shield = () => (
   </svg>
 );
 
-type Status = 'idle' | 'creating' | 'awaiting' | 'error' | 'success';
+type Status = 'idle' | 'creating' | 'awaiting' | 'expired' | 'error' | 'success';
+
+/* How long a quoted address stays good for. */
+const HOLD_MS = 5 * 60 * 1000;
 
 export default function CheckoutPage() {
   const [searchParams] = useSearchParams();
@@ -235,7 +272,14 @@ export default function CheckoutPage() {
   const [checkedAt, setCheckedAt] = useState<number | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [coinId, setCoinId] = useState('');
+  const [search, setSearch] = useState('');
   const [codeOpen, setCodeOpen] = useState(false);
+  const [expiresAt, setExpiresAt] = useState<number | null>(null);
+  const [remaining, setRemaining] = useState(HOLD_MS);
+  const [walletAddress, setWalletAddress] = useState('');
+  const [walletLinked, setWalletLinked] = useState(false);
+  const [walletBusy, setWalletBusy] = useState(false);
+  const [tx, setTx] = useState<{ hash: string; url: string } | null>(null);
   const [pay, setPay] = useState<PaygateAddress | null>(null);
   const [orderId, setOrderId] = useState('');
   const [checking, setChecking] = useState(false);
@@ -307,6 +351,7 @@ export default function CheckoutPage() {
 
   useEffect(() => {
     if (status !== 'awaiting' || !orderId || !user) return;
+    if (expiresAt && Date.now() > expiresAt) return;
     const timer = window.setInterval(() => {
       readPaymentStatus(orderId, user.id)
         .then((state) => {
@@ -318,7 +363,47 @@ export default function CheckoutPage() {
         .catch(() => {});
     }, 8000);
     return () => window.clearInterval(timer);
-  }, [status, orderId, user]);
+  }, [status, orderId, user, expiresAt]);
+
+  useEffect(() => {
+    if (status !== 'awaiting' || !expiresAt) return;
+    const tick = () => setRemaining(Math.max(0, expiresAt - Date.now()));
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [status, expiresAt]);
+
+  useEffect(() => {
+    if (status === 'awaiting' && expiresAt && remaining === 0) setStatus('expired');
+  }, [status, expiresAt, remaining]);
+
+  useEffect(() => {
+    if (!user) return;
+    let alive = true;
+    void supabase
+      .from('wallet_links')
+      .select('address')
+      .eq('user_id', user.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!alive) return;
+        if (data?.address) {
+          setWalletAddress(data.address);
+          setWalletLinked(true);
+        }
+      });
+    const provider = detectProvider();
+    if (provider) {
+      requestAccounts(provider, true)
+        .then((accounts) => {
+          if (alive && accounts[0]) setWalletAddress(accounts[0]);
+        })
+        .catch(() => {});
+    }
+    return () => {
+      alive = false;
+    };
+  }, [user]);
 
   useEffect(() => {
     if (status !== 'success') return;
@@ -328,15 +413,27 @@ export default function CheckoutPage() {
   }, [status]);
 
   const groups = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    const matches = q
+      ? coins.filter(
+          (c) =>
+            c.ticker.toLowerCase().includes(q) ||
+            c.coin.toLowerCase().includes(q) ||
+            (NETWORK_LABEL[c.network] || c.network).toLowerCase().includes(q),
+        )
+      : coins;
+
+    if (q) return [['matches', matches]] as Array<[string, PaygateCoin[]]>;
+
     const map = new Map<string, PaygateCoin[]>();
-    for (const c of coins) {
+    for (const c of matches) {
       const label = NETWORK_LABEL[c.network] || c.network.toUpperCase();
       const list = map.get(label) || [];
       list.push(c);
       map.set(label, list);
     }
     return Array.from(map.entries());
-  }, [coins]);
+  }, [coins, search]);
 
   async function applyDiscountCode() {
     if (!discountCode.trim()) return;
@@ -415,6 +512,9 @@ export default function CheckoutPage() {
         amountUsd: finalAmount,
       });
       setPay(intent);
+      setTx(null);
+      setExpiresAt(Date.now() + HOLD_MS);
+      setRemaining(HOLD_MS);
       setStatus('awaiting');
     } catch (err: unknown) {
       const paused = err instanceof PaygateError && err.code === 'GATEWAY_PAUSED';
@@ -428,6 +528,64 @@ export default function CheckoutPage() {
       }
       setStatus('error');
     }
+  }
+
+  async function payFromWallet() {
+    if (!pay || !user) return;
+    const provider = detectProvider();
+    if (!provider) {
+      setError('No browser wallet found. Install MetaMask or Trust Wallet, or pay by scanning the QR.');
+      return;
+    }
+    const payment = walletPaymentFor(pay.id, pay.network);
+    if (!payment) {
+      setError('Wallet payments are not available for this coin yet — scan the QR or copy the address.');
+      return;
+    }
+    if (pay.amountCoin == null) {
+      setError('The gateway did not quote this order in coin. Refresh the address and try again.');
+      return;
+    }
+
+    setWalletBusy(true);
+    setError('');
+    try {
+      const accounts = await requestAccounts(provider, false);
+      const from = accounts[0];
+      if (!from) throw new Error('The wallet did not share an account.');
+
+      if (!walletLinked) {
+        const { message, signature } = await signWalletLink(provider, from, payment.chain.id);
+        setWalletAddress(from);
+        await supabase.from('wallet_links').upsert(
+          {
+            user_id: user.id,
+            address: from,
+            chain_id: payment.chain.id,
+            message,
+            signature,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: 'user_id' },
+        );
+        setWalletLinked(true);
+      }
+
+      const sent = await sendFromWallet(provider, payment, pay.address, pay.amountCoin);
+      setWalletAddress(sent.from);
+      setTx({ hash: sent.hash, url: explorerTxUrl(sent.chain, sent.hash) });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'The wallet rejected the payment.');
+    } finally {
+      setWalletBusy(false);
+    }
+  }
+
+  async function unlinkWallet() {
+    if (!user) return;
+    setWalletLinked(false);
+    setWalletAddress('');
+    await supabase.from('wallet_links').delete().eq('user_id', user.id);
   }
 
   async function checkPayment() {
@@ -582,6 +740,9 @@ export default function CheckoutPage() {
     .filter((c, i, all) => all.findIndex((o) => o.ticker === c.ticker) === i)
     .slice(0, 8);
   const gatewayDown = coins.length > 0 && payable.length === 0;
+  const walletPayment: WalletPayment | null = pay ? walletPaymentFor(pay.id, pay.network) : null;
+  const holdClock = `${Math.floor(remaining / 60000)}:${String(Math.floor((remaining % 60000) / 1000)).padStart(2, '0')}`;
+  const amountText = pay?.amountCoin != null ? String(pay.amountCoin) : '';
 
   return (
     <div className="jp">
@@ -620,6 +781,9 @@ export default function CheckoutPage() {
                     <CryptoMark ticker={pay.ticker} size={22} />
                     {formatCoinAmount(pay.amountCoin, pay.ticker)}
                     <small>${pay.amountUsd.toFixed(2)}</small>
+                    <button type="button" className="ck-copy-amt" onClick={() => copy(amountText, 'amount')}>
+                      {copied === 'amount' ? 'Copied' : 'Copy'}
+                    </button>
                   </div>
 
                   <div>
@@ -637,7 +801,34 @@ export default function CheckoutPage() {
                   <div className="ck-poll">
                     <span className="ck-dot" />
                     Watching the chain · #{orderId.slice(-10)}
+                    <span className="ck-hold" title="The quote is held for five minutes">
+                      {holdClock} left
+                    </span>
                   </div>
+
+                  {tx ? (
+                    <a className="ck-wallet done" href={tx.url} target="_blank" rel="noreferrer noopener">
+                      Sent from wallet · {tx.hash.slice(0, 10)}…{tx.hash.slice(-6)} ↗
+                    </a>
+                  ) : walletPayment ? (
+                    <button type="button" className="ck-wallet" onClick={payFromWallet} disabled={walletBusy}>
+                      {walletBusy
+                        ? 'Confirm in your wallet…'
+                        : walletAddress
+                          ? `Pay from ${walletAddress.slice(0, 6)}…${walletAddress.slice(-4)}`
+                          : 'Pay from wallet'}
+                      {!walletLinked && !walletBusy && <small>MetaMask · Trust · any browser wallet</small>}
+                    </button>
+                  ) : null}
+
+                  {walletLinked && !tx && (
+                    <p className="ck-wallet-note">
+                      Wallet authorised for faster checkout ·{' '}
+                      <button type="button" onClick={unlinkWallet}>
+                        forget
+                      </button>
+                    </p>
+                  )}
 
                   <div className="ck-actions">
                     <button type="button" className="btn btn-d" onClick={checkPayment} disabled={checking}>
@@ -663,6 +854,22 @@ export default function CheckoutPage() {
                 </div>
               </div>
             </PaymentGuard>
+          ) : status === 'expired' ? (
+            <div className="ck-expired">
+              <p className="ck-k">Address expired</p>
+              <p className="ck-expired-note">
+                Quotes move, so this address was held for five minutes. Nothing was charged — request a fresh
+                one to keep going.
+              </p>
+              <div className="ck-actions">
+                <button type="button" className="btn btn-w" onClick={startPayment} disabled={redeeming}>
+                  Get a new address
+                </button>
+                <button type="button" className="btn btn-d" onClick={checkPayment} disabled={checking}>
+                  {checking ? 'Checking…' : 'I already sent it'}
+                </button>
+              </div>
+            </div>
           ) : (
             <div className="ck-sheet">
               <div className="ck-sum">
@@ -775,23 +982,47 @@ export default function CheckoutPage() {
                       })}
                     </div>
 
-                    <select
-                      className="ck-select"
-                      aria-label="All coins"
-                      value={coinId}
-                      onChange={(e) => setCoinId(e.target.value)}
-                    >
+                    <input
+                      className="ck-search"
+                      placeholder={`Search ${coins.length} coins or a network`}
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      spellCheck={false}
+                      autoComplete="off"
+                      aria-label="Search coins"
+                    />
+
+                    <div className="ck-list" role="listbox" aria-label="All coins">
                       {groups.map(([label, list]) => (
-                        <optgroup key={label} label={label}>
-                          {list.map((c) => (
-                            <option key={c.id} value={c.id}>
-                              {c.ticker.toUpperCase()} — {c.coin}
-                              {c.available === false ? ' · gateway retrying' : ''}
-                            </option>
-                          ))}
-                        </optgroup>
+                        <div key={label}>
+                          {label !== 'matches' && <p className="ck-group">{label}</p>}
+                          <div className="ck-coins">
+                            {list.map((c) => (
+                              <button
+                                key={c.id}
+                                type="button"
+                                className={`ck-coin${c.id === coinId ? ' on' : ''}${c.available === false ? ' paused' : ''}`}
+                                aria-pressed={c.id === coinId}
+                                title={
+                                  c.available === false
+                                    ? `${c.coin} — the gateway is retrying this network`
+                                    : c.coin
+                                }
+                                onClick={() => setCoinId(c.id)}
+                              >
+                                <CryptoMark ticker={c.ticker} logo={c.logo} size={15} />
+                                <em>{c.ticker.toUpperCase()}</em>
+                              </button>
+                            ))}
+                          </div>
+                        </div>
                       ))}
-                    </select>
+                      {!groups.length && (
+                        <p className="ck-group" style={{ textTransform: 'none', letterSpacing: '.02em' }}>
+                          {coins.length ? 'No coin matches that search.' : 'Fetching the coin list…'}
+                        </p>
+                      )}
+                    </div>
 
                     <div className="ck-status">
                       <span>

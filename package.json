@@ -1,7 +1,7 @@
 {
   "name": "squidcloud-storage",
   "private": true,
-  "version": "13.0.67",
+  "version": "13.0.70",
   "type": "module",
   "scripts": {
     "copy:wasm": "cp node_modules/argon2-browser/dist/argon2.wasm public/argon2.wasm || true",

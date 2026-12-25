@@ -287,7 +287,31 @@ One surface language now covers every sidebar tab, not just My Files:
   the stamp drifted off the tear seam.
 - Do not wrap checkout sections in `.rv`; those blocks start at opacity 0 until
   an IntersectionObserver fires, which hid the payment tiles.
-- Under 980px the payment sheet is ordered above the recap.
+- Under 820px the summary stacks above the payment panel.
+- The coin list is a searchable grid of every coin the gateway lists, with eight
+  popular chips above it. Everything stays selectable: PayGate's health probe is
+  advisory only, because it goes stale and its 400s are also what an IP block
+  looks like. Minting is the source of truth — `address` retries once, then
+  returns `code: "GATEWAY_PAUSED"` with the gateway's own reason.
+- QR codes are generated in the browser (`src/components/PaymentQr.tsx` via
+  `qrcode`) rather than loaded from `qrcode.php`, so a dead asset host can't
+  leave the customer without a scannable code.
+- An address is held for 5 minutes (`HOLD_MS`). A countdown runs in the poll row;
+  at zero the page switches to the `expired` state and stops polling, offering a
+  fresh address or a manual "I already sent it" check.
+- `src/components/PaymentGuard.tsx` shields live payment details: it refuses
+  `getDisplayMedia`, hides the panel on blur/visibility change/PrintScreen,
+  blocks Ctrl/Cmd+P and Ctrl/Cmd+S, and disables select/copy/drag outside the
+  explicit Copy buttons.
+- Wallet pay lives in `src/lib/wallet.ts`: plain EIP-1193 (MetaMask, Trust,
+  Coinbase, Brave), chain switch/add, then one transfer — native value, or an
+  ERC-20 `transfer` with units rounded up by one so float maths never underpays
+  the exact amount PayGate is watching for. Coins without a token contract in
+  `TOKENS` fall back to scan-or-copy.
+- Connecting signs a plain text link message (no funds move) and stores it in
+  `public.wallet_links` (one row per user, RLS owner-only, `authenticated` grant
+  only — the project revokes public-schema defaults). That row is what makes the
+  next checkout say "Pay from 0x…" instead of "Connect".
 
 ## Bug reports (Dec 2026)
 
