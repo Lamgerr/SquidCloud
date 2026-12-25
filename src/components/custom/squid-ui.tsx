@@ -673,7 +673,7 @@ export function Closing({ title, body }: { title: string; body: string }) {
               <span>{user ? 'Open dashboard' : 'Create free account'}</span>
               <i><Arrow /></i>
             </Link>
-            <Link to="/docs" className="btn btn-ghost">Read the docs</Link>
+            <Link to="/help/docs" className="btn btn-ghost">Read the docs</Link>
           </div>
         </div>
       </div>
