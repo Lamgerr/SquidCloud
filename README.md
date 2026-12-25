@@ -1,5 +1,8 @@
 <div align="center">
-  <img src="./public/logo.svg" alt="SquidCloud" width="110" />
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./public/brand/mark.svg" />
+    <img src="./public/brand/mark-dark.svg" alt="SquidCloud" width="110" />
+  </picture>
   <h1>SquidCloud</h1>
   <p><strong>Privacy-first cloud storage. Your files, your keys, your infrastructure.</strong></p>
 
