@@ -201,3 +201,31 @@ One surface language now covers every sidebar tab, not just My Files:
   Without a token the only honest state is "pushed, not deployed".
 - Verify a deploy by diffing the served bundle name against `dist/assets`:
   `curl -s https://squidcloud.vercel.app | grep -o 'assets/index-[^"]*\.js'`.
+
+## Surfaces
+
+- `src/components/premium/premium-ui.tsx` is the auth/onboarding vocabulary:
+  `--p-*` neutral palette, 46px fields, 42/48px buttons, 18px panels, hairline
+  rims. `PREMIUM_SURFACE` in `premium-surface.css.ts` retunes the dashboard
+  primitives (`sa-`, `tv-`, `ob-`, `dc-`) to the same finish, scoped by page
+  root (`.tv-root`, `.ob-root`, `.co-root`, `.dc-art`). Add the root wrapper
+  when a page needs it; do not fork the palette per page.
+- `/pricing` deliberately does **not** use that layer. It imports
+  `LANDING_CSS`, `PixelMark`, `PixelTree`, `PRICES`, `PER`, `BILLING` from
+  `src/pages/Index.tsx` and renders the landing `<div className="jp">` shell so
+  the two pages cannot drift.
+- The app theme overrides Tailwind's `bg-white` (it computes to `#171717`), so
+  white tiles need an inline background — see `SquidLogo` mono.
+
+## Payments
+
+- MaxelPay V2 needs both `X-API-KEY` and `X-API-SECRET`; key-only requests are
+  rejected. `/api/maxelpay/*` (`api/maxelpay/[...path].js`) is the primary
+  transport: it verifies the caller's Supabase JWT, reads the key pair from env
+  or `system_config`, and forwards to `https://api.maxelpay.com/api/v1`.
+- The Supabase `maxelpay-proxy` function is behind the KZA PREL gateway and
+  answers `401 KZA_PREL_MISSING` without an `X-PREL-Token`. The client
+  (`src/lib/maxelpay.ts`) fetches one from `kza-prel/gateway` and keeps the
+  function as a fallback when the app route is absent.
+- Deploying functions needs a Supabase access token for the org that owns
+  `aouqcwbdoyrccjcrhzzi`; other accounts get `403 ... necessary privileges`.
