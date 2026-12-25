@@ -292,10 +292,10 @@ One surface language now covers every sidebar tab, not just My Files:
 ## Bug reports (Dec 2026)
 
 `Report a bug` sits at the bottom of the sidebar nav (`EnterpriseSidebar`, `onReportBug`),
-opening `src/components/BugReportDialog.tsx`. Reports go to **bug+hellosquidcloud@gmail.com**
-(the plain `hellosquidcloud@gmail.com` is for everything else) through the `report-bug`
-edge function, and are also stored in `public.bug_reports` (service-role only, RLS on with
-no policies).
+opening `src/components/BugReportDialog.tsx`. Reports go to **hellosquidcloud@gmail.com**
+through the `report-bug` edge function (subject prefix `Bug report —` keeps them
+distinguishable in the shared inbox), and are also stored in `public.bug_reports`
+(service-role only, RLS on with no policies).
 
 What travels with a report, captured in `src/lib/diagnostics.ts` (installed once in
 `main.tsx`):

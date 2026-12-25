@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { escapeHtml, sendEmail } from "../_shared/gmail-email.ts";
 
-const INBOX = "bug+hellosquidcloud@gmail.com";
+const INBOX = "hellosquidcloud@gmail.com";
 const MIN_DESCRIPTION = 12;
 const MAX_DESCRIPTION = 4000;
 const MAX_PAGE = 300;
