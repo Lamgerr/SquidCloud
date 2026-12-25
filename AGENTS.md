@@ -288,3 +288,37 @@ One surface language now covers every sidebar tab, not just My Files:
 - Do not wrap checkout sections in `.rv`; those blocks start at opacity 0 until
   an IntersectionObserver fires, which hid the payment tiles.
 - Under 980px the payment sheet is ordered above the recap.
+
+## Bug reports (Dec 2026)
+
+`Report a bug` sits at the bottom of the sidebar nav (`EnterpriseSidebar`, `onReportBug`),
+opening `src/components/BugReportDialog.tsx`. Reports go to **bug+hellosquidcloud@gmail.com**
+(the plain `hellosquidcloud@gmail.com` is for everything else) through the `report-bug`
+edge function, and are also stored in `public.bug_reports` (service-role only, RLS on with
+no policies).
+
+What travels with a report, captured in `src/lib/diagnostics.ts` (installed once in
+`main.tsx`):
+
+- console errors and warnings (ring buffer, last 40),
+- failed and non-2xx `fetch` calls (last 60) — path only, query *keys* but never values,
+  so tokens in URLs do not leak,
+- device facts: UA, platform, languages, timezone, screen/viewport, DPR, cores, memory,
+  connection type, colour scheme, visibility, standalone, referrer,
+- route and the app build read from `/version.json`.
+
+Limits are enforced twice: the client clips buffers, and the function re-sanitises
+(strips control characters, caps arrays, whitelists device keys) before storing JSONB and
+rendering the email with `escapeHtml`. Rate limits: 3 per user per hour, 10 per day, 5 per
+IP per hour, 429 otherwise.
+
+Column layout: `bug_reports(id, user_id, description, page, user_agent, ip, status, build,
+diagnostics jsonb, created_at)`, `status` is `new | sent | mail_failed`.
+
+## Auth page (`src/pages/Auth.tsx`)
+
+Single centred column on the app background — no marketing aside, no side panel. The
+page carries its own primitives (`AxField`, `AxButton`) rather than `PremiumField` /
+`PremiumButton`, because the premium inputs were too tall and icon-heavy for a login
+form. Keep it that way: labels above 46px inputs, one solid primary button, providers as
+one row of bordered buttons with visible names.

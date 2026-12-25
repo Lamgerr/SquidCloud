@@ -6,7 +6,7 @@ import { LANDING_CSS, PER, PixelMark, REPO } from '@/pages/Index';
 import { useDocTitle } from '@/components/custom/squid-app';
 import { CryptoMark } from '@/components/crypto/CryptoMark';
 import {
-  listPaygateCoins, quotePaygate, createPaygateAddress, createPaygateHosted, readPaymentStatus,
+  listPaygateCoins, createPaygateAddress, createPaygateHosted, readPaymentStatus,
   formatCoinAmount,
   type PaygateCoin, type PaygateAddress,
 } from '@/lib/paygate';
@@ -143,14 +143,13 @@ const CK_CSS = `
 .jp .ck-coins{display:grid;grid-template-columns:1fr 1fr;gap:6px}
 .jp .ck-coin{display:flex;align-items:center;gap:9px;padding:9px 10px;border:1px solid var(--line);background:transparent;
   color:var(--mute);cursor:pointer;text-align:left;transition:border-color .15s,color .15s,background .15s}
-.jp .ck-coin:hover{color:var(--ink);border-color:var(--line2)}
+.jp .ck-coin:hover:not(:disabled){color:var(--ink);border-color:var(--line2)}
+.jp .ck-coin:disabled{opacity:.38;cursor:not-allowed}
+.jp .ck-coin:disabled em{text-decoration:line-through;text-decoration-color:var(--faint)}
 .jp .ck-coin[aria-pressed="true"]{color:var(--ink);border-color:var(--ink);background:rgba(255,255,255,.045)}
 .jp .ck-coin em{font-style:normal;display:block;font-family:'Geist Mono',monospace;font-size:12px;letter-spacing:.05em;line-height:1.2}
 .jp .ck-coin small{display:block;font-family:'Geist Mono',monospace;font-size:9.5px;letter-spacing:.08em;color:var(--faint);
   margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:88px}
-.jp .ck-quote{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-top:14px;padding-top:12px;
-  border-top:1px solid var(--line);font-size:12.5px;color:var(--faint)}
-.jp .ck-quote b{font-family:'Geist Mono',monospace;font-size:13px;color:var(--ink);font-weight:400;letter-spacing:.02em}
 .jp .ck-note-inline{margin:26px 0 0;font-size:13px;line-height:1.7;color:var(--faint);max-width:46ch}
 .jp .ck-evm{margin:10px 0 0;font-size:11.5px;line-height:1.55;color:var(--faint)}
 .jp .ck-evm b{color:var(--mute);font-weight:400}
@@ -295,8 +294,6 @@ export default function CheckoutPage() {
   const [coins, setCoins] = useState<PaygateCoin[]>([]);
   const [coinId, setCoinId] = useState('');
   const [search, setSearch] = useState('');
-  const [quote, setQuote] = useState<{ amountCoin: number | null } | null>(null);
-  const [quoting, setQuoting] = useState(false);
   const [pay, setPay] = useState<PaygateAddress | null>(null);
   const [orderId, setOrderId] = useState('');
   const [checking, setChecking] = useState(false);
@@ -348,26 +345,14 @@ export default function CheckoutPage() {
     listPaygateCoins()
       .then((list) => {
         setCoins(list);
-        setCoinId((current) => (current && list.some((c) => c.id === current) ? current : list[0]?.id || ''));
+        setCoinId((current) => {
+          const payable = (c: { id: string; available?: boolean }) => c.available !== false;
+          if (current && list.some((c) => c.id === current && payable(c))) return current;
+          return (list.find(payable) || list[0])?.id || '';
+        });
       })
       .catch(() => setCoins([]));
   }, [user, finalAmount]);
-
-  useEffect(() => {
-    if (!selected || finalAmount <= 0) {
-      setQuote(null);
-      return;
-    }
-    let live = true;
-    setQuoting(true);
-    quotePaygate(selected.id, finalAmount)
-      .then((q) => live && setQuote({ amountCoin: q.amountCoin }))
-      .catch(() => live && setQuote(null))
-      .finally(() => live && setQuoting(false));
-    return () => {
-      live = false;
-    };
-  }, [selected?.id, finalAmount]);
 
   useEffect(() => {
     if (status !== 'awaiting' || !orderId || !user) return;
@@ -837,21 +822,27 @@ export default function CheckoutPage() {
                             <div key={label}>
                               <p className="ck-group">{label}</p>
                               <div className="ck-coins" role="group" aria-label={label}>
-                                {list.map((c) => (
-                                  <button
-                                    key={c.id}
-                                    type="button"
-                                    className="ck-coin"
-                                    aria-pressed={c.id === coinId}
-                                    onClick={() => setCoinId(c.id)}
-                                  >
-                                    <CryptoMark ticker={c.ticker} logo={c.logo} size={20} />
-                                    <span style={{ minWidth: 0 }}>
-                                      <em>{c.ticker.toUpperCase()}</em>
-                                      <small>{NETWORK_LABEL[c.network] || c.network}</small>
-                                    </span>
-                                  </button>
-                                ))}
+                                {list.map((c) => {
+                                  const off = c.available === false;
+                                  return (
+                                    <button
+                                      key={c.id}
+                                      type="button"
+                                      className="ck-coin"
+                                      aria-pressed={c.id === coinId}
+                                      aria-disabled={off}
+                                      disabled={off}
+                                      title={off ? 'Temporarily unavailable at the gateway' : undefined}
+                                      onClick={() => setCoinId(c.id)}
+                                    >
+                                      <CryptoMark ticker={c.ticker} logo={c.logo} size={20} />
+                                      <span style={{ minWidth: 0 }}>
+                                        <em>{c.ticker.toUpperCase()}</em>
+                                        <small>{off ? 'Unavailable' : NETWORK_LABEL[c.network] || c.network}</small>
+                                      </span>
+                                    </button>
+                                  );
+                                })}
                               </div>
                             </div>
                           ))}
@@ -860,11 +851,6 @@ export default function CheckoutPage() {
                               {coins.length ? 'No coin matches that search.' : 'Fetching the coin list…'}
                             </p>
                           )}
-                        </div>
-
-                        <div className="ck-quote">
-                          <span>{quoting ? 'Getting rate…' : 'You send about'}</span>
-                          <b>{quote ? formatCoinAmount(quote.amountCoin, selected?.ticker || '') : '—'}</b>
                         </div>
 
                         {selectedIsEvm && (

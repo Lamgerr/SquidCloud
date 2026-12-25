@@ -7,6 +7,7 @@ export interface PaygateCoin {
   coin: string;
   logo: string | null;
   minimum: number | null;
+  available?: boolean;
 }
 
 export interface PaygateAddress {

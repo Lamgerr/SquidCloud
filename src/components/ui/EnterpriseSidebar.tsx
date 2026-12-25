@@ -7,7 +7,7 @@ import { useKeyboardShortcutsContext } from '@/components/KeyboardShortcuts';
 import {
   FileStack, Users, Trash2, Activity,
   Settings, Settings2, Star, Folder, Keyboard, LogOut, User,
-  Inbox, Zap, Plus, Check, Briefcase,
+  Inbox, Zap, Plus, Check, Briefcase, Bug,
   type Icon,
 } from '@/lib/icon-map';
 import SwitchAccountSheet from '@/components/SwitchAccountSheet';
@@ -49,6 +49,7 @@ interface SidebarProps {
   canAdministerWorkspace?: boolean;
   onOpenCollaborators?: () => void;
   onOpenWorkspaceSettings?: () => void;
+  onReportBug?: () => void;
 }
 
 type NavDef = { id: string; label: string; icon: Icon; hint?: string };
@@ -121,7 +122,7 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
   currentFolder: _currentFolder, onNavigateToFolder,
   workspaces = [], activeWorkspaceId = null, onSwitchWorkspace,
   onCreateWorkspace, canAdministerWorkspace = false,
-  onOpenCollaborators, onOpenWorkspaceSettings,
+  onOpenCollaborators, onOpenWorkspaceSettings, onReportBug,
 }) => {
   const navigate = useNavigate();
   const { setOverlayOpen } = useKeyboardShortcutsContext();
@@ -221,6 +222,19 @@ export const EnterpriseSidebar: React.FC<SidebarProps> = ({
             ))}
           </div>
         ))}
+
+        {onReportBug && (
+          <button
+            type="button"
+            onClick={onReportBug}
+            title={collapsed ? 'Report a bug' : undefined}
+            aria-label={collapsed ? 'Report a bug' : undefined}
+            className={cn('sb-row', collapsed && 'sb-row-icon')}
+          >
+            <span className="sb-ico"><Bug size={18} strokeWidth={1.5} /></span>
+            {!collapsed && <span className="sb-label">Report a bug</span>}
+          </button>
+        )}
 
         {bookmarks.length > 0 && (
           <>

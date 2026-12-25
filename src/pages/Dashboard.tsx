@@ -96,6 +96,7 @@ import SquidVeilSecrets from '@/components/SquidVeilSecrets';
 import SquidVeilSecretsMobile from '@/components/SquidVeilSecretsMobile';
 import GitHubRepoCloneDialog from '@/components/GitHubRepoCloneDialog';
 import { TabHeader } from '@/components/dashboard/TabHeader';
+import { BugReportDialog } from '@/components/BugReportDialog';
 import { AppTheme } from '@/components/custom/squid-app';
 // Global white glass layer removed — the house surface is quiet near-black (AppTheme).
 // Icons
@@ -264,6 +265,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   const [activeWorkspaceRole, setActiveWorkspaceRole] = useState<WorkspaceRole | null>(null);
   const [workspaceManageOpen, setWorkspaceManageOpen] = useState(false);
   const [workspaceSettingsOpen, setWorkspaceSettingsOpen] = useState(false);
+  const [bugReportOpen, setBugReportOpen] = useState(false);
   const searchQuery                     = useDebounce(rawSearch, 250);
   const [viewMode, setViewMode]         = useState<'grid' | 'list' | 'compact'>(() =>
     typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'list'
@@ -1960,6 +1962,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
             canAdministerWorkspace={canAdministerWorkspace}
             onOpenCollaborators={() => setWorkspaceManageOpen(true)}
             onOpenWorkspaceSettings={() => setWorkspaceSettingsOpen(true)}
+            onReportBug={() => setBugReportOpen(true)}
           />
 
           {/* Main content */}
@@ -2267,6 +2270,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
 
         {/* Transfers are shown in the dock's activity sheet — no separate panel. */}
 
+        <BugReportDialog open={bugReportOpen} onClose={() => setBugReportOpen(false)} />
         <WorkspaceCollaboratorsModal
           open={workspaceManageOpen}
           onClose={() => setWorkspaceManageOpen(false)}

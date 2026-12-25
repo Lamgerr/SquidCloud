@@ -79,6 +79,62 @@ const HOSTED_WALLETS: Array<[string, ...string[]]> = [
   ["xmr", "xmr"],
 ];
 
+/* PayGate rejects /crypto/{id}/wallet.php with 400 "Bad request method!" for
+   most networks right now, so probe each family once per isolate and only offer
+   coins the gateway still mints. Cached briefly so it self-heals when fixed. */
+const HEALTH_TTL_MS = 10 * 60 * 1000;
+const PROBE_COIN: Record<string, string> = {
+  evm: "erc20/usdt",
+  btc: "btc",
+  bitcoincash: "bch",
+  trc20: "trc20/usdt",
+  solana: "sol/sol",
+  ton: "ton",
+  xrp: "xrp",
+  ltc: "ltc",
+  doge: "doge",
+  zec: "zec",
+  xmr: "xmr",
+};
+let healthCache: { at: number; families: Record<string, boolean> } | null = null;
+
+async function familyHealth(wallets: Record<string, string>): Promise<Record<string, boolean>> {
+  if (healthCache && Date.now() - healthCache.at < HEALTH_TTL_MS) return healthCache.families;
+
+  const families: Record<string, boolean> = {};
+  await Promise.all(
+    HOSTED_WALLETS.map(async ([family, ...networks]) => {
+      const network = networks.find((candidate) => walletFor(candidate, wallets));
+      const wallet = network ? walletFor(network, wallets) : "";
+      const coin = PROBE_COIN[family];
+      if (!wallet || !coin) {
+        families[family] = false;
+        return;
+      }
+      try {
+        const res = await fetch(
+          `${API}/crypto/${coin}/wallet.php?address=${encodeURIComponent(wallet)}` +
+            `&callback=${encodeURIComponent(`${CALLBACK_BASE}?order=healthcheck`)}&pending=1`,
+          { headers: { Accept: "application/json" } },
+        );
+        const text = await res.text();
+        families[family] = res.ok && text.includes("address_in");
+      } catch {
+        families[family] = false;
+      }
+    }),
+  );
+  healthCache = { at: Date.now(), families };
+  return families;
+}
+
+function familyOfNetwork(network: string): string {
+  for (const [family, ...networks] of HOSTED_WALLETS) {
+    if (networks.includes(network)) return family;
+  }
+  return network;
+}
+
 const PREFERRED = [
   "btc", "eth", "erc20/usdc", "erc20/usdt", "bep20/usdt", "bep20/usdc",
   "trc20/usdt", "sol/sol", "ltc", "xrp", "bch", "doge", "ton/usdt", "trx", "ton", "zec",
@@ -253,7 +309,13 @@ serve(async (req) => {
           error: "No PayGate payout wallet is configured yet.",
         });
       }
-      return json({ coins });
+      const health = await familyHealth(wallets);
+      return json({
+        coins: coins.map((coin) => ({
+          ...coin,
+          available: health[familyOfNetwork(String(coin.network))] === true,
+        })),
+      });
     }
 
     if (action === "quote") {
@@ -293,12 +355,14 @@ serve(async (req) => {
         callback,
         domain: CHECKOUT_DOMAIN,
       };
+      const health = await familyHealth(wallets);
       for (const [key, ...networks] of HOSTED_WALLETS) {
+        if (!health[key]) continue;
         const wallet = networks.map((network) => walletFor(network, wallets)).find(Boolean);
         if (wallet) payload[key] = wallet;
       }
       if (!Object.keys(payload).some((key) => !["fiat_amount", "fiat_currency", "callback", "domain"].includes(key))) {
-        return json({ error: "No payout wallets configured." }, 503);
+        return json({ error: "No coin can be paid right now. Please try again later." }, 503);
       }
 
       const created = await upstreamJson("/crypto/multi-hosted-wallet.php", payload);
@@ -323,7 +387,10 @@ serve(async (req) => {
       return json({
         token,
         amountUsd,
-        url: `${API}/crypto/hosted.php?payment_token=${token}&add_fees=1&domain=${encodeURIComponent(CHECKOUT_DOMAIN)}`,
+        // The hosted page must be served from our own domain (PayGate only
+        // authorises registered checkout domains), and vercel.json proxies
+        // /crypto/* through to the dedicated endpoint so its API calls resolve.
+        url: `https://${CHECKOUT_DOMAIN}/crypto/hosted.php?payment_token=${token}&add_fees=1&domain=${CHECKOUT_DOMAIN}`,
       });
     }
 
@@ -343,6 +410,13 @@ serve(async (req) => {
       const wallet = walletFor(network, wallets);
       if (!wallet) {
         return json({ error: `No payout wallet configured for ${network.toUpperCase()}.` }, 503);
+      }
+      const health = await familyHealth(wallets);
+      if (health[familyOfNetwork(network)] === false) {
+        return json(
+          { error: `${tickerOf(id).toUpperCase()} cannot be paid right now. Pick another coin.` },
+          503,
+        );
       }
 
       const signature = await signOrder(orderId);
