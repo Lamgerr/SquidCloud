@@ -14,6 +14,8 @@ import { supabase } from '@/integrations/supabase/client';
 import { zkDecryptDownload, requireVaultUnlocked } from '@/lib/zk-mode';
 import VaultUnlockFor from '@/components/VaultUnlockFor';
 import VaultUnlockDialog from '@/components/VaultUnlockDialog';
+import VaultSetupDialog from '@/components/VaultSetupDialog';
+import { getVaultMeta } from '@/lib/vault-state';
 import { isVaultUnlocked } from '@/lib/zk-vault-session';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
@@ -286,6 +288,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   const [vaultUnlockFor, setVaultUnlockFor] = useState<{ id: string; name: string; blob: Blob; taskId?: string } | null>(null);
   const [vaultUploadQueue, setVaultUploadQueue] = useState<Array<{ file: File; folder: string }>>([]);
   const [vaultUploadOpen, setVaultUploadOpen] = useState(false);
+  const [vaultSetupOpen, setVaultSetupOpen] = useState(false);
   const [vaultPreviewOpen, setVaultPreviewOpen] = useState(false);
 
   // The top bar only shows its blurred pane once the page has moved under it.
@@ -969,11 +972,14 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   // When an upload is attempted while the vault is locked, prompt to unlock
   // and re-queue the files once the key is available.
   useEffect(() => {
-    const onNeedUnlock = (e: Event) => {
+    const onNeedUnlock = async (e: Event) => {
       const files = (e as CustomEvent).detail?.files;
       if (!Array.isArray(files)) return;
       setVaultUploadQueue(files);
-      setVaultUploadOpen(true);
+      // No verifier on the account means there is no password to ask for yet.
+      const meta = await getVaultMeta();
+      if (meta.exists) setVaultUploadOpen(true);
+      else setVaultSetupOpen(true);
     };
     window.addEventListener('squidcloud:vault-unlock-required', onNeedUnlock);
     const onPreviewUnlock = () => setVaultPreviewOpen(true);
@@ -983,6 +989,12 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
       window.removeEventListener('squidcloud:vault-unlock-for-file', onPreviewUnlock);
     };
   }, []);
+
+  const resumeVaultUploads = useCallback(() => {
+    const q = vaultUploadQueue;
+    setVaultUploadQueue([]);
+    q.forEach(({ file, folder }) => void backgroundUploadService.addTask(file, folder));
+  }, [vaultUploadQueue]);
 
   const saveDecrypted = useCallback(async (file: FileItemType, blob: Blob, taskId?: string) => {
     const { data: { user } } = await supabase.auth.getUser();
@@ -1896,12 +1908,12 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
         />
         <VaultUnlockDialog open={vaultUploadOpen} userId={user?.id || ''}
           reason="Unlock your vault to encrypt and upload files."
+          onCreateInstead={() => { setVaultUploadOpen(false); setVaultSetupOpen(true); }}
           onClose={() => { setVaultUploadOpen(false); setVaultUploadQueue([]); }}
-          onUnlocked={() => {
-            setVaultUploadOpen(false);
-            const q = vaultUploadQueue; setVaultUploadQueue([]);
-            q.forEach(({ file, folder }) => void backgroundUploadService.addTask(file, folder));
-          }} />
+          onUnlocked={() => { setVaultUploadOpen(false); resumeVaultUploads(); }} />
+        <VaultSetupDialog open={vaultSetupOpen} userId={user?.id || ''}
+          onClose={() => { setVaultSetupOpen(false); setVaultUploadQueue([]); }}
+          onCreated={() => { setVaultSetupOpen(false); resumeVaultUploads(); }} />
         <VaultUnlockDialog open={vaultPreviewOpen} userId={user?.id || ''}
           reason="Unlock your vault to view this encrypted file."
           onClose={() => setVaultPreviewOpen(false)}
@@ -2351,12 +2363,12 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
       />
       <VaultUnlockDialog open={vaultUploadOpen} userId={user?.id || ''}
         reason="Unlock your vault to encrypt and upload files."
+        onCreateInstead={() => { setVaultUploadOpen(false); setVaultSetupOpen(true); }}
         onClose={() => { setVaultUploadOpen(false); setVaultUploadQueue([]); }}
-        onUnlocked={() => {
-          setVaultUploadOpen(false);
-          const q = vaultUploadQueue; setVaultUploadQueue([]);
-          q.forEach(({ file, folder }) => void backgroundUploadService.addTask(file, folder));
-        }} />
+        onUnlocked={() => { setVaultUploadOpen(false); resumeVaultUploads(); }} />
+      <VaultSetupDialog open={vaultSetupOpen} userId={user?.id || ''}
+        onClose={() => { setVaultSetupOpen(false); setVaultUploadQueue([]); }}
+        onCreated={() => { setVaultSetupOpen(false); resumeVaultUploads(); }} />
       <VaultUnlockDialog open={vaultPreviewOpen} userId={user?.id || ''}
         reason="Unlock your vault to view this encrypted file."
         onClose={() => setVaultPreviewOpen(false)}

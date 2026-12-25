@@ -61,6 +61,19 @@ then fetch it from `/assets/` and grep for expected strings.
 - The files pane is a flex column: `main.flex-1.overflow-y-auto` → `flex min-h-full` wrapper →
   `.df-root` (`flex: 1 1 auto`). Keep all three or the page collapses to its content height.
 
+## Vault prompts: create before unlock (Dec 2026)
+
+- `squidcloud:vault-unlock-required` (fired by `requireVaultUnlocked`) is answered in
+  `Dashboard.tsx` after `getVaultMeta()`: an account with no verifier in `master_keys`
+  or `user_encryption_settings` gets `VaultSetupDialog` (choose a master password), not
+  `VaultUnlockDialog`. Asking a new user to unlock a vault they never created leaves them
+  with no password that verifies.
+- `createVault()` (`src/lib/vault-setup.ts`) writes the wrapped master key, unwraps it into
+  `setV4Master()` and opens `zk-vault-session`, so the queued upload resumes without a
+  second prompt. Both session stores must be set or `assertClientKeyAvailable` still throws.
+- The `vu-*` dialog styles live in `src/components/vault-dialog-css.ts`; both dialogs share
+  them, so a style change lands in one place.
+
 ## Dashboard design rebuild (Dec 2026)
 
 - Shell lives in `src/pages/Dashboard.tsx`: `.sq-shell.sq-canvas` (canvas background from
