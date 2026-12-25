@@ -346,3 +346,23 @@ page carries its own primitives (`AxField`, `AxButton`) rather than `PremiumFiel
 `PremiumButton`, because the premium inputs were too tall and icon-heavy for a login
 form. Keep it that way: labels above 46px inputs, one solid primary button, providers as
 one row of bordered buttons with visible names.
+
+## Brand assets
+
+The navbar branding is the pixel cross (five 10×10 squares in a 40×40 box) plus the
+`SquidCloud` word in Geist Sans 600, tracking `-0.01em`. Assets live in `public/brand/`:
+
+| file | use |
+| --- | --- |
+| `mark.svg` / `mark.png` | cross only, white, transparent |
+| `wordmark.svg` / `.png` | word only, white, transparent |
+| `lockup.svg` / `.png` | cross + word at navbar spacing (26px mark, 11px gap, 17px text) |
+| `*-dark.*` | same three in `#0B0B0B` for light backgrounds |
+
+`public/logo.svg`, `public/logo-1024.png`, `public/favicon.ico` and the PWA icons are the
+cross on a near-black tile so the icon survives light and dark browser chrome.
+
+Re-export with `/dev/brand/<mark|word|lockup>` (query params: `scale`, `size`, `ink=white|dark|brand`).
+That page renders only the artwork on a transparent canvas; screenshot the `#brand-shot`
+element with `omit_background`. The SVGs are generated from the font outlines rather than
+traced, and the PNGs are rasterised from those SVGs, so the two can never drift.

@@ -74,6 +74,7 @@ const BetaSubstrate = lazy(() => import("./pages/BetaSubstrate"));
 const SupportPage = lazy(() => import("./pages/SupportPage"));
 const SquidVeilDocs = lazy(() => import("./pages/SquidVeilDocs"));
 const PricingPage = lazy(() => import("./pages/PricingPage"));
+const BrandDevPage = lazy(() => import("./pages/BrandDevPage"));
 const SquidFSPage = lazy(() => import("./pages/SquidFSPage"));
 const CheckoutPage = lazy(() => import("./pages/CheckoutPage"));
 const EmbedPage = lazy(() => import("./pages/EmbedPage"));
@@ -483,6 +484,8 @@ const AppContent = () => {
 
           {/* Pricing & Checkout */}
           <Route path="/pricing" element={<AnimatedRoute><RouteSuspense><PricingPage /></RouteSuspense></AnimatedRoute>} />
+          <Route path="/dev/brand" element={<Suspense fallback={null}><BrandDevPage /></Suspense>} />
+          <Route path="/dev/brand/:kind" element={<Suspense fallback={null}><BrandDevPage /></Suspense>} />
           <Route path="/beta" element={<AnimatedRoute><RouteSuspense><BetaSubstrate /></RouteSuspense></AnimatedRoute>} />
           <Route path="/beta/substrate" element={<AnimatedRoute><RouteSuspense><BetaSubstrate /></RouteSuspense></AnimatedRoute>} />
           <Route path="/checkout" element={<AnimatedRoute><RouteSuspense><CheckoutPage /></RouteSuspense></AnimatedRoute>} />

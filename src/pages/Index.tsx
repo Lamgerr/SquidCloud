@@ -402,10 +402,10 @@ const FAQS = [
 
 const HEXMARK = ['.XXX.', 'XXXXX', 'XX.XX', 'X.X.X', 'XX.XX', 'XXXXX', '.XXX.'];
 
-export function PixelMark({ size = 26 }: { size?: number }) {
+export function PixelMark({ size = 26, color = '#fff' }: { size?: number; color?: string }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
-      <g fill="#fff">
+      <g fill={color}>
         <rect x="15" y="2" width="10" height="10" /><rect x="2" y="15" width="10" height="10" />
         <rect x="15" y="15" width="10" height="10" /><rect x="28" y="15" width="10" height="10" />
         <rect x="15" y="28" width="10" height="10" />
