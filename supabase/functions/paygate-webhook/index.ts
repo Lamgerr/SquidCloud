@@ -78,27 +78,17 @@ serve(async (req) => {
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
   const planType = order.planId === "supporter-plus" ? "supporter-plus" : "supporter";
 
-  const { data: existing } = await supabase
+  const { data: rows } = await supabase
     .from("payment_logs")
-    .select("id, status")
+    .select("id, status, amount_usd")
     .eq("session_id", orderId)
-    .in("status", ["completed", "pending"])
     .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
+    .limit(5);
 
+  const existing = rows?.find((r) => r.status === "completed") || rows?.[0] || null;
   if (existing?.status === "completed") return OK();
 
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("subscription_expires_at")
-    .eq("id", order.userId)
-    .maybeSingle();
-
-  const amountUsd = existing
-    ? (await supabase.from("payment_logs").select("amount_usd").eq("id", existing.id).single()).data
-        ?.amount_usd || 0
-    : 0;
+  const amountUsd = Number(existing?.amount_usd) || 0;
 
   if (pending) {
     if (!existing) {
