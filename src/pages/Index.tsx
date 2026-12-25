@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { motion, useReducedMotion } from 'framer-motion';
 import { Github } from 'lucide-react';
@@ -26,7 +26,7 @@ const CSS = `
 .jp .wrap{max-width:1240px;margin-inline:auto;padding-inline:clamp(22px,5vw,64px);position:relative;z-index:1}
 .jp .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 22px;
-  font-weight:500;font-size:15px;border:1px solid transparent;border-radius:6px;
+  font-weight:500;font-size:15px;border:1px solid transparent;border-radius:3px;
   transition:background .3s,color .3s,border-color .3s;
 }
 .jp .btn-w{background:#fff;color:#000}
@@ -38,10 +38,10 @@ const CSS = `
 .jp .btn-g{background:transparent;color:var(--ink);border-color:var(--line)}
 .jp .btn-g:hover{border-color:rgba(255,255,255,.45)}
 .jp .split{display:inline-flex}
-.jp .split .btn:first-child{border-radius:6px 0 0 6px}
-.jp .split .btn:last-child{border-radius:0 6px 6px 0}
+.jp .split .btn:first-child{border-radius:3px 0 0 3px}
+.jp .split .btn:last-child{border-radius:0 3px 3px 0}
 .jp .sectag{font-family:'Geist Pixel',monospace;color:var(--brand);font-size:16px;margin:0 0 20px}
-.jp .sectitle{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(36px,5vw,60px);line-height:1.22;margin:0;max-width:20ch}
+.jp .sectitle{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(36px,5vw,60px);line-height:1.22;margin:0;max-width:20ch}
 .jp .secwrap{padding:104px 0 0}
 .jp .vlines{background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,transparent 1px 88px)}
 
@@ -57,8 +57,8 @@ const CSS = `
 .jp .hero{position:relative;padding:56px 0 0;overflow:hidden}
 .jp .tree-bg{position:absolute;right:-2%;top:96px;width:min(720px,62%);z-index:0;pointer-events:none}
 .jp .tree-bg svg{width:100%;height:auto;display:block}
-.jp .announce{font-family:'Geist Pixel',monospace;font-size:15px;line-height:1.55;color:var(--brand);max-width:520px}
-.jp .hero h1{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(46px,6.4vw,84px);line-height:1.14;margin-top:22px;max-width:13ch}
+.jp .announce{font-family:'Geist Pixel',monospace;font-size:15px;line-height:1.55;color:var(--brand);max-width:680px}
+.jp .hero h1{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(46px,6.4vw,84px);line-height:1.14;margin-top:22px;max-width:13ch}
 .jp .hero .sub{color:var(--mute);font-size:17.5px;line-height:1.65;max-width:38ch;margin-top:28px}
 .jp .hero .sub b{color:var(--ink);font-weight:600}
 .jp .hero .acts{margin-top:32px}
@@ -83,7 +83,7 @@ const CSS = `
 /* white slab */
 .jp .slab{background:#fff;color:#0B0B0B;margin-top:96px;padding:88px 0}
 .jp .slab .grid{display:grid;grid-template-columns:1fr 1.2fr;gap:56px;align-items:start}
-.jp .slab h2{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(32px,4.2vw,52px);line-height:1.25;max-width:16ch}
+.jp .slab h2{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(32px,4.2vw,52px);line-height:1.25;max-width:16ch}
 .jp .slab p{color:#4C4C48;font-size:16px;line-height:1.75;max-width:44ch;margin-top:20px}
 .jp .cmpt{border:1px solid #111}
 .jp .cmpt .ch{display:grid;grid-template-columns:1fr 1fr}
@@ -99,7 +99,7 @@ const CSS = `
 .jp .feat{padding:36px 36px 40px;min-height:320px;display:flex;flex-direction:column}
 .jp .feat:nth-child(odd){border-inline-end:1px solid var(--line2)}
 .jp .feat:nth-child(-n+4){border-bottom:1px solid var(--line2)}
-.jp .feat h3{font-family:'Geist Pixel',monospace;font-weight:400;font-size:27px;line-height:1.3;margin-bottom:12px}
+.jp .feat h3{font-family:'Geist Sans',sans-serif;font-weight:500;font-size:24px;letter-spacing:-.02em;line-height:1.3;margin-bottom:12px}
 .jp .feat p{color:var(--mute);font-size:14.5px;line-height:1.65;max-width:38ch}
 .jp .feat .visual{margin-top:auto;padding-top:28px}
 .jp .pct{background:linear-gradient(90deg,#FF8A3D,#FF571A 45%,#FFC423);padding:36px;text-align:center}
@@ -129,7 +129,7 @@ const CSS = `
 .jp .hex-chip.tl{left:5%;top:14%}.jp .hex-chip.tr{right:5%;top:14%}
 .jp .hex-chip.bl{left:5%;bottom:12%}.jp .hex-chip.br{right:5%;bottom:12%}
 .jp .whyrag{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:end;margin-top:72px}
-.jp .whyrag h2{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(32px,4.4vw,52px);line-height:1.3;max-width:17ch;margin-bottom:30px}
+.jp .whyrag h2{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(32px,4.4vw,52px);line-height:1.3;max-width:17ch;margin-bottom:30px}
 .jp .whyrag .hl{background:var(--brand);color:#fff;padding:2px 12px 7px;display:inline-block;margin-top:12px}
 
 /* architecture flow */
@@ -181,7 +181,7 @@ const CSS = `
 .jp .bill .bdg{font-family:'Geist Mono',monospace;font-size:10.5px;background:rgba(255,196,35,.18);color:var(--amber);padding:2px 7px}
 .jp .bill button[aria-pressed="true"] .bdg{background:rgba(255,255,255,.2);color:#fff}
 .jp .plans{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:48px;align-items:stretch}
-.jp .plan{background:#fff;color:#0B0B0B;padding:28px 26px;display:flex;flex-direction:column;border:1px solid transparent;border-radius:6px}
+.jp .plan{background:#fff;color:#0B0B0B;padding:28px 26px 0;display:flex;flex-direction:column;border:1px solid transparent;border-radius:3px}
 .jp .plan.hot{background:var(--brand);color:#fff}
 .jp .plan .t-top{display:flex;gap:14px;align-items:center;padding-bottom:20px;border-bottom:1px solid rgba(0,0,0,.14)}
 .jp .plan.hot .t-top{border-bottom-color:rgba(255,255,255,.35)}
@@ -200,13 +200,13 @@ const CSS = `
 .jp .plan.hot li::before{background:#fff}
 .jp .plan .lead{font-weight:600;color:#0B0B0B!important}
 .jp .plan.hot .lead{color:#fff!important}
-.jp .plan .btn{width:100%;border-radius:4px}
+.jp .plan .btn{width:calc(100% + 52px);margin:auto -26px 0;border-radius:0;height:54px}
 .jp .pnote-line{font-family:'Geist Mono',monospace;font-size:12px;color:var(--faint);text-align:center;margin-top:24px}
 .jp .pnote-line b{color:var(--muted);font-weight:500}
 
 /* faq white slab */
 .jp .faqslab{background:#fff;color:#0B0B0B;margin-top:100px;padding:96px 0 104px;position:relative}
-.jp .faqslab h2{font-family:'Geist Pixel',monospace;font-weight:400;text-align:center;font-size:clamp(36px,5vw,60px);line-height:1.2;margin:0 0 52px}
+.jp .faqslab h2{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;text-align:center;font-size:clamp(36px,5vw,60px);line-height:1.2;margin:0 0 52px}
 .jp .faq{max-width:880px;margin-inline:auto;border-top:1px solid #D9D9D9}
 .jp .faq details{border-bottom:1px solid #D9D9D9}
 .jp .faq summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:20px;padding:22px 6px;font-size:17.5px;font-weight:500}
@@ -218,10 +218,10 @@ const CSS = `
 
 /* final + footmark */
 .jp .final{padding:140px 0 110px;text-align:center}
-.jp .final h2{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(42px,7vw,88px);line-height:1.18;margin:0 auto 22px;max-width:18ch}
+.jp .final h2{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(42px,7vw,88px);line-height:1.18;margin:0 auto 22px;max-width:18ch}
 .jp .final p{color:var(--mute);font-size:17.5px;max-width:46ch;margin:0 auto 38px;line-height:1.7}
 .jp .footmark{
-  font-family:'Geist Pixel',monospace;font-size:clamp(64px,13vw,190px);line-height:.85;text-align:center;
+  font-family:'Geist Sans',sans-serif;font-weight:700;font-stretch:118%;letter-spacing:-.02em;font-size:clamp(64px,13vw,190px);line-height:.85;text-align:center;
   color:rgba(255,255,255,.09);transform:translateY(24%);white-space:nowrap;user-select:none;overflow:hidden;
 }
 
@@ -300,60 +300,57 @@ const FAQS = [
 ];
 
 /** Dotted pixel branches (Hydra-style tree). Square dots: dash length = stroke width. */
-function Tree({ viewBox, paths, nodes }: { viewBox: string; paths: [string, string, number][]; nodes: [number, number][] }) {
-  const reduce = !!useReducedMotion();
-  return (
-    <motion.svg
-      viewBox={viewBox}
-      fill="none"
-      aria-hidden="true"
-      initial={reduce ? false : { opacity: 0 }}
-      whileInView={{ opacity: 1 }}
-      viewport={{ once: true, margin: '-40px' }}
-      transition={{ duration: 1.2, ease }}
-      style={{ width: '100%', height: 'auto', display: 'block' }}
-    >
-      <g strokeLinecap="butt">
-        {paths.map(([d, c, w]) => (
-          <path key={d} d={d} stroke={c} strokeWidth={w} strokeDasharray={`${w} ${w + 6}`} />
-        ))}
-      </g>
-      <g fill="#fff">
-        {nodes.map(([x, y]) => (
-          <rect key={`${x}-${y}`} x={x} y={y} width="13" height="13" />
-        ))}
-      </g>
-    </motion.svg>
-  );
+function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; seed?: number }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+    const S = 2;
+    ctx.setTransform(S, 0, 0, S, 0, 0);
+    ctx.clearRect(0, 0, w, h);
+    let sd = seed >>> 0;
+    const rnd = () => {
+      sd |= 0;
+      sd = (sd + 0x6d2b79f5) | 0;
+      let t = Math.imul(sd ^ (sd >>> 15), 1 | sd);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+    const cols = ['#E63E0D', '#FF571A', '#FF8A3D', '#FFC423', '#F2F2F0'];
+    const pick = (depth: number) =>
+      depth <= 1 ? cols[0] : depth <= 3 ? cols[1] : depth <= 5 ? (rnd() < 0.5 ? cols[1] : cols[2]) : depth <= 7 ? (rnd() < 0.6 ? cols[2] : cols[3]) : rnd() < 0.5 ? cols[3] : cols[4];
+    const branch = (x: number, y: number, ang: number, len: number, wid: number, depth: number) => {
+      const steps = Math.max(2, Math.floor(len / 6));
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps;
+        const px = x + Math.cos(ang) * len * t + (rnd() - 0.5) * 3;
+        const py = y + Math.sin(ang) * len * t + (rnd() - 0.5) * 3;
+        const sz = Math.max(2, wid * (1 - t * 0.35));
+        ctx.fillStyle = pick(depth) as string;
+        ctx.globalAlpha = 0.75 + rnd() * 0.25;
+        ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
+      }
+      ctx.globalAlpha = 1;
+      const ex = x + Math.cos(ang) * len;
+      const ey = y + Math.sin(ang) * len;
+      if (depth >= 8 || len < 16) {
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(ex - 4, ey - 4, 8, 8);
+        return;
+      }
+      const n = rnd() < 0.72 ? 2 : 3;
+      for (let k = 0; k < n; k++) {
+        const off = (k - (n - 1) / 2) * (0.34 + rnd() * 0.3);
+        branch(ex, ey, ang + off, len * (0.68 + rnd() * 0.16), Math.max(2, wid - 1), depth + 1);
+      }
+    };
+    branch(w * 0.46, h, -Math.PI / 2, h * 0.3, 7, 0);
+    branch(w * 0.46, h, -Math.PI / 2 + 0.22, h * 0.26, 6, 1);
+  }, [w, h, seed]);
+  return <canvas ref={ref} width={w * 2} height={h * 2} style={{ width: '100%', height: 'auto', display: 'block' }} aria-hidden="true" />;
 }
-
-const HERO_PATHS: [string, string, number][] = [
-  ['M330 460 C 335 380 320 320 300 260 C 285 215 250 185 205 160', '#FF571A', 7],
-  ['M305 300 C 260 280 215 285 170 265', '#FF8A3D', 6],
-  ['M300 230 C 340 200 380 180 430 165', '#FFC423', 6],
-  ['M205 160 C 180 120 150 95 110 80', '#FF571A', 5],
-  ['M330 460 C 345 360 360 300 395 240 C 425 190 470 155 530 135', '#FF571A', 7],
-  ['M395 240 C 450 225 505 230 560 215', '#FF8A3D', 6],
-  ['M530 135 C 575 115 620 105 665 100', '#FFC423', 6],
-  ['M530 135 C 555 95 585 70 625 55', '#FF571A', 5],
-  ['M430 165 C 470 140 510 145 550 130', '#F2F2F0', 5],
-  ['M300 260 C 350 235 400 240 450 225', '#F2F2F0', 5],
-];
-const HERO_NODES: [number, number][] = [[103, 73], [618, 48], [658, 93], [198, 153], [163, 258], [423, 158], [543, 123], [443, 218]];
-
-const RECALL_PATHS: [string, string, number][] = [
-  ['M260 190 C 265 140 255 110 235 85 C 220 66 198 54 175 44', '#FF571A', 6],
-  ['M260 190 C 275 135 290 105 320 82 C 345 64 375 56 405 52', '#FF8A3D', 6],
-  ['M235 85 C 215 95 195 95 175 88', '#FFC423', 5],
-  ['M320 82 C 345 92 370 92 395 84', '#F2F2F0', 5],
-];
-
-const WHY_PATHS: [string, string, number][] = [
-  ['M260 340 C 265 260 250 200 225 150 C 205 112 175 88 140 70', '#FF571A', 7],
-  ['M260 340 C 275 250 295 195 330 150 C 360 112 400 92 440 80', '#FF8A3D', 7],
-  ['M225 150 C 195 165 165 165 135 155', '#FFC423', 6],
-  ['M330 150 C 365 165 400 165 435 155', '#F2F2F0', 6],
-];
 
 export default function Index() {
   const { user } = useAuth();
@@ -396,7 +393,7 @@ export default function Index() {
       <main>
         <section className="hero">
           <div className="tree-bg" aria-hidden="true">
-            <Tree viewBox="0 0 720 460" paths={HERO_PATHS} nodes={HERO_NODES} />
+            <PixelTree w={720} h={460} seed={11} />
           </div>
           <div className="wrap">
             <motion.p
@@ -520,7 +517,7 @@ export default function Index() {
                 <h3>Recall<br />Everything</h3>
                 <p>Reassemble any archive from its pieces — unlocked by passkey or biometrics, opened only on your device, nowhere else.</p>
                 <div className="visual">
-                  <Tree viewBox="0 0 520 190" paths={RECALL_PATHS} nodes={[[168, 37], [389, 77], [254, 183]]} />
+                  <PixelTree w={520} h={190} seed={23} />
                 </div>
               </div>
               <div className="feat">
@@ -569,7 +566,7 @@ export default function Index() {
           <div className="wrap decay">
             <motion.div {...fade()}>
               <p className="sectag" style={{ marginBottom: 20 }}>// Exposure Decay //</p>
-              <h2 style={{ fontFamily: "'Geist Pixel',monospace", fontWeight: 400, fontSize: 'clamp(32px,4.2vw,52px)', lineHeight: 1.25, marginBottom: 26, maxWidth: '16ch' }}>
+              <h2 style={{ fontFamily: "'Geist Sans',sans-serif", fontWeight: 600, letterSpacing: '-0.03em', fontSize: 'clamp(32px,4.2vw,52px)', lineHeight: 1.25, marginBottom: 26, maxWidth: '16ch' }}>
                 Readable Storage Is The Real Bottleneck
               </h2>
               <ul>
@@ -583,13 +580,13 @@ export default function Index() {
               <div className="ct">Exposure vs Archive size</div>
               <svg viewBox="0 0 560 280" fill="none" aria-hidden="true" style={{ width: '100%', height: 'auto' }}>
                 <path d="M60 20 V240 M60 240 H540" stroke="rgba(255,255,255,.18)" strokeWidth="1" />
-                <path d="M60 60 C 200 70 380 90 540 105 L540 240 L60 240 Z" fill="rgba(255,87,26,.28)" />
-                <path d="M60 60 C 200 70 380 90 540 105" stroke="#FF571A" strokeWidth="2.5" />
-                <path d="M60 80 C 220 140 400 200 540 225" stroke="#F2F2F0" strokeWidth="2" />
-                <path d="M60 95 C 240 175 420 225 540 238" stroke="#FFC423" strokeWidth="2" />
+                <path d="M60 180 C 220 140 400 200 540 225 L540 240 L60 240 Z" fill="rgba(255,255,255,.07)" />
+                <path d="M60 225 L540 225" stroke="#FF571A" strokeWidth="2.5" />
+                <path d="M60 180 C 220 140 400 200 540 225" stroke="#F2F2F0" strokeWidth="2" />
+                <path d="M60 150 C 240 120 420 110 540 105" stroke="#FFC423" strokeWidth="2" />
                 <g fill="#9D9D99" fontFamily="'Geist Mono',monospace" fontSize="11">
                   <text x="70" y="258">1 GB</text><text x="260" y="258">100 GB</text><text x="480" y="258">10 TB</text>
-                  <text x="500" y="98" fill="#FF571A">0%</text><text x="505" y="220" fill="#F2F2F0">100%</text>
+                  <text x="498" y="218" fill="#FF571A">0%</text><text x="488" y="198" fill="#F2F2F0">100%</text>
                 </g>
               </svg>
               <div className="legend">
@@ -609,10 +606,9 @@ export default function Index() {
                   <polygon points="260,90 390,165 390,315 260,390 130,315 130,165" opacity=".45" />
                   <polygon points="260,125 355,182 355,298 260,355 165,298 165,182" opacity=".3" />
                 </g>
-                <g fill="#FFFFFF">
-                  <rect x="245" y="195" width="30" height="30" /><rect x="195" y="225" width="30" height="30" />
-                  <rect x="245" y="225" width="30" height="30" fill="#0B0B0B" stroke="#fff" strokeWidth="2" />
-                  <rect x="295" y="225" width="30" height="30" /><rect x="245" y="255" width="30" height="30" />
+                <g>
+                  <rect x="228" y="208" width="64" height="64" transform="rotate(45 260 240)" fill="#FFFFFF" />
+                  <rect x="252" y="232" width="16" height="16" fill="#0B0B0B" />
                 </g>
               </svg>
               <div className="hex-chip tl"><div className="cl">Chunks sealed</div><div className="cv">100%</div></div>
@@ -632,7 +628,7 @@ export default function Index() {
               <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Get started free</Link>
             </motion.div>
             <motion.div {...fade(0.12)} aria-hidden="true">
-              <Tree viewBox="0 0 520 340" paths={WHY_PATHS} nodes={[[133, 63], [433, 73], [428, 148]]} />
+              <PixelTree w={520} h={340} seed={31} />
             </motion.div>
           </div>
         </section>
@@ -666,7 +662,7 @@ export default function Index() {
           <div className="wrap">
             <div className="bench-head">
               <motion.div {...fade()}>
-                <h2 style={{ fontFamily: "'Geist Pixel',monospace", fontWeight: 400, fontSize: 'clamp(34px,4.6vw,56px)', lineHeight: 1.2, maxWidth: '15ch' }}>State Of The Art On Private Storage</h2>
+                <h2 style={{ fontFamily: "'Geist Sans',sans-serif", fontWeight: 600, letterSpacing: '-0.03em', fontSize: 'clamp(34px,4.6vw,56px)', lineHeight: 1.2, maxWidth: '15ch' }}>State Of The Art On Private Storage</h2>
                 <p style={{ color: 'var(--mute)', maxWidth: '44ch', marginTop: 18, fontSize: 16, lineHeight: 1.7 }}>
                   SquidCloud seals before upload, so exposure stays at zero at every archive size —
                   while readable storage scales its risk with every file added.
