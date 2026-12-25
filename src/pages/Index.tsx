@@ -1,16 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { motion, useReducedMotion } from 'framer-motion';
-import { Github } from 'lucide-react';
+import '@fontsource/geist-pixel/400.css';
 import { useAuth } from '@/contexts/AuthContext';
-import SquidLogo from '@/components/ui/SquidLogo';
-import Footer from '@/components/custom/Footer';
 
 const REPO = 'https://github.com/Lamgerr/SquidCloud';
-const ease = [0.16, 1, 0.3, 1] as const;
 
 const CSS = `
-@import url('https://cdn.jsdelivr.net/npm/@fontsource/geist-pixel@5.3.1/index.css');
 .jp{
   --bg:#000; --panel:#0E0E0E; --ink:#fff; --mute:#A6A6A6; --faint:#6E6E6E;
   --line:rgba(255,255,255,.13); --line2:rgba(255,255,255,.08);
@@ -19,14 +14,17 @@ const CSS = `
   font:400 16px/1.6 'Geist Sans',-apple-system,sans-serif;
   -webkit-font-smoothing:antialiased; overflow-x:hidden; position:relative;
 }
-.jp *{box-sizing:border-box;margin:0;padding:0}
+.jp *{box-sizing:border-box;margin:0;padding:0;border-radius:0!important}
 .jp a{color:inherit;text-decoration:none}
 .jp :focus-visible{outline:2px solid var(--brand);outline-offset:3px}
 .jp .px{font-family:'Geist Pixel','Geist Mono',monospace;font-weight:400}
 .jp .wrap{max-width:1240px;margin-inline:auto;padding-inline:clamp(22px,5vw,64px);position:relative;z-index:1}
+.jp .rv{opacity:0;transform:translateY(22px);transition:opacity .85s cubic-bezier(0.22,1,0.36,1),transform .85s cubic-bezier(0.22,1,0.36,1)}
+.jp .rv.in{opacity:1;transform:none}
+.jp .rv-d1{transition-delay:.12s}.jp .rv-d2{transition-delay:.24s}
 .jp .btn{
   display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 22px;
-  font-weight:500;font-size:15px;border:1px solid transparent;border-radius:3px;
+  font-weight:500;font-size:15px;border:1px solid transparent;
   transition:background .3s,color .3s,border-color .3s;
 }
 .jp .btn-w{background:#fff;color:#000}
@@ -38,10 +36,8 @@ const CSS = `
 .jp .btn-g{background:transparent;color:var(--ink);border-color:var(--line)}
 .jp .btn-g:hover{border-color:rgba(255,255,255,.45)}
 .jp .split{display:inline-flex}
-.jp .split .btn:first-child{border-radius:3px 0 0 3px}
-.jp .split .btn:last-child{border-radius:0 3px 3px 0}
 .jp .sectag{font-family:'Geist Pixel',monospace;color:var(--brand);font-size:16px;margin:0 0 20px}
-.jp .sectitle{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(36px,5vw,60px);line-height:1.22;margin:0;max-width:20ch}
+.jp .sectitle{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(36px,5vw,60px);line-height:1.25;margin:0;max-width:20ch}
 .jp .secwrap{padding:104px 0 0}
 .jp .vlines{background-image:repeating-linear-gradient(90deg,rgba(255,255,255,.05) 0 1px,transparent 1px 88px)}
 
@@ -51,22 +47,34 @@ const CSS = `
 .jp .nlinks{display:flex;gap:26px;margin-inline-start:auto;font-size:14.5px;color:var(--mute)}
 .jp .nlinks a:hover{color:var(--ink)}
 .jp .nactions{display:flex;gap:8px;align-items:center}
-.jp .btn-nav{min-height:38px;padding:0 16px;font-size:13.5px;border-radius:4px}
+.jp .btn-nav{min-height:38px;padding:0 16px;font-size:13.5px}
 
-/* hero — tree is a background layer (like HydraDB's canvas), text always clear of it */
+/* hero — tree is a background layer, text always clear of it */
 .jp .hero{position:relative;padding:56px 0 0;overflow:hidden}
-.jp .tree-bg{position:absolute;right:-2%;top:96px;width:min(720px,62%);z-index:0;pointer-events:none}
-.jp .tree-bg svg{width:100%;height:auto;display:block}
-.jp .announce{font-family:'Geist Pixel',monospace;font-size:15px;line-height:1.55;color:var(--brand);max-width:680px}
-.jp .hero h1{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(46px,6.4vw,84px);line-height:1.14;margin-top:22px;max-width:13ch}
-.jp .hero .sub{color:var(--mute);font-size:17.5px;line-height:1.65;max-width:38ch;margin-top:28px}
+.jp .tree-bg{position:absolute;right:-2%;top:96px;width:min(760px,64%);z-index:0;pointer-events:none}
+.jp .announce{font-family:'Geist Pixel',monospace;font-size:15px;line-height:1.55;color:var(--brand);max-width:680px;position:relative;z-index:1}
+.jp .hero h1{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(46px,6.4vw,84px);line-height:1.18;margin-top:20px;max-width:13ch;position:relative;z-index:1}
+.jp .hero .sub{color:var(--mute);font-size:17.5px;line-height:1.65;max-width:38ch;margin-top:28px;position:relative;z-index:1}
 .jp .hero .sub b{color:var(--ink);font-weight:600}
-.jp .hero .acts{margin-top:32px}
-.jp .hero .note{color:var(--faint);font-size:13.5px;margin-top:18px;max-width:38ch;line-height:1.65}
+.jp .hero .acts{margin-top:32px;position:relative;z-index:1}
+.jp .hero .note{color:var(--faint);font-size:13.5px;margin-top:18px;max-width:38ch;line-height:1.65;position:relative;z-index:1}
 .jp .hero .note b{color:var(--mute);font-weight:500}
 
-/* logo cells + stats */
-.jp .cells{display:grid;grid-template-columns:repeat(6,1fr);border:1px solid var(--line2);margin-top:72px}
+/* architecture panel */
+.jp .arch{margin-top:64px;border:1px solid var(--line);background:linear-gradient(180deg,#141415,#0C0C0D);padding:clamp(24px,4vw,44px)}
+.jp .arch .a-top{display:flex;justify-content:space-between;gap:16px;font-family:'Geist Mono',monospace;font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);margin-bottom:28px}
+.jp .flow{display:grid;grid-template-columns:1fr auto 1fr auto 1fr;gap:16px;align-items:stretch}
+.jp .node{border:1px solid var(--line);padding:24px;background:rgba(255,255,255,.02)}
+.jp .node .nk{font-family:'Geist Mono',monospace;font-size:11px;letter-spacing:.18em;text-transform:uppercase;color:var(--faint)}
+.jp .node .nv{font-size:20px;font-weight:600;letter-spacing:-.01em;margin-top:12px}
+.jp .node .nd{color:var(--mute);font-size:14px;line-height:1.6;margin-top:8px}
+.jp .node.hot{border-color:rgba(255,87,26,.55);background:rgba(255,87,26,.07)}
+.jp .node.hot .nv{color:var(--brand)}
+.jp .farr{display:grid;place-items:center;color:var(--brand);font-family:'Geist Mono',monospace;font-size:18px}
+.jp .arch .a-cap{font-family:'Geist Mono',monospace;font-size:12px;color:var(--faint);margin-top:22px;text-align:center}
+
+/* strips */
+.jp .cells{display:grid;grid-template-columns:repeat(6,1fr);border:1px solid var(--line2);margin-top:56px}
 .jp .cells div{padding:26px 8px;text-align:center;border-inline-end:1px solid var(--line2);font-weight:600;font-size:16px;color:rgba(255,255,255,.75)}
 .jp .cells div:last-child{border-inline-end:none}
 .jp .cells .s{font-family:Georgia,serif;font-weight:400}
@@ -83,7 +91,7 @@ const CSS = `
 /* white slab */
 .jp .slab{background:#fff;color:#0B0B0B;margin-top:96px;padding:88px 0}
 .jp .slab .grid{display:grid;grid-template-columns:1fr 1.2fr;gap:56px;align-items:start}
-.jp .slab h2{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(32px,4.2vw,52px);line-height:1.25;max-width:16ch}
+.jp .slab h2{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(32px,4.2vw,52px);line-height:1.3;max-width:16ch}
 .jp .slab p{color:#4C4C48;font-size:16px;line-height:1.75;max-width:44ch;margin-top:20px}
 .jp .cmpt{border:1px solid #111}
 .jp .cmpt .ch{display:grid;grid-template-columns:1fr 1fr}
@@ -94,7 +102,7 @@ const CSS = `
 .jp .cmpt .cr div{padding:20px;text-align:center;font-size:15px;line-height:1.6;color:#333}
 .jp .cmpt .cr div+div{border-inline-start:1px solid #D9D9D9}
 
-/* features grid */
+/* features */
 .jp .feat-grid{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line2);margin-top:52px}
 .jp .feat{padding:36px 36px 40px;min-height:320px;display:flex;flex-direction:column}
 .jp .feat:nth-child(odd){border-inline-end:1px solid var(--line2)}
@@ -113,10 +121,11 @@ const CSS = `
 .jp .pipe span{font-family:'Geist Pixel',monospace;font-size:17px;padding:10px 18px;color:#0B0B0B}
 .jp .pipe .y{background:var(--amber)} .jp .pipe .w{background:#fff} .jp .pipe .o{background:var(--brand);color:#fff}
 
-/* decay + hexagon */
+/* decay + hexagon + why */
 .jp .decay{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:center}
 .jp .decay ul{list-style:none;display:grid;gap:14px;margin-top:6px}
-.jp .decay li{border-inline-start:2px solid var(--brand);padding-inline-start:16px;color:var(--mute);font-size:15.5px;line-height:1.6}
+.jp .decay li{position:relative;padding-inline-start:18px;color:var(--mute);font-size:15.5px;line-height:1.6}
+.jp .decay li::before{content:'';position:absolute;left:0;top:3px;bottom:3px;width:2px;background:var(--brand)}
 .jp .chart{border:1px solid var(--line);background:var(--panel);padding:26px}
 .jp .chart .ct{font-size:14px;color:var(--mute);margin-bottom:16px}
 .jp .legend{display:flex;gap:24px;flex-wrap:wrap;margin-top:16px;font-size:13px;color:var(--mute)}
@@ -126,13 +135,13 @@ const CSS = `
 .jp .hex-chip{position:absolute;z-index:2}
 .jp .hex-chip .cl{background:var(--brand);color:#fff;font-size:12.5px;font-weight:600;padding:6px 12px;display:inline-block}
 .jp .hex-chip .cv{background:#fff;color:#0B0B0B;font-family:'Geist Pixel',monospace;font-size:30px;padding:10px 18px;line-height:1}
-.jp .hex-chip.tl{left:5%;top:14%}.jp .hex-chip.tr{right:5%;top:14%}
-.jp .hex-chip.bl{left:5%;bottom:12%}.jp .hex-chip.br{right:5%;bottom:12%}
+.jp .hex-chip.tl{left:13%;top:20%}.jp .hex-chip.tr{right:13%;top:20%}
+.jp .hex-chip.bl{left:13%;bottom:18%}.jp .hex-chip.br{right:13%;bottom:18%}
 .jp .whyrag{display:grid;grid-template-columns:1fr 1fr;gap:56px;align-items:end;margin-top:72px}
-.jp .whyrag h2{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(32px,4.4vw,52px);line-height:1.3;max-width:17ch;margin-bottom:30px}
+.jp .whyrag h2{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(32px,4.4vw,52px);line-height:1.32;max-width:17ch;margin-bottom:30px}
 .jp .whyrag .hl{background:var(--brand);color:#fff;padding:2px 12px 7px;display:inline-block;margin-top:12px}
 
-/* architecture flow */
+/* architecture */
 .jp .arch-flow{max-width:960px;margin:52px auto 0}
 .jp .a-box{border:1px solid var(--line);background:rgba(255,255,255,.02);padding:20px 26px;text-align:center;font-size:16.5px}
 .jp .a-box .sub{display:block;color:var(--mute);font-size:13.5px;margin-top:6px;font-family:'Geist Mono',monospace}
@@ -175,13 +184,13 @@ const CSS = `
 .jp .uc-side p{color:var(--mute);font-size:15px;line-height:1.7;max-width:44ch}
 
 /* pricing */
-.jp .bill{display:inline-flex;border:1px solid var(--line);padding:3px;gap:3px;margin-top:0}
-.jp .bill button{font:500 13.5px 'Geist Sans',sans-serif;color:var(--mute);background:transparent;border:0;cursor:pointer;padding:9px 18px;border-radius:4px;display:inline-flex;gap:8px;align-items:center}
+.jp .bill{display:inline-flex;border:1px solid var(--line);gap:3px}
+.jp .bill button{font:500 13.5px 'Geist Sans',sans-serif;color:var(--mute);background:transparent;border:0;cursor:pointer;padding:9px 18px;display:inline-flex;gap:8px;align-items:center}
 .jp .bill button[aria-pressed="true"]{background:var(--brand);color:#fff}
 .jp .bill .bdg{font-family:'Geist Mono',monospace;font-size:10.5px;background:rgba(255,196,35,.18);color:var(--amber);padding:2px 7px}
 .jp .bill button[aria-pressed="true"] .bdg{background:rgba(255,255,255,.2);color:#fff}
 .jp .plans{display:grid;grid-template-columns:repeat(4,1fr);gap:18px;margin-top:48px;align-items:stretch}
-.jp .plan{background:#fff;color:#0B0B0B;padding:28px 26px 0;display:flex;flex-direction:column;border:1px solid transparent;border-radius:3px}
+.jp .plan{background:#fff;color:#0B0B0B;padding:28px 26px 0;display:flex;flex-direction:column;border:1px solid transparent}
 .jp .plan.hot{background:var(--brand);color:#fff}
 .jp .plan .t-top{display:flex;gap:14px;align-items:center;padding-bottom:20px;border-bottom:1px solid rgba(0,0,0,.14)}
 .jp .plan.hot .t-top{border-bottom-color:rgba(255,255,255,.35)}
@@ -200,13 +209,13 @@ const CSS = `
 .jp .plan.hot li::before{background:#fff}
 .jp .plan .lead{font-weight:600;color:#0B0B0B!important}
 .jp .plan.hot .lead{color:#fff!important}
-.jp .plan .btn{width:calc(100% + 52px);margin:auto -26px 0;border-radius:0;height:54px}
+.jp .plan .btn{width:calc(100% + 52px);margin:auto -26px 0;height:54px}
 .jp .pnote-line{font-family:'Geist Mono',monospace;font-size:12px;color:var(--faint);text-align:center;margin-top:24px}
 .jp .pnote-line b{color:var(--muted);font-weight:500}
 
 /* faq white slab */
 .jp .faqslab{background:#fff;color:#0B0B0B;margin-top:100px;padding:96px 0 104px;position:relative}
-.jp .faqslab h2{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;text-align:center;font-size:clamp(36px,5vw,60px);line-height:1.2;margin:0 0 52px}
+.jp .faqslab h2{font-family:'Geist Pixel',monospace;font-weight:400;text-align:center;font-size:clamp(36px,5vw,60px);line-height:1.25;margin:0 0 52px}
 .jp .faq{max-width:880px;margin-inline:auto;border-top:1px solid #D9D9D9}
 .jp .faq details{border-bottom:1px solid #D9D9D9}
 .jp .faq summary{cursor:pointer;list-style:none;display:flex;align-items:baseline;gap:20px;padding:22px 6px;font-size:17.5px;font-weight:500}
@@ -216,17 +225,45 @@ const CSS = `
 .jp .faq .a{padding:0 28px 26px 6px;font-size:15.5px;line-height:1.75;color:#4C4C48;max-width:72ch}
 .jp .pix-corner{position:absolute;top:0;width:180px;height:64px;pointer-events:none}
 
-/* final + footmark */
+/* final */
 .jp .final{padding:140px 0 110px;text-align:center}
-.jp .final h2{font-family:'Geist Sans',sans-serif;font-weight:600;letter-spacing:-.03em;font-size:clamp(42px,7vw,88px);line-height:1.18;margin:0 auto 22px;max-width:18ch}
+.jp .final h2{font-family:'Geist Pixel',monospace;font-weight:400;font-size:clamp(42px,7vw,88px);line-height:1.22;margin:0 auto 22px;max-width:18ch}
 .jp .final p{color:var(--mute);font-size:17.5px;max-width:46ch;margin:0 auto 38px;line-height:1.7}
+
+/* footer (inline — no external footer component) */
+.jp footer{background:#000;border-top:1px solid var(--line2);padding:72px 0 0;overflow:hidden}
+.jp .foot-grid{display:grid;grid-template-columns:1.6fr 1fr 1fr 1.2fr;gap:48px}
+.jp .foot-brand p{color:var(--muted);font-size:14.5px;margin:16px 0 0;line-height:1.7;max-width:30ch}
+.jp footer h3{font-size:14px;margin:0 0 18px;font-weight:500}
+.jp footer ul{list-style:none;display:grid;gap:12px}
+.jp footer a{color:var(--mute);text-decoration:none;font-size:14.5px}
+.jp footer a:hover{color:var(--ink)}
+.jp .foot-tree{border:1px solid var(--line2);padding:16px;position:relative}
+.jp .foot-tree .ft-top{display:flex;justify-content:flex-end;gap:18px;font-family:'Geist Mono',monospace;font-size:11px;color:var(--mute);margin-bottom:8px}
+.jp .foot-tree .ft-cap{font-family:'Geist Mono',monospace;font-size:11px;color:var(--faint);margin-top:8px;text-align:right}
+.jp .foot-base{display:flex;flex-wrap:wrap;gap:16px;align-items:baseline;font-family:'Geist Mono',monospace;font-size:12px;color:var(--faint);border-top:1px solid var(--line2);padding:24px 0 30px;margin-top:8px}
+.jp .foot-base .right{margin-inline-start:auto}
 .jp .footmark{
-  font-family:'Geist Sans',sans-serif;font-weight:700;font-stretch:118%;letter-spacing:-.02em;font-size:clamp(64px,13vw,190px);line-height:.85;text-align:center;
+  font-family:'Geist Pixel',monospace;font-size:clamp(64px,13vw,190px);line-height:.85;text-align:center;
   color:rgba(255,255,255,.09);transform:translateY(24%);white-space:nowrap;user-select:none;overflow:hidden;
 }
 
+.jp .steps{display:grid;grid-template-columns:repeat(3,1fr);gap:18px;margin-top:48px}
+.jp .step{border:1px solid var(--line);padding:28px;background:var(--panel)}
+.jp .step .n{font-family:'Geist Mono',monospace;font-size:12px;color:var(--brand)}
+.jp .step h3{font-size:21px;font-weight:600;letter-spacing:-.01em;margin:14px 0 10px}
+.jp .step p{color:var(--mute);font-size:15px;line-height:1.7}
+.jp .lede{color:var(--mute);font-size:17px;line-height:1.7;max-width:56ch;margin-top:16px}
+.jp .srows{border-top:1px solid var(--line);margin-top:48px}
+.jp .srow{display:grid;grid-template-columns:64px 1fr 1.3fr;gap:24px;align-items:baseline;padding:24px 4px;border-bottom:1px solid var(--line)}
+.jp .srow .no{font-family:'Geist Mono',monospace;font-size:13px;color:var(--brand)}
+.jp .srow .t{font-weight:600;font-size:19px;letter-spacing:-.01em}
+.jp .srow .d{color:var(--mute);font-size:15.5px;line-height:1.7}
 @media (max-width:980px){
-  .jp .tree-bg{position:relative;right:auto;top:auto;width:100%;margin-top:48px;pointer-events:auto}
+  .jp .steps{grid-template-columns:1fr}
+  .jp .srow{grid-template-columns:44px 1fr}
+  .jp .srow .d{grid-column:2}
+  .jp .tree-bg{position:relative;width:100%;margin-top:48px;pointer-events:auto}
   .jp .feat-grid,.jp .uc-grid,.jp .decay,.jp .whyrag{grid-template-columns:1fr}
   .jp .feat{border-inline-end:none!important;border-bottom:1px solid var(--line2)}
   .jp .plans{grid-template-columns:1fr 1fr}
@@ -236,14 +273,16 @@ const CSS = `
   .jp .a-row3,.jp .a-row4{grid-template-columns:1fr 1fr}
   .jp .bench-row{grid-template-columns:1.2fr 1fr 1fr}
   .jp .bench-row>div:last-child{display:none}
+  .jp .foot-grid{grid-template-columns:1fr 1fr}
   .jp .nlinks a{display:none}
   .jp .hex-stage{height:560px}
-  .jp .hex-chip.tl,.jp .hex-chip.bl{left:2%}
-  .jp .hex-chip.tr,.jp .hex-chip.br{right:2%}
+  .jp .hex-chip.tl,.jp .hex-chip.bl{left:4%}
+  .jp .hex-chip.tr,.jp .hex-chip.br{right:4%}
 }
 @media (max-width:560px){.jp .plans,.jp .bstats{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){
   .jp *{transition:none!important;animation:none!important}
+  .jp .rv{opacity:1;transform:none}
 }
 `;
 
@@ -260,20 +299,33 @@ const BILLING: { value: Billing; label: string; badge?: string }[] = [
   { value: 'annual', label: 'Annual', badge: '4 mos free' },
 ];
 
-const cmpRows: [string, string][] = [
+const STEPS = [
+  { n: '.01', t: 'Divide', d: 'Your file is cut into pieces on your device. No single piece means anything on its own.' },
+  { n: '.02', t: 'Seal', d: 'Each piece is encrypted with your key before it leaves. What travels is sealed.' },
+  { n: '.03', t: 'Share by thread', d: 'One link, one person. Cut the thread and access ends — no copies left behind.' },
+];
+
+const SECURITY_ROWS = [
+  { n: '/01', t: 'Encrypted on your device', d: 'Files are sealed in your browser before upload. Our servers only ever store ciphertext.' },
+  { n: '/02', t: 'Bring your own key', d: 'Use your own key, or the vault generates one. Either way it stays with you — never with us.' },
+  { n: '/03', t: 'Passkeys & biometrics', d: 'Sign in with a passkey. Sensitive actions like deleting or sharing ask again before they happen.' },
+  { n: '/04', t: 'Honest about limits', d: 'Some account metadata (like timing and counts) is visible to us. Losing your recovery phrase means losing access — there is no backdoor.' },
+];
+
+const CMP_ROWS: [string, string][] = [
   ['Provider can read, scan & train on your files', 'Ciphertext before it leaves your device'],
   ['One breach exposes everything, names included', 'A breach yields noise — chunks without keys'],
   ['Sharing multiplies uncontrolled copies', 'Threads you can cut in one click'],
   ['You rent access; they keep the keys', 'Your key, your storage, your rules (BYOK)'],
 ];
 
-const benchRows: [string, string, string, string][] = [
+const BENCH_ROWS: [string, string, string, string][] = [
   ['Files readable by provider', '0%', '100%', '100%'],
   ['Keys held by provider', '0%', '100%', '100%'],
   ['Breach exposes your files', '0%', '100%', '100%'],
   ['Revocation stops access', '100%', 'Partial', 'None'],
 ];
-const benchBars: [string, string, string][] = [
+const BENCH_BARS: [string, string, string][] = [
   ['1%', '100%', '100%'],
   ['1%', '100%', '100%'],
   ['1%', '100%', '100%'],
@@ -299,7 +351,21 @@ const FAQS = [
   },
 ];
 
-/** Dotted pixel branches (Hydra-style tree). Square dots: dash length = stroke width. */
+const HEXMARK = ['.XXX.', 'XXXXX', 'XX.XX', 'X.X.X', 'XX.XX', 'XXXXX', '.XXX.'];
+
+function PixelMark({ size = 26 }: { size?: number }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
+      <g fill="#fff">
+        <rect x="15" y="2" width="10" height="10" /><rect x="2" y="15" width="10" height="10" />
+        <rect x="15" y="15" width="10" height="10" /><rect x="28" y="15" width="10" height="10" />
+        <rect x="15" y="28" width="10" height="10" />
+      </g>
+    </svg>
+  );
+}
+
+/** Dense pixel tree drawn as square particles along recursive branches (canvas). */
 function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; seed?: number }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -322,12 +388,12 @@ function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; see
     const pick = (depth: number) =>
       depth <= 1 ? cols[0] : depth <= 3 ? cols[1] : depth <= 5 ? (rnd() < 0.5 ? cols[1] : cols[2]) : depth <= 7 ? (rnd() < 0.6 ? cols[2] : cols[3]) : rnd() < 0.5 ? cols[3] : cols[4];
     const branch = (x: number, y: number, ang: number, len: number, wid: number, depth: number) => {
-      const steps = Math.max(2, Math.floor(len / 6));
+      const steps = Math.max(2, Math.floor(len / 5));
       for (let k = 0; k <= steps; k++) {
         const t = k / steps;
-        const px = x + Math.cos(ang) * len * t + (rnd() - 0.5) * 3;
-        const py = y + Math.sin(ang) * len * t + (rnd() - 0.5) * 3;
-        const sz = Math.max(2, wid * (1 - t * 0.35));
+        const px = x + Math.cos(ang) * len * t + (rnd() - 0.5) * 2.5;
+        const py = y + Math.sin(ang) * len * t + (rnd() - 0.5) * 2.5;
+        const sz = Math.max(2.5, wid * (1 - t * 0.3));
         ctx.fillStyle = pick(depth) as string;
         ctx.globalAlpha = 0.75 + rnd() * 0.25;
         ctx.fillRect(px - sz / 2, py - sz / 2, sz, sz);
@@ -335,9 +401,9 @@ function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; see
       ctx.globalAlpha = 1;
       const ex = x + Math.cos(ang) * len;
       const ey = y + Math.sin(ang) * len;
-      if (depth >= 8 || len < 16) {
+      if (depth >= 9 || len < 14) {
         ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(ex - 4, ey - 4, 8, 8);
+        ctx.fillRect(ex - 4, ey - 4, 9, 9);
         return;
       }
       const n = rnd() < 0.72 ? 2 : 3;
@@ -346,27 +412,44 @@ function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; see
         branch(ex, ey, ang + off, len * (0.68 + rnd() * 0.16), Math.max(2, wid - 1), depth + 1);
       }
     };
-    branch(w * 0.46, h, -Math.PI / 2, h * 0.3, 7, 0);
-    branch(w * 0.46, h, -Math.PI / 2 + 0.22, h * 0.26, 6, 1);
+    branch(w * 0.46, h, -Math.PI / 2, h * 0.34, 9, 0);
+    branch(w * 0.46, h, -Math.PI / 2 + 0.22, h * 0.3, 7, 1);
+    for (let i = 0; i < 340; i++) {
+      const a = rnd() * Math.PI * 2;
+      const rr = Math.sqrt(rnd());
+      const lx = w * 0.5 + Math.cos(a) * rr * w * 0.36;
+      const ly = h * 0.36 + Math.sin(a) * rr * h * 0.3;
+      if (ly > h - 4) continue;
+      const sz = 2 + rnd() * 3.5;
+      ctx.fillStyle = pick(6 + Math.floor(rnd() * 3)) as string;
+      ctx.globalAlpha = 0.35 + rnd() * 0.5;
+      ctx.fillRect(lx, ly, sz, sz);
+    }
+    ctx.globalAlpha = 1;
   }, [w, h, seed]);
   return <canvas ref={ref} width={w * 2} height={h * 2} style={{ width: '100%', height: 'auto', display: 'block' }} aria-hidden="true" />;
 }
 
 export default function Index() {
   const { user } = useAuth();
-  const reduce = !!useReducedMotion();
   const [billing, setBilling] = useState<Billing>('monthly');
   const to = user ? '/dashboard' : '/auth?tab=signup';
 
-  const fade = (delay = 0) =>
-    reduce
-      ? {}
-      : {
-          initial: { opacity: 0, y: 22 },
-          whileInView: { opacity: 1, y: 0 },
-          viewport: { once: true, margin: '-60px' },
-          transition: { duration: 0.85, delay, ease },
-        };
+  useEffect(() => {
+    const els = document.querySelectorAll('.jp .rv');
+    const io = new IntersectionObserver(
+      (entries) =>
+        entries.forEach((e) => {
+          if (e.isIntersecting) {
+            e.target.classList.add('in');
+            io.unobserve(e.target);
+          }
+        }),
+      { threshold: 0.12, rootMargin: '0px 0px -8% 0px' },
+    );
+    els.forEach((el) => io.observe(el));
+    return () => io.disconnect();
+  }, []);
 
   return (
     <div className="jp">
@@ -375,7 +458,7 @@ export default function Index() {
       <header className="wrap">
         <nav aria-label="Primary">
           <Link to="/" className="brand" aria-label="SquidCloud home">
-            <SquidLogo size={26} mono />
+            <PixelMark size={26} />
             <b>SquidCloud</b>
           </Link>
           <div className="nlinks">
@@ -396,53 +479,25 @@ export default function Index() {
             <PixelTree w={720} h={460} seed={11} />
           </div>
           <div className="wrap">
-            <motion.p
-              className="announce"
-              initial={reduce ? false : { opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.9, ease }}
-            >
+            <p className="announce rv">
               Zero-knowledge cloud storage — free &amp; open source.
               <br />
               Pay only for speed. Your files stay yours →
-            </motion.p>
-            <motion.h1
-              initial={reduce ? false : { opacity: 0, y: 26 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 1, delay: 0.1, ease }}
-            >
-              The Vault Behind Your Company&rsquo;s Files
-            </motion.h1>
-            <motion.p
-              className="sub"
-              initial={reduce ? false : { opacity: 0, y: 18 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.9, delay: 0.25, ease }}
-            >
+            </p>
+            <h1 className="rv rv-d1">The Vault Behind Your Company&rsquo;s Files</h1>
+            <p className="sub rv rv-d2">
               SquidCloud is cloud storage that keeps your files private. They are encrypted on
               your device first, so only you can open them — on the web, phone, and desktop.
-            </motion.p>
-            <motion.div
-              className="acts"
-              initial={reduce ? false : { opacity: 0, y: 14 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.9, delay: 0.4, ease }}
-            >
+            </p>
+            <div className="acts rv rv-d2">
               <span className="split">
-                <a className="btn btn-w" href={REPO} target="_blank" rel="noreferrer noopener">
-                  <Github size={15} /> Self-host free
-                </a>
+                <a className="btn btn-w" href={REPO} target="_blank" rel="noreferrer noopener">Self-host free</a>
                 <Link className="btn btn-b" to={to}>Sign Up</Link>
               </span>
-            </motion.div>
-            <motion.p
-              className="note"
-              initial={reduce ? false : { opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.9, delay: 0.55, ease }}
-            >
+            </div>
+            <p className="note rv rv-d2">
               <b>Free forever.</b> Unlimited storage. No card required.
-            </motion.p>
+            </p>
           </div>
 
           <div className="wrap">
@@ -465,20 +520,60 @@ export default function Index() {
 
         <section className="slab">
           <div className="wrap grid">
-            <motion.div {...fade()}>
+            <div className="rv">
               <h2>Ordinary cloud keeps your files readable. SquidCloud seals them.</h2>
               <p>
                 Other clouds store your files open — searchable, previewable, and
                 available to whoever asks. SquidCloud seals first, then stores.
                 There is nothing here to scan.
               </p>
-            </motion.div>
-            <motion.div className="cmpt" {...fade(0.12)}>
+            </div>
+            <div className="cmpt rv rv-d1">
               <div className="ch"><div className="w">Ordinary cloud</div><div className="f">SquidCloud</div></div>
-              {cmpRows.map(([l, r]) => (
+              {CMP_ROWS.map(([l, r]) => (
                 <div className="cr" key={l}><div>{l}</div><div>{r}</div></div>
               ))}
-            </motion.div>
+            </div>
+          </div>
+        </section>
+
+        <section className="secwrap vlines">
+          <div className="wrap">
+            <div className="rv">
+              <p className="sectag">// How it works //</p>
+              <h2 className="sectitle">Three steps. That&rsquo;s the whole trick.</h2>
+            </div>
+            <div className="steps">
+              {STEPS.map((s, i) => (
+                <div className={`step rv${i === 1 ? ' rv-d1' : i === 2 ? ' rv-d2' : ''}`} key={s.n}>
+                  <div className="n">{s.n}</div>
+                  <h3>{s.t}</h3>
+                  <p>{s.d}</p>
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section className="secwrap vlines" id="security">
+          <div className="wrap">
+            <div className="rv">
+              <p className="sectag">// Security //</p>
+              <h2 className="sectitle">Private by design, not by policy.</h2>
+              <p className="lede">
+                Policies change. Architecture doesn&rsquo;t. SquidCloud is built so that
+                reading your files is never an option it offers — to you, or to anyone.
+              </p>
+            </div>
+            <div className="srows rv">
+              {SECURITY_ROWS.map((r) => (
+                <div className="srow" key={r.n}>
+                  <span className="no">{r.n}</span>
+                  <span className="t">{r.t}</span>
+                  <p className="d">{r.d}</p>
+                </div>
+              ))}
+            </div>
           </div>
         </section>
 
@@ -487,7 +582,7 @@ export default function Index() {
             <p className="sectag rv" style={{ textAlign: 'center' }}>// Features //</p>
             <h2 className="sectitle rv" style={{ textAlign: 'center', marginInline: 'auto' }}>Everything You Need To Store Files Only You Can Open</h2>
 
-            <motion.div className="feat-grid" {...fade(0.1)}>
+            <div className="feat-grid rv">
               <div className="feat">
                 <h3>Sealed By<br />Default</h3>
                 <p>Encryption happens before upload, not after. There is no readable copy to breach, subpoena, or misuse.</p>
@@ -551,22 +646,22 @@ export default function Index() {
                   </div>
                 </div>
               </div>
-            </motion.div>
+            </div>
 
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 40 }}>
-              <motion.span className="split" {...fade(0.15)}>
-                <Link className="btn btn-w" to={to}>Get started free</Link>
+              <span className="split rv">
+                <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Get started free</Link>
                 <Link className="btn btn-b" to={!user ? '/auth?tab=signup' : '/dashboard'}>Sign Up</Link>
-              </motion.span>
+              </span>
             </div>
           </div>
         </section>
 
         <section className="secwrap vlines">
           <div className="wrap decay">
-            <motion.div {...fade()}>
+            <div className="rv">
               <p className="sectag" style={{ marginBottom: 20 }}>// Exposure Decay //</p>
-              <h2 style={{ fontFamily: "'Geist Sans',sans-serif", fontWeight: 600, letterSpacing: '-0.03em', fontSize: 'clamp(32px,4.2vw,52px)', lineHeight: 1.25, marginBottom: 26, maxWidth: '16ch' }}>
+              <h2 style={{ fontFamily: "'Geist Pixel',monospace", fontWeight: 400, fontSize: 'clamp(32px,4.2vw,52px)', lineHeight: 1.3, marginBottom: 26, maxWidth: '16ch' }}>
                 Readable Storage Is The Real Bottleneck
               </h2>
               <ul>
@@ -575,8 +670,8 @@ export default function Index() {
                 <li>Escrowed keys turn one breach into every file</li>
                 <li>Result: your archive is only as safe as their worst day</li>
               </ul>
-            </motion.div>
-            <motion.div className="chart" {...fade(0.12)}>
+            </div>
+            <div className="chart rv rv-d1">
               <div className="ct">Exposure vs Archive size</div>
               <svg viewBox="0 0 560 280" fill="none" aria-hidden="true" style={{ width: '100%', height: 'auto' }}>
                 <path d="M60 20 V240 M60 240 H540" stroke="rgba(255,255,255,.18)" strokeWidth="1" />
@@ -594,11 +689,11 @@ export default function Index() {
                 <span><i style={{ background: '#F2F2F0' }} />Ordinary cloud</span>
                 <span><i style={{ background: '#FFC423' }} />Plain upload</span>
               </div>
-            </motion.div>
+            </div>
           </div>
 
           <div className="wrap hex-sec" style={{ marginTop: 88 }}>
-            <motion.div className="hex-stage" {...fade()}>
+            <div className="hex-stage rv">
               <svg width="520" height="480" viewBox="0 0 520 480" fill="none" aria-hidden="true" style={{ maxWidth: '92vw' }}>
                 <g stroke="#FF571A" fill="none">
                   <polygon points="260,20 460,130 460,350 260,460 60,350 60,130" opacity=".9" />
@@ -607,7 +702,11 @@ export default function Index() {
                   <polygon points="260,125 355,182 355,298 260,355 165,298 165,182" opacity=".3" />
                 </g>
                 <g>
-                  <rect x="228" y="208" width="64" height="64" transform="rotate(45 260 240)" fill="#FFFFFF" />
+                  {HEXMARK.map((row, ry) =>
+                    row.split('').map((ch, rx) =>
+                      ch === 'X' ? <rect key={`${rx}-${ry}`} x={220 + rx * 16} y={184 + ry * 16} width="16" height="16" fill="#FFFFFF" /> : null,
+                    ),
+                  )}
                   <rect x="252" y="232" width="16" height="16" fill="#0B0B0B" />
                 </g>
               </svg>
@@ -615,28 +714,28 @@ export default function Index() {
               <div className="hex-chip tr"><div className="cl">Keys uploaded</div><div className="cv">0</div></div>
               <div className="hex-chip bl"><div className="cl">Passwords stored</div><div className="cv">0</div></div>
               <div className="hex-chip br"><div className="cl">Readable by us</div><div className="cv">Never</div></div>
-            </motion.div>
+            </div>
           </div>
 
           <div className="wrap whyrag">
-            <motion.div {...fade()}>
+            <div className="rv">
               <p className="sectag" style={{ marginBottom: 20 }}>// Why ordinary cloud breaks //</p>
               <h2>
                 Cloud Storage Was Built For Sharing. Stateless By Design.
                 <span className="hl">Your Files Need Sealed Context &amp; Control.</span>
               </h2>
               <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Get started free</Link>
-            </motion.div>
-            <motion.div {...fade(0.12)} aria-hidden="true">
+            </div>
+            <div className="rv rv-d1" aria-hidden="true">
               <PixelTree w={520} h={340} seed={31} />
-            </motion.div>
+            </div>
           </div>
         </section>
 
         <section className="secwrap vlines">
           <div className="wrap">
             <h2 className="sectitle rv" style={{ textAlign: 'center', marginInline: 'auto' }}>Core Architecture</h2>
-            <motion.div className="arch-flow" {...fade(0.1)}>
+            <div className="arch-flow rv">
               <div className="a-box hot">Seal Input</div>
               <div className="a-arrow">↓</div>
               <div className="a-box">Chunking + Encryption <span className="sub">(AES-GCM, AAD-bound — raw key never uploaded)</span></div>
@@ -654,38 +753,38 @@ export default function Index() {
               </div>
               <div className="a-arrow">↓</div>
               <div className="a-box orange">Storage — Res54 chunks on B2 / S3, ciphertext only</div>
-            </motion.div>
+            </div>
           </div>
         </section>
 
         <section className="secwrap vlines" id="benchmarks">
           <div className="wrap">
             <div className="bench-head">
-              <motion.div {...fade()}>
-                <h2 style={{ fontFamily: "'Geist Sans',sans-serif", fontWeight: 600, letterSpacing: '-0.03em', fontSize: 'clamp(34px,4.6vw,56px)', lineHeight: 1.2, maxWidth: '15ch' }}>State Of The Art On Private Storage</h2>
+              <div className="rv">
+                <h2 style={{ fontFamily: "'Geist Pixel',monospace", fontWeight: 400, fontSize: 'clamp(34px,4.6vw,56px)', lineHeight: 1.25, maxWidth: '15ch' }}>State Of The Art On Private Storage</h2>
                 <p style={{ color: 'var(--mute)', maxWidth: '44ch', marginTop: 18, fontSize: 16, lineHeight: 1.7 }}>
                   SquidCloud seals before upload, so exposure stays at zero at every archive size —
                   while readable storage scales its risk with every file added.
                 </p>
-              </motion.div>
-              <motion.div className="bench-side" {...fade(0.12)}>
+              </div>
+              <div className="bench-side rv rv-d1">
                 <div className="bs"><span>Provider-readable</span><b>0%</b></div>
                 <div className="bs"><span>Ordinary cloud</span><b>100%</b></div>
                 <div className="bs"><span>Plain upload</span><b>100%</b></div>
-              </motion.div>
+              </div>
             </div>
 
-            <motion.div className="bench-table" {...fade(0.15)}>
+            <div className="bench-table rv">
               <div className="bench-row head"><div>Category</div><div>SquidCloud</div><div>Ordinary cloud</div><div>Plain upload</div></div>
-              {benchRows.map((row, i) => (
+              {BENCH_ROWS.map((row, i) => (
                 <div className="bench-row" key={row[0]}>
                   <div>{row[0]}</div>
-                  <div><span className="v">{row[1]}</span><div className="bar"><i className="o" style={{ width: benchBars[i][0] }} /></div></div>
-                  <div><span className="v">{row[2]}</span><div className="bar"><i style={{ width: benchBars[i][1] }} /></div></div>
-                  <div><span className="v">{row[3]}</span><div className="bar"><i style={{ width: benchBars[i][2] }} /></div></div>
+                  <div><span className="v">{row[1]}</span><div className="bar"><i className="o" style={{ width: BENCH_BARS[i][0] }} /></div></div>
+                  <div><span className="v">{row[2]}</span><div className="bar"><i style={{ width: BENCH_BARS[i][1] }} /></div></div>
+                  <div><span className="v">{row[3]}</span><div className="bar"><i style={{ width: BENCH_BARS[i][2] }} /></div></div>
                 </div>
               ))}
-            </motion.div>
+            </div>
           </div>
         </section>
 
@@ -693,7 +792,7 @@ export default function Index() {
           <div className="wrap">
             <p className="sectag rv" style={{ textAlign: 'center' }}>// Use Cases //</p>
             <h2 className="sectitle rv" style={{ textAlign: 'center', marginInline: 'auto' }}>Built For People Who Need A Real Private Archive</h2>
-            <motion.div className="uc-grid" {...fade(0.1)}>
+            <div className="uc-grid rv">
               <div className="uc-list">
                 <div className="on">Privacy-First Teams</div>
                 <div>Founders &amp; Operators</div>
@@ -715,12 +814,12 @@ export default function Index() {
                   <p>Files sit readable across drives and inboxes, copy by copy — missing the thread, the key, and the whole picture.</p>
                 </div>
               </div>
-            </motion.div>
+            </div>
             <div style={{ display: 'flex', justifyContent: 'center', marginTop: 36 }}>
-              <motion.span className="split" {...fade(0.15)}>
+              <span className="split rv">
                 <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Get started free</Link>
                 <Link className="btn btn-b" to={!user ? '/auth?tab=signup' : '/dashboard'}>Sign Up</Link>
-              </motion.span>
+              </span>
             </div>
           </div>
         </section>
@@ -729,7 +828,7 @@ export default function Index() {
           <div className="wrap">
             <p className="px" style={{ color: 'var(--brand)', fontSize: 16, marginBottom: 18 }}>// Pricing //</p>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 24, flexWrap: 'wrap' }}>
-              <h2 className="px" style={{ fontSize: 'clamp(36px,5vw,60px)', lineHeight: 1.18, maxWidth: '16ch' }}>Curated Plans For<br />Everyone</h2>
+              <h2 className="px" style={{ fontSize: 'clamp(36px,5vw,60px)', lineHeight: 1.25, maxWidth: '16ch' }}>Curated Plans For<br />Everyone</h2>
               <div className="bill" role="group" aria-label="Billing period">
                 {BILLING.map((b) => (
                   <button key={b.value} type="button" aria-pressed={billing === b.value} onClick={() => setBilling(b.value)}>
@@ -741,7 +840,7 @@ export default function Index() {
             </div>
 
             <div className="plans">
-              <motion.article className="plan" {...fade()}>
+              <article className="plan rv">
                 <div className="t-top">
                   <span className="t-ic"><svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor"><rect x="15" y="2" width="10" height="10"/><rect x="2" y="15" width="10" height="10"/><rect x="15" y="15" width="10" height="10"/><rect x="28" y="15" width="10" height="10"/><rect x="15" y="28" width="10" height="10"/></g></svg></span>
                   <span><span className="t-name">Free</span><br /><span className="t-sub">Unlimited storage, always</span></span>
@@ -755,9 +854,9 @@ export default function Index() {
                   <li>1,000 API tokens a day</li>
                 </ul>
                 <Link className="btn btn-d" to={to}>Get started</Link>
-              </motion.article>
+              </article>
 
-              <motion.article className="plan" {...fade(0.1)}>
+              <article className="plan rv rv-d1">
                 <div className="t-top">
                   <span className="t-ic"><svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor"><rect x="4" y="4" width="12" height="12"/><rect x="24" y="4" width="12" height="12"/><rect x="14" y="14" width="12" height="12"/><rect x="4" y="24" width="12" height="12"/><rect x="24" y="24" width="12" height="12"/></g></svg></span>
                   <span><span className="t-name">Supporter</span><br /><span className="t-sub">For serious creators</span></span>
@@ -772,9 +871,9 @@ export default function Index() {
                   <li>Priority queue · custom domains</li>
                 </ul>
                 <Link className="btn btn-d" to={`/checkout?plan=supporter&billing=${billing}`}>Go Supporter</Link>
-              </motion.article>
+              </article>
 
-              <motion.article className="plan" {...fade(0.15)}>
+              <article className="plan rv rv-d2">
                 <div className="t-top">
                   <span className="t-ic"><svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor"><path d="M6 22 L22 6 L34 22 L22 34 Z M22 14 L28 22 L22 30 L16 22 Z" fillRule="evenodd" /></g></svg></span>
                   <span><span className="t-name">Supporter+</span><br /><span className="t-sub">For power users &amp; teams</span></span>
@@ -788,9 +887,9 @@ export default function Index() {
                   <li>Always-active published sites</li>
                 </ul>
                 <Link className="btn btn-d" to={`/checkout?plan=supporter-plus&billing=${billing}`}>Go Unlimited</Link>
-              </motion.article>
+              </article>
 
-              <motion.article className="plan hot" {...fade(0.2)}>
+              <article className="plan hot rv rv-d2">
                 <div className="t-top">
                   <span className="t-ic"><svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="currentColor"><rect x="15" y="2" width="10" height="10"/><rect x="15" y="15" width="10" height="10"/><rect x="15" y="28" width="10" height="10"/><rect x="2" y="15" width="10" height="10"/><rect x="28" y="15" width="10" height="10"/></g></svg></span>
                   <span><span className="t-name">Enterprise</span><br /><span className="t-sub">For production teams</span></span>
@@ -802,7 +901,7 @@ export default function Index() {
                   <li>Priority support &amp; advisory</li>
                 </ul>
                 <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Start now</Link>
-              </motion.article>
+              </article>
             </div>
             <p className="pnote-line">
               SquidCloud is <b>free and open source</b> — storage is never the limit. Paid plans only raise rate limits ·
@@ -829,37 +928,71 @@ export default function Index() {
             <rect x="16" y="0" width="16" height="16" fill="#FF571A" />
           </svg>
           <div className="wrap">
-            <motion.h2 {...fade()}>Frequently Asked<br />Questions</motion.h2>
-            <motion.div className="faq" {...fade(0.1)}>
+            <h2 className="rv">Frequently Asked<br />Questions</h2>
+            <div className="faq rv">
               {FAQS.map((f) => (
                 <details key={f.q}>
                   <summary>{f.q}</summary>
                   <p className="a">{f.a}</p>
                 </details>
               ))}
-            </motion.div>
+            </div>
           </div>
         </section>
 
         <section className="final wrap">
-          <motion.div {...fade()}>
-            <p className="px" style={{ color: 'var(--brand)', fontSize: 16, marginBottom: 20 }}>// Start //</p>
-            <h2>Keep it yours.</h2>
-            <p>Open SquidCloud and seal your first file — free, in about a minute.</p>
-            <div style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
-              <span className="split">
-                <a className="btn btn-w" href={REPO} target="_blank" rel="noreferrer noopener">
-                  <Github size={15} /> Self-host free
-                </a>
-                <Link className="btn btn-b" to={to}>Sign Up</Link>
-              </span>
-            </div>
-          </motion.div>
+          <p className="px rv" style={{ color: 'var(--brand)', fontSize: 16, marginBottom: 20 }}>// Start //</p>
+          <h2 className="rv rv-d1">Keep it yours.</h2>
+          <p className="rv rv-d2">Open SquidCloud and seal your first file — free, in about a minute.</p>
+          <div className="rv rv-d2" style={{ display: 'flex', gap: 12, justifyContent: 'center', flexWrap: 'wrap' }}>
+            <span className="split">
+              <a className="btn btn-w" href={REPO} target="_blank" rel="noreferrer noopener">Self-host free</a>
+              <Link className="btn btn-b" to={to}>Sign Up</Link>
+            </span>
+          </div>
         </section>
       </main>
 
-      <div className="footmark" aria-hidden="true">SQUIDCLOUD</div>
-      <Footer />
+      <footer>
+        <div className="wrap">
+          <div className="foot-grid">
+            <div className="foot-brand">
+              <span className="brand">
+                <PixelMark size={28} />
+                <b>SquidCloud</b>
+              </span>
+              <p>Zero-knowledge cloud storage.<br />Your files, your keys, your infrastructure.</p>
+            </div>
+            <div>
+              <h3>Product</h3>
+              <ul>
+                <li><a href="#pricing">Pricing</a></li>
+                <li><a href="#faq">FAQ</a></li>
+                <li><Link to="/help/docs">Documentation</Link></li>
+              </ul>
+            </div>
+            <div>
+              <h3>Trust</h3>
+              <ul>
+                <li><a href="#security">Security</a></li>
+                <li><a href={REPO} target="_blank" rel="noreferrer noopener">Open source</a></li>
+                <li><Link to="/privacy">Privacy policy</Link></li>
+              </ul>
+            </div>
+            <div className="foot-tree">
+              <div className="ft-top"><span>GitHub</span><span>Open source</span></div>
+              <PixelTree w={520} h={300} seed={41} />
+              <p className="ft-cap">© 2026 SquidCloud</p>
+            </div>
+          </div>
+          <div className="foot-base">
+            <span>© 2026 SquidCloud</span>
+            <span>Sealed on your device. Open to audit.</span>
+            <span className="right">Your files stay yours.</span>
+          </div>
+        </div>
+        <div className="footmark" aria-hidden="true">SQUIDCLOUD</div>
+      </footer>
     </div>
   );
 }
