@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { Mail, Lock, User, Eye, EyeOff, Github, Fingerprint, KeyRound } from '@/lib/icon-map';
+import { Mail, Lock, User, Eye, EyeOff, Github, Fingerprint, KeyRound, ShieldCheck, HardDrive, Share2 } from '@/lib/icon-map';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { supabase } from '@/integrations/supabase/client';
@@ -18,170 +18,99 @@ import { emitSignal } from '@/lib/api';
 import SquidLogo from '@/components/ui/SquidLogo';
 import { useShake } from '@/hooks/use-shake';
 import {
-  AppShell, Spinner, Ico, useDocTitle,
+  AppShell, Ico, useDocTitle,
 } from '@/components/custom/squid-app';
+import {
+  PREMIUM_CSS,
+  PremiumButton,
+  PremiumDivider,
+  PremiumField,
+  PremiumPanel,
+  PremiumSegmented,
+  DiscordMark,
+  GoogleMark,
+} from '@/components/premium/premium-ui';
 
 /* Same glass-segment vocabulary as EnterpriseSidebar. */
 const THUMB = { type: 'spring' as const, stiffness: 380, damping: 21, mass: 0.8 };
 const TAP = { type: 'spring' as const, stiffness: 600, damping: 16 };
 
 const AUTH_CSS = `
-.ax-root{
-  --tx:var(--sa-text,#e8e7e1);--mute:var(--sa-mute,#8d8f89);--dim:var(--sa-dim,#62655f);
-  --hair:var(--sa-line,#1f2221);
-  position:relative;min-height:100vh;background:var(--sa-bg,#090b0a);color:var(--tx);
-  font-family:var(--sa-f,-apple-system,BlinkMacSystemFont,"SF Pro Display","Helvetica Neue",sans-serif);
-  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;
-}
+/* Auth stage. Deliberately not the marketing page: one glass sheet on the
+   dashboard's near-black, a single aside that explains the product, and
+   nothing that competes with the form. */
+.ax-root{position:relative;min-height:100vh;background:var(--p-bg,#090b0a);overflow-x:hidden}
 .ax-root::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
-  background:radial-gradient(65% 45% at 88% -12%,rgba(232,231,225,.05),transparent 70%),
-             radial-gradient(55% 40% at -8% 108%,rgba(134,195,161,.05),transparent 72%)}
-.ax-top{position:absolute;top:0;left:0;right:0;z-index:2;display:flex;align-items:center;justify-content:space-between;
-  padding:26px 34px}
-.ax-brand{display:inline-flex;align-items:center;gap:8px;color:var(--tx);text-decoration:none;font-size:14px;font-weight:600;letter-spacing:-.02em}
-.ax-brand svg{color:var(--tx)}
+  background:radial-gradient(58% 42% at 78% -14%,rgba(232,231,225,.055),transparent 72%),
+             radial-gradient(46% 38% at -6% 104%,rgba(134,195,161,.045),transparent 74%)}
+
+.ax-top{position:absolute;top:0;left:0;right:0;z-index:2;display:flex;align-items:center;
+  justify-content:space-between;gap:16px;padding:24px 32px}
+.ax-brand{display:inline-flex;align-items:center;gap:9px;color:var(--p-text);text-decoration:none;
+  font-size:13.5px;font-weight:550;letter-spacing:-.02em}
 .ax-nav{display:flex;align-items:center;gap:2px}
-.ax-nav-link{display:inline-flex;align-items:center;min-height:40px;padding:0 12px;border-radius:980px;
-  color:var(--mute);text-decoration:none;font-size:13px;transition:color .2s,background .2s}
-.ax-nav-link:hover{color:var(--tx);background:rgba(255,255,255,.06)}
+.ax-nav-link{display:inline-flex;align-items:center;min-height:32px;padding:0 11px;border-radius:9px;
+  color:var(--p-mute);text-decoration:none;font-size:12.5px;transition:color .18s,background .18s}
+.ax-nav-link:hover{color:var(--p-text);background:rgba(232,231,225,.05)}
 
-.ax-main{position:relative;z-index:1;min-height:100vh;display:grid;place-items:center;padding:92px 20px 44px}
-.ax-col{width:100%;max-width:372px}
-.ax-title{margin:0;text-align:center;font-size:clamp(32px,5vw,46px);font-weight:600;letter-spacing:-.045em;line-height:1.06;color:var(--tx)}
-.ax-sub{margin:12px 0 0;text-align:center;font-size:14px;line-height:1.55;color:var(--mute)}
+.ax-main{position:relative;z-index:1;min-height:100vh;display:grid;place-items:center;
+  padding:104px 32px 60px}
+.ax-split{width:100%;max-width:1010px;display:grid;grid-template-columns:minmax(0,1fr) 420px;
+  gap:76px;align-items:center}
 
-.ax-modes{display:grid;grid-template-columns:1fr 1fr;gap:4px;margin-top:26px;padding:4px;border-radius:999px;
-  background:var(--sa-bg-2,#0e1110);
-  box-shadow:inset 0 1px 0 rgba(232,231,225,.05),0 0 0 1px var(--hair),0 12px 30px -18px rgba(0,0,0,.7)}
-.ax-mode{position:relative;display:inline-flex;align-items:center;justify-content:center;min-height:36px;padding:0 10px;
-  border:0;border-radius:999px;background:transparent;color:var(--mute);font:inherit;font-size:13px;cursor:pointer;
-  transition:color .18s;-webkit-tap-highlight-color:transparent}
-.ax-mode:hover,.ax-mode[data-on="true"]{color:var(--tx)}
-.ax-mode-thumb{position:absolute;inset:0;border-radius:999px;
-  background:linear-gradient(180deg,var(--sa-bg-4,#1b201d),var(--sa-bg-3,#141816));
-  box-shadow:inset 0 1px 0 rgba(232,231,225,.08),0 0 0 1px rgba(232,231,225,.1),0 6px 18px -6px rgba(0,0,0,.55)}
-.ax-mode-label{position:relative;z-index:1}
+.ax-aside{display:flex;flex-direction:column;gap:24px;min-width:0}
+.ax-aside-h{margin:0;font-size:clamp(30px,3.2vw,42px);font-weight:300;letter-spacing:-.035em;
+  line-height:1.07;color:var(--p-text);text-wrap:balance}
+.ax-aside-p{margin:0;max-width:36ch;font-size:13.5px;line-height:1.68;color:var(--p-mute)}
+.ax-points{list-style:none;margin:2px 0 0;padding:0;display:flex;flex-direction:column}
+.ax-point{display:grid;grid-template-columns:26px minmax(0,1fr);gap:13px;padding:15px 0;
+  border-top:1px solid var(--p-line)}
+.ax-point:last-child{border-bottom:1px solid var(--p-line)}
+.ax-point-ico{display:grid;place-items:center;width:26px;height:26px;border-radius:8px;
+  border:1px solid var(--p-line-2);background:rgba(232,231,225,.035);color:var(--p-text-2)}
+.ax-point-t{margin:0;font-size:13px;font-weight:500;color:var(--p-text);letter-spacing:-.006em}
+.ax-point-d{margin:3px 0 0;font-size:12.5px;line-height:1.55;color:var(--p-dim)}
+.ax-aside-f{margin:0;font-size:10.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--p-dim)}
 
-.ax-passkey{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:46px;margin-top:24px;
-  padding:0 12px;border:0;border-bottom:1px solid var(--hair);background:transparent;color:var(--mute);
-  font:inherit;font-size:13px;cursor:pointer;transition:color .2s,border-color .2s}
-.ax-passkey:hover{color:var(--tx);border-color:var(--tx)}
-.ax-passkey:disabled{cursor:default;color:var(--dim)}
-.ax-passkey svg{flex:none}
-.ax-passkey-busy{animation:ax-breathe 1.6s ease-in-out infinite}
+.ax-card{width:100%;max-width:420px;justify-self:end;min-width:0}
+.ax-card-head{display:flex;flex-direction:column;gap:6px;margin-bottom:22px}
+.ax-card-foot{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:20px}
+.ax-form{display:flex;flex-direction:column;gap:15px;margin-top:18px}
+.ax-row{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.ax-row-end{display:flex;justify-content:flex-end;margin-top:-4px}
+.ax-gap{display:flex;flex-direction:column;gap:16px}
+.ax-gap-sm{display:flex;flex-direction:column;gap:12px}
+
+.ax-passkey{display:flex;align-items:center;justify-content:center;gap:9px;width:100%;min-height:44px;
+  margin-top:16px;border:1px solid rgba(232,231,225,.1);border-radius:12px;
+  background:rgba(232,231,225,.03);color:var(--p-text-2);font:inherit;font-size:12.5px;
+  cursor:pointer;transition:background .16s,border-color .16s,color .16s}
+.ax-passkey:hover:not(:disabled){background:rgba(232,231,225,.07);border-color:rgba(232,231,225,.2);color:var(--p-text)}
+.ax-passkey:disabled{cursor:default;color:var(--p-dim)}
+.ax-breathe{animation:ax-breathe 1.7s ease-in-out infinite}
 @keyframes ax-breathe{0%,100%{opacity:.35}50%{opacity:1}}
 
-.ax-divider{display:flex;align-items:center;gap:14px;margin:22px 0 0;color:var(--dim);font-size:11px}
-.ax-divider::before,.ax-divider::after{content:"";height:1px;flex:1;background:var(--hair)}
+.ax-legal{margin:16px 0 0;text-align:center;font-size:11px;color:var(--p-dim)}
+.ax-legal a{color:var(--p-mute);text-decoration:none;transition:color .16s}
+.ax-legal a:hover{color:var(--p-text)}
 
-.ax-form{display:flex;flex-direction:column;gap:20px;margin-top:24px}
-.ax-field{position:relative}
-.ax-field-label{display:block;margin-bottom:7px;font-size:11px;color:var(--mute)}
-.ax-field-line{display:flex;align-items:center;gap:9px;min-height:38px}
-.ax-field-ico{flex:none;width:16px;display:grid;place-items:center;color:var(--dim)}
-.ax-input{flex:1;min-width:0;padding:0;border:0;outline:0;background:transparent;color:var(--tx);
-  font:inherit;font-size:16px;letter-spacing:-.01em}
-.ax-input::placeholder{color:#48484a}
-.ax-field-rule{position:absolute;left:0;right:0;bottom:0;height:1px;background:var(--hair);transition:background .2s}
-.ax-field:focus-within .ax-field-rule{background:var(--tx)}
-.ax-end{display:flex;align-items:center;flex:none}
-.ax-eye{display:grid;place-items:center;width:36px;height:36px;border:0;border-radius:50%;background:transparent;
-  color:var(--mute);cursor:pointer;transition:color .2s}
-.ax-eye:hover{color:var(--tx)}
-.ax-row-end{display:flex;justify-content:flex-end;margin-top:-8px}
-.ax-text-btn{display:inline-flex;align-items:center;gap:5px;min-height:34px;padding:0;border:0;background:none;
-  color:var(--mute);font:inherit;font-size:12px;cursor:pointer;transition:color .2s}
-.ax-text-btn:hover{color:var(--tx)}
-.ax-back{margin-top:22px}
-
-.ax-strength{display:flex;align-items:center;gap:10px;margin-top:-9px}
-.ax-strength-bars{display:flex;gap:3px;flex:1}
-.ax-strength-bars i{height:1px;flex:1;background:var(--hair);transition:background .2s}
-.ax-strength-bars i.on{background:var(--tx)}
-.ax-strength-label{min-width:38px;text-align:right;font-size:10px;color:var(--dim)}
-
-.ax-btn{display:block;width:100%;min-height:50px;padding:0 20px;border:0;border-radius:980px;
-  background:var(--tx);color:#000;font:inherit;font-size:15px;font-weight:500;letter-spacing:-.01em;cursor:pointer;
-  transition:transform .18s cubic-bezier(.2,.8,.2,1),opacity .18s}
-.ax-btn:hover{opacity:.86}
-.ax-btn:active{transform:scale(.985)}
-.ax-btn:disabled{cursor:default;opacity:.45}
-.ax-btn-quiet{background:transparent;color:var(--tx);border:1px solid var(--hair)}
-.ax-btn-quiet:hover{background:rgba(255,255,255,.06);opacity:1}
-
-.ax-oauth{display:flex;justify-content:center;gap:12px;margin-top:26px}
-.ax-oauth-item{width:48px;height:48px;display:grid;place-items:center;border:1px solid var(--hair);border-radius:50%;
-  background:transparent;color:var(--mute);cursor:pointer;transition:color .2s,border-color .2s,transform .2s}
-.ax-oauth-item:hover{color:var(--tx);border-color:var(--tx);transform:translateY(-2px)}
-.ax-oauth-item svg{width:17px;height:17px}
-
-.ax-status{padding:14px 0;border-top:1px solid var(--hair);border-bottom:1px solid var(--hair);
-  font-size:13px;line-height:1.5;color:var(--mute)}
-.ax-legal{margin:26px 0 0;text-align:center;font-size:11px;color:var(--dim)}
-.ax-legal a{color:inherit;text-decoration:none}
-.ax-legal a:hover{color:var(--tx)}
-
-.ax-root :is(button,a):focus-visible{outline:2px solid var(--sa-accent,#e8e7e1);outline-offset:3px;border-radius:6px}
-@media(max-width:520px){.ax-top{padding:20px}.ax-nav-link{display:none}.ax-main{padding:84px 20px 32px}}
-@media(prefers-reduced-motion:reduce){.ax-root *{animation:none!important;transition-duration:.01ms!important}}
+@media(max-width:960px){
+  .ax-split{grid-template-columns:minmax(0,1fr);justify-items:center;max-width:420px;gap:0}
+  .ax-aside{display:none}
+  .ax-card{justify-self:center}
+}
+@media(max-width:560px){
+  .ax-top{padding:18px}
+  .ax-main{padding:80px 16px 40px}
+  .ax-card .prem-panel{padding:22px}
+}
 `;
 
-const GoogleMark = () => (
-  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M12.545 10.239v3.821h5.445c-.712 2.315-2.647 3.972-5.445 3.972a6.033 6.033 0 1 1 0-12.064c1.498 0 2.866.549 3.921 1.453l2.814-2.814A9.969 9.969 0 0 0 12.545 2C7.021 2 2.543 6.478 2.543 12s4.478 10 10.002 10c8.396 0 10.249-7.85 9.426-11.748l-9.426-.013Z" />
-  </svg>
-);
-
-const DiscordMark = () => (
-  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-    <path d="M20.317 4.37a19.79 19.79 0 0 0-4.885-1.515.074.074 0 0 0-.078.037c-.211.375-.445.865-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.873-1.295 1.226-1.994a.076.076 0 0 0-.042-.106 13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128c.126-.094.252-.192.372-.291a.074.074 0 0 1 .078-.011c3.928 1.793 8.18 1.793 12.062 0a.074.074 0 0 1 .078.01c.121.099.247.198.373.292a.077.077 0 0 1-.007.128 12.299 12.299 0 0 1-1.873.892.076.076 0 0 0-.041.107c.36.698.772 1.363 1.225 1.993a.076.076 0 0 0 .084.029 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.03ZM8.02 15.331c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418Zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418Z" />
-  </svg>
-);
-
-type PillButtonProps = {
-  type?: 'button' | 'submit';
-  quiet?: boolean;
-  disabled?: boolean;
-  onClick?: () => void;
-  children: React.ReactNode;
-  ariaLabel?: string;
-};
-
-function PillButton({ type = 'button', quiet, disabled, onClick, children, ariaLabel }: PillButtonProps) {
-  return (
-    <button type={type} disabled={disabled} onClick={onClick} aria-label={ariaLabel}
-      className={`ax-btn${quiet ? ' ax-btn-quiet' : ''}`}>{children}</button>
-  );
-}
-
-type FieldProps = {
-  id: string;
-  label: string;
-  icon: React.ReactNode;
-  type?: string;
-  value: string;
-  onChange: (v: string) => void;
-  placeholder?: string;
-  autoComplete?: string;
-  autoFocus?: boolean;
-  end?: React.ReactNode;
-};
-
-function Field({ id, label, icon, type = 'text', value, onChange, placeholder, autoComplete, autoFocus, end }: FieldProps) {
-  return (
-    <div className="ax-field">
-      <label className="ax-field-label" htmlFor={id}>{label}</label>
-      <div className="ax-field-line">
-        <span className="ax-field-ico" aria-hidden="true">{icon}</span>
-        <input id={id} name={id} type={type} className="ax-input" placeholder={placeholder || label}
-          value={value} onChange={(e) => onChange(e.target.value)} autoComplete={autoComplete}
-          autoFocus={autoFocus} autoCapitalize="none" spellCheck={false} />
-        {end && <span className="ax-end">{end}</span>}
-      </div>
-      <span className="ax-field-rule" aria-hidden="true" />
-    </div>
-  );
-}
+const AX_POINTS = [
+  { icon: ShieldCheck, t: 'Zero-knowledge vault', d: 'Files are sealed on your device. We hold ciphertext, never the key.' },
+  { icon: HardDrive, t: 'Unlimited storage', d: 'No tiers, no caps, no quiet upgrade prompt when you fill a drive.' },
+  { icon: Share2, t: 'Encrypted sharing', d: 'Links expire. Recipients decrypt in the browser, not on our servers.' },
+] as const;
 
 const Auth = () => {
   const reduce = !!useReducedMotion();
@@ -465,163 +394,221 @@ const Auth = () => {
 
   return (
     <AppShell>
+      <style>{PREMIUM_CSS}</style>
       <style>{AUTH_CSS}</style>
       <INKModal isOpen={isINKOpen} onClose={closeINK} />
 
-      <div className="ax-root">
+      <div className="prem ax-root">
         <header className="ax-top">
           <Link to="/" className="ax-brand" aria-label="SquidCloud home">
-            <SquidLogo size={17} mono />
+            <SquidLogo size={18} mono />
             <span>SquidCloud</span>
           </Link>
           <nav className="ax-nav" aria-label="Secondary">
             <Link to="/pricing" className="ax-nav-link">Pricing</Link>
             <Link to="/help/docs" className="ax-nav-link">Docs</Link>
+            <Link to="/support" className="ax-nav-link">Support</Link>
           </nav>
         </header>
 
         <main className="ax-main">
-          <div className="ax-col">
-            <AnimatePresence mode="wait" initial={false}>
-              {view === 'reset' && (
-                <motion.div key="reset" {...viewAnim} transition={{ duration: reduce ? 0.01 : 0.18 }}>
-                  <h1 className="ax-title">New password.</h1>
-                  <p className="ax-sub">Choose a strong password for your account.</p>
-                  <form onSubmit={handlePasswordReset} className="ax-form">
-                    <Field id="new-password" label="New password" icon={<Lock className="h-4 w-4" />}
-                      type={showPassword ? 'text' : 'password'} placeholder="At least 8 characters"
-                      value={newPassword} onChange={setNewPassword} autoComplete="new-password" autoFocus end={eyeToggle} />
-                    <Field id="confirm-password" label="Confirm password" icon={<Lock className="h-4 w-4" />}
-                      type={showPassword ? 'text' : 'password'} placeholder="Repeat your password"
-                      value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
-                    <Field id="recovery-phrase" label="Vault recovery phrase" icon={<KeyRound className="h-4 w-4" />}
-                      type="password" placeholder="Required to keep access to encrypted files"
-                      value={recoveryPhrase} onChange={setRecoveryPhrase} autoComplete="off" />
-                    <PillButton type="submit" disabled={isLoading}>
-                      {isLoading && <Spinner size={14} />} Update password
-                    </PillButton>
-                  </form>
-                </motion.div>
-              )}
+          <div className="ax-split">
+            <aside className="ax-aside">
+              <p className="prem-eyebrow">Private cloud</p>
+              <h1 className="ax-aside-h">Your files.<br />Yours alone.</h1>
+              <p className="ax-aside-p">
+                Everything is sealed on your device before it moves. Our servers keep ciphertext
+                they cannot read — and the key never leaves your hands.
+              </p>
+              <ul className="ax-points">
+                {AX_POINTS.map((point) => {
+                  const Glyph = point.icon;
+                  return (
+                    <li className="ax-point" key={point.t}>
+                      <span className="ax-point-ico" aria-hidden="true"><Glyph className="h-3.5 w-3.5" /></span>
+                      <span>
+                        <p className="ax-point-t">{point.t}</p>
+                        <p className="ax-point-d">{point.d}</p>
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+              <p className="ax-aside-f">Open source · self-hostable · never scanned</p>
+            </aside>
 
-              {view === 'forgot' && (
-                <motion.div key="forgot" {...viewAnim} transition={{ duration: reduce ? 0.01 : 0.18 }}>
-                  <h1 className="ax-title">Reset password.</h1>
-                  <p className="ax-sub">We’ll email you a link to set a new password.</p>
-                  <button type="button" className="ax-text-btn ax-back" onClick={handleBackToLogin}>
-                    <Ico.ArrowLeft size={13} /> Back to sign in
-                  </button>
-                  {!resetEmailSent ? (
-                    <form onSubmit={handleForgotPassword} className="ax-form">
-                      <Field id="reset-email" label="Email" icon={<Mail className="h-4 w-4" />}
-                        type="email" placeholder="Email address" value={email} onChange={setEmail}
-                        autoComplete="email" autoFocus />
-                      <PillButton type="submit" disabled={isLoading}>
-                        {isLoading && <Spinner size={14} />} Send reset link
-                      </PillButton>
-                    </form>
-                  ) : (
-                    <div className="ax-form">
-                      <div className="ax-status">Reset link sent{email ? <> to <b>{email}</b></> : null}.</div>
-                      <PillButton onClick={handleBackToLogin}>Return to sign in</PillButton>
-                    </div>
+            <section className="ax-card">
+              <PremiumPanel>
+                <AnimatePresence mode="wait" initial={false}>
+                  {view === 'reset' && (
+                    <motion.div key="reset" {...viewAnim} transition={{ duration: reduce ? 0.01 : 0.18 }}>
+                      <div className="ax-card-head">
+                        <p className="prem-eyebrow">Account recovery</p>
+                        <h1 className="prem-h1">Set a new password.</h1>
+                        <p className="prem-sub">Your vault key is re-wrapped with this password, so your files stay readable.</p>
+                      </div>
+                      <form onSubmit={handlePasswordReset} className="ax-form">
+                        <PremiumField id="new-password" label="New password" icon={<Lock className="h-4 w-4" />}
+                          type={showPassword ? 'text' : 'password'} placeholder="At least 8 characters"
+                          value={newPassword} onChange={setNewPassword} autoComplete="new-password" autoFocus
+                          end={
+                            <button type="button" className="prem-eye" onClick={() => setShowPassword(!showPassword)}
+                              aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>
+                              {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                            </button>
+                          } />
+                        <PremiumField id="confirm-password" label="Confirm password" icon={<Lock className="h-4 w-4" />}
+                          type={showPassword ? 'text' : 'password'} placeholder="Repeat your password"
+                          value={confirmPassword} onChange={setConfirmPassword} autoComplete="new-password" />
+                        <PremiumField id="recovery-phrase" label="Vault recovery phrase" icon={<KeyRound className="h-4 w-4" />}
+                          type="password" placeholder="24 words" mono
+                          hint="Required to keep access to files encrypted under the old key."
+                          value={recoveryPhrase} onChange={setRecoveryPhrase} autoComplete="off" />
+                        <PremiumButton type="submit" size="lg" full loading={isLoading}>Update password</PremiumButton>
+                      </form>
+                    </motion.div>
                   )}
-                </motion.div>
-              )}
 
-              {(view === 'login' || view === 'signup') && (
-                <motion.div key="auth" {...viewAnim} transition={{ duration: reduce ? 0.01 : 0.18 }}>
-                  <h1 className="ax-title">{isLogin ? 'Welcome back.' : 'Create account.'}</h1>
-                  <p className="ax-sub">
-                    {isLogin ? 'Sign in to your SquidCloud account.' : 'A private home for everything you keep.'}
-                  </p>
-
-                  <div className="ax-modes" role="group" aria-label="Authentication mode">
-                    {(['login', 'signup'] as const).map((m) => {
-                      const active = (m === 'login') === isLogin;
-                      return (
-                        <button key={m} type="button" className="ax-mode" data-on={active} aria-pressed={active}
-                          onClick={() => {
-                            if ((m === 'login') === isLogin) return;
-                            setIsLogin(m === 'login');
-                            setPassword('');
-                            setShowPassword(false);
-                          }}>
-                          {active && <motion.span layoutId="ax-mode-thumb" className="ax-mode-thumb"
-                            transition={reduce ? { duration: 0.01 } : THUMB} />}
-                          <motion.span className="ax-mode-label"
-                            whileTap={reduce ? undefined : { scale: 0.92 }} transition={reduce ? { duration: 0.01 } : TAP}>
-                            {m === 'login' ? 'Sign in' : 'Create account'}
-                          </motion.span>
-                        </button>
-                      );
-                    })}
-                  </div>
-
-                  {isLogin && passkeyAvailable && (
-                    <>
-                      <button type="button" className="ax-passkey" onClick={handlePasskeyLogin} disabled={passkeyLoading}>
-                        <Fingerprint className={passkeyLoading ? 'ax-passkey-busy' : ''} style={{ width: 17, height: 17 }} />
-                        {passkeyLoading ? 'Waiting for your device…' : 'Sign in with a passkey'}
+                  {view === 'forgot' && (
+                    <motion.div key="forgot" {...viewAnim} transition={{ duration: reduce ? 0.01 : 0.18 }}>
+                      <button type="button" className="prem-text-btn" onClick={handleBackToLogin} style={{ marginBottom: 14 }}>
+                        <Ico.ArrowLeft size={13} /> Back to sign in
                       </button>
-                      <div className="ax-divider">or</div>
-                    </>
+                      <div className="ax-card-head">
+                        <p className="prem-eyebrow">Password reset</p>
+                        <h1 className="prem-h1">Reset password.</h1>
+                        <p className="prem-sub">We’ll email you a link to set a new password.</p>
+                      </div>
+                      {!resetEmailSent ? (
+                        <form onSubmit={handleForgotPassword} className="ax-form">
+                          <PremiumField id="reset-email" label="Email" icon={<Mail className="h-4 w-4" />}
+                            type="email" placeholder="you@example.com" value={email} onChange={setEmail}
+                            autoComplete="email" autoFocus />
+                          <PremiumButton type="submit" size="lg" full loading={isLoading}>Send reset link</PremiumButton>
+                        </form>
+                      ) : (
+                        <div className="ax-gap" style={{ marginTop: 18 }}>
+                          <div className="prem-banner prem-banner-ok">
+                            <ShieldCheck className="h-4 w-4" />
+                            <span>Reset link sent{email ? <> to <b>{email}</b></> : null}. It expires in one hour.</span>
+                          </div>
+                          <PremiumButton variant="glass" size="lg" full onClick={handleBackToLogin}>Return to sign in</PremiumButton>
+                        </div>
+                      )}
+                    </motion.div>
                   )}
 
-                  <form onSubmit={handleSubmit} className="ax-form">
-                    <AnimatePresence initial={false}>
-                      {!isLogin && (
-                        <motion.div key="name-field"
-                          initial={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                          animate={{ opacity: 1, height: 'auto' }}
-                          exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
-                          transition={{ duration: reduce ? 0.01 : 0.22, ease: [0.2, 0.8, 0.2, 1] }}
-                          style={{ overflow: 'hidden' }}>
-                          <Field id="name" label="Full name" icon={<User className="h-4 w-4" />}
-                            placeholder="Full name" value={name} onChange={setName} autoComplete="name" autoFocus={!isLogin} />
-                        </motion.div>
+                  {(view === 'login' || view === 'signup') && (
+                    <motion.div key="auth" {...viewAnim} transition={{ duration: reduce ? 0.01 : 0.18 }}>
+                      <div className="ax-card-head">
+                        <p className="prem-eyebrow">{isLogin ? 'Sign in' : 'Create account'}</p>
+                        <h1 className="prem-h1">{isLogin ? 'Welcome back.' : 'Start your vault.'}</h1>
+                        <p className="prem-sub">
+                          {isLogin
+                            ? 'Pick up where you left off. Nothing is ever decrypted on our side.'
+                            : 'Unlimited storage, zero-knowledge encryption, no card required.'}
+                        </p>
+                      </div>
+
+                      <PremiumSegmented
+                        layoutId="ax-mode-thumb"
+                        ariaLabel="Authentication mode"
+                        value={isLogin ? 'login' : 'signup'}
+                        onChange={(mode) => {
+                          const next = mode === 'login';
+                          if (next === isLogin) return;
+                          setIsLogin(next);
+                          setPassword('');
+                          setShowPassword(false);
+                        }}
+                        items={[
+                          { value: 'login', label: 'Sign in' },
+                          { value: 'signup', label: 'Create account' },
+                        ]}
+                      />
+
+                      {isLogin && passkeyAvailable && (
+                        <button type="button" className="ax-passkey" onClick={handlePasskeyLogin} disabled={passkeyLoading}>
+                          <Fingerprint className={passkeyLoading ? 'ax-breathe' : ''} style={{ width: 16, height: 16 }} />
+                          {passkeyLoading ? 'Waiting for your device…' : 'Use a passkey instead'}
+                        </button>
                       )}
-                    </AnimatePresence>
 
-                    <Field id="email" label="Email" icon={<Mail className="h-4 w-4" />}
-                      type="email" placeholder="Email address" value={email} onChange={setEmail}
-                      autoComplete={isLogin ? 'username' : 'email'} autoFocus={isLogin} />
+                      <form onSubmit={handleSubmit} className="ax-form">
+                        <AnimatePresence initial={false}>
+                          {!isLogin && (
+                            <motion.div key="name-field"
+                              initial={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                              animate={{ opacity: 1, height: 'auto' }}
+                              exit={reduce ? { opacity: 0 } : { opacity: 0, height: 0 }}
+                              transition={{ duration: reduce ? 0.01 : 0.22, ease: [0.2, 0.8, 0.2, 1] }}
+                              style={{ overflow: 'hidden' }}>
+                              <PremiumField id="name" label="Full name" icon={<User className="h-4 w-4" />}
+                                placeholder="Ada Lovelace" value={name} onChange={setName} autoComplete="name" autoFocus={!isLogin} />
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
 
-                    <div className={shakeClass}>
-                      <Field id="password" label="Password" icon={<Lock className="h-4 w-4" />}
-                        type={showPassword ? 'text' : 'password'} placeholder="Password" value={password}
-                        onChange={setPassword} autoComplete={isLogin ? 'current-password' : 'new-password'} end={eyeToggle} />
-                      {isLogin && (
-                        <div className="ax-row-end">
-                          <button type="button" className="ax-text-btn" onClick={() => setShowForgotPassword(true)}>Forgot password?</button>
+                        <PremiumField id="email" label="Email" icon={<Mail className="h-4 w-4" />}
+                          type="email" placeholder="you@example.com" value={email} onChange={setEmail}
+                          autoComplete={isLogin ? 'username' : 'email'} autoFocus={isLogin} />
+
+                        <div className={shakeClass}>
+                          <PremiumField id="password" label="Password" icon={<Lock className="h-4 w-4" />}
+                            type={showPassword ? 'text' : 'password'} placeholder={isLogin ? 'Your password' : 'At least 8 characters'}
+                            value={password} onChange={setPassword}
+                            autoComplete={isLogin ? 'current-password' : 'new-password'}
+                            end={
+                              <button type="button" className="prem-eye" onClick={() => setShowPassword(!showPassword)}
+                                aria-label={showPassword ? 'Hide password' : 'Show password'} aria-pressed={showPassword}>
+                                {showPassword ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
+                              </button>
+                            } />
+                          {isLogin ? (
+                            <div className="ax-row-end">
+                              <button type="button" className="prem-text-btn" onClick={() => setShowForgotPassword(true)}>
+                                Forgot password?
+                              </button>
+                            </div>
+                          ) : password ? (
+                            <div className="prem-strength" aria-live="polite">
+                              <div className="prem-strength-bars">
+                                {[1, 2, 3, 4, 5].map((i) => <i key={i} className={i <= (strength || 0) ? 'on' : ''} />)}
+                              </div>
+                              <span className="prem-strength-label">{strengthLabel}</span>
+                            </div>
+                          ) : null}
                         </div>
-                      )}
-                      {!isLogin && password && (
-                        <div className="ax-strength" aria-live="polite">
-                          <div className="ax-strength-bars">
-                            {[1, 2, 3, 4, 5].map((i) => <i key={i} className={i <= (strength || 0) ? 'on' : ''} />)}
-                          </div>
-                          <span className="ax-strength-label">{strengthLabel}</span>
-                        </div>
-                      )}
-                    </div>
 
-                    <PillButton type="submit" disabled={isLoading}>
-                      {isLoading && <Spinner size={14} />}
-                      {isLogin ? 'Sign in' : 'Create account'}
-                    </PillButton>
-                  </form>
+                        <PremiumButton type="submit" size="lg" full loading={isLoading}>
+                          {isLogin ? 'Sign in' : 'Create account'}
+                        </PremiumButton>
+                      </form>
 
-                  <div className="ax-oauth" aria-label="Continue with a provider">
-                    <button type="button" className="ax-oauth-item" onClick={() => handleOAuthSignIn('github')} aria-label="Continue with GitHub"><Github className="h-4 w-4" /></button>
-                    <button type="button" className="ax-oauth-item" onClick={() => handleOAuthSignIn('google')} aria-label="Continue with Google"><GoogleMark /></button>
-                    <button type="button" className="ax-oauth-item" onClick={() => handleOAuthSignIn('discord')} aria-label="Continue with Discord"><DiscordMark /></button>
-                  </div>
+                      <div style={{ marginTop: 20 }}>
+                        <PremiumDivider>or continue with</PremiumDivider>
+                      </div>
 
-                  <p className="ax-legal"><Link to="/terms">Terms</Link> · <Link to="/privacy">Privacy</Link></p>
-                </motion.div>
-              )}
-            </AnimatePresence>
+                      <div className="prem-oauth" style={{ marginTop: 14 }} aria-label="Continue with a provider">
+                        <button type="button" className="prem-oauth-btn" onClick={() => handleOAuthSignIn('github')} aria-label="Continue with GitHub" title="GitHub">
+                          <Github className="h-4 w-4" />
+                        </button>
+                        <button type="button" className="prem-oauth-btn" onClick={() => handleOAuthSignIn('google')} aria-label="Continue with Google" title="Google">
+                          <GoogleMark />
+                        </button>
+                        <button type="button" className="prem-oauth-btn" onClick={() => handleOAuthSignIn('discord')} aria-label="Continue with Discord" title="Discord">
+                          <DiscordMark />
+                        </button>
+                      </div>
+
+                      <p className="ax-legal">
+                        By continuing you agree to our <Link to="/terms">Terms</Link> and <Link to="/privacy">Privacy Policy</Link>.
+                      </p>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
+              </PremiumPanel>
+            </section>
           </div>
         </main>
       </div>

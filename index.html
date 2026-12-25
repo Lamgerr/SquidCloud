@@ -209,9 +209,52 @@
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700&family=Instrument+Serif:ital@0;1&display=swap" />
 
     <title>SquidCloud - Secure, Unlimited Cloud Storage</title>
+
+    <!-- First paint: the same near-black wash the app uses, so a reload never
+         flashes white or unstyled fallback copy before the bundle mounts. -->
+    <style>
+      html, body { margin: 0; background: #090b0a; color: #e8e7e1; }
+      #sq-boot {
+        position: fixed; inset: 0; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 20px;
+        background:
+          radial-gradient(60% 38% at 50% -8%, rgba(232, 231, 225, 0.055), transparent 70%),
+          #090b0a;
+      }
+      #sq-boot .sq-boot-mark { animation: sq-boot-in 0.5s cubic-bezier(0.16, 1, 0.3, 1) both; }
+      #sq-boot .sq-boot-line {
+        position: relative; width: 68px; height: 2px; border-radius: 2px;
+        background: rgba(232, 231, 225, 0.12); overflow: hidden;
+      }
+      #sq-boot .sq-boot-line::after {
+        content: ""; position: absolute; inset: 0; border-radius: 2px; background: #e8e7e1;
+        transform-origin: left; animation: sq-boot-sweep 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+      }
+      @keyframes sq-boot-in { from { opacity: 0; transform: translateY(5px); } to { opacity: 0.92; transform: none; } }
+      @keyframes sq-boot-sweep { 0% { transform: scaleX(0); } 55% { transform: scaleX(1); } 100% { transform: scaleX(0); } }
+      @media (prefers-reduced-motion: reduce) { #sq-boot * { animation: none !important; } }
+    </style>
   </head>
   <body>
-    <div id="root"><h1>SquidCloud - Secure, Unlimited Cloud Storage</h1><p>SquidCloud is a secure cloud storage platform with end-to-end encryption, unlimited storage, zero-knowledge architecture with RES54 end-to-end encryption and the KZA security layer, plus AI-powered organization. Upload, share, and manage files with powerful features like secret management, REST APIs and SDKs, file requests, and lightning-fast download speeds.</p><p>Key features: Unlimited storage, zero-knowledge end-to-end encryption, file sharing with secure links, secret management, developer APIs, and full cross-platform support on web, Android, iOS, Windows, macOS, and Linux.</p><p><a href="/pricing">Pricing</a> | <a href="/cli">CLI &amp; Developer Docs</a> | <a href="/help/docs">Documentation</a> | <a href="/help/squidveil">SquidVeil Encryption</a></p></div>
+    <!-- Boot splash. React replaces #root on mount, so this only ever shows for the
+         moment the bundle is loading. The SEO copy lives in <noscript> instead of
+         #root: as visible markup it flashed as a wall of text on every reload. -->
+    <div id="root">
+      <div id="sq-boot" aria-hidden="true">
+        <div class="sq-boot-mark">
+          <svg viewBox="0 0 40 40" width="30" height="30" fill="none">
+            <g fill="#e8e7e1">
+              <rect x="16" y="3" width="8" height="8" />
+              <rect x="3" y="16" width="8" height="8" />
+              <rect x="16" y="16" width="8" height="8" />
+              <rect x="29" y="16" width="8" height="8" />
+              <rect x="16" y="29" width="8" height="8" />
+            </g>
+          </svg>
+        </div>
+        <span class="sq-boot-line"></span>
+      </div>
+    </div>
     <noscript>
       <h1>SquidCloud - Secure, Unlimited Cloud Storage</h1>
       <p>SquidCloud is a secure cloud storage platform with end-to-end encryption, unlimited storage, zero-knowledge architecture with RES54 end-to-end encryption and the KZA security layer, plus AI-powered organization. Upload, share, and manage files with powerful features like secret management, REST APIs and SDKs, file requests, and lightning-fast download speeds.</p>

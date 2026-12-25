@@ -15,6 +15,7 @@ import {
   btn, useDocTitle, useSearchShortcut,
 } from '@/components/custom/squid-app';
 import { GlassNav } from '@/components/layout/GlassNav';
+import { PREMIUM_SURFACE } from '@/components/premium/premium-surface.css';
 
 /* ═══════════════════════════════════════════════════════════════
    DOCUMENTATION
@@ -349,6 +350,7 @@ const Documentation = () => {
     return (
       <AppShell>
         <style>{DOC_CSS}</style>
+        <style>{PREMIUM_SURFACE}</style>
         {isMobile && <MobileScrollToTop />}
         {topBar}
         {drawer}
@@ -425,6 +427,7 @@ const Documentation = () => {
     return (
       <AppShell>
         <style>{DOC_CSS}</style>
+        <style>{PREMIUM_SURFACE}</style>
         {topBar}
         <Wrap width="narrow">
           <Empty
@@ -442,6 +445,7 @@ const Documentation = () => {
   return (
     <AppShell>
       <style>{DOC_CSS}</style>
+        <style>{PREMIUM_SURFACE}</style>
       {isMobile && <MobileScrollToTop />}
       {topBar}
       {drawer}

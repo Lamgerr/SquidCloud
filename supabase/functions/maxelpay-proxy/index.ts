@@ -34,11 +34,27 @@ serve(async (req) => {
       return json({ error: 'Missing endpoint' }, 400);
     }
 
-    const keyName = mode === 'test' ? 'MAXELPAY_TEST_API_KEY' : 'MAXELPAY_LIVE_API_KEY';
-    const { data: config } = await supabase.from('system_config').select('value').eq('key', keyName).single();
-    const apiKey = config?.value;
+    const suffix = mode === 'test' ? 'TEST' : 'LIVE';
+    const keyName = `MAXELPAY_${suffix}_API_KEY`;
+    const secretName = `MAXELPAY_${suffix}_API_SECRET`;
+
+    // MaxelPay V2 authenticates with a key *and* a secret; sending only the key
+    // returns 401 and made every checkout attempt fail.
+    const { data: rows } = await supabase
+      .from('system_config')
+      .select('key, value')
+      .in('key', [keyName, secretName]);
+    const config = new Map((rows || []).map((row: any) => [row.key, row.value]));
+    const apiKey = config.get(keyName) || Deno.env.get(keyName);
+    const apiSecret = config.get(secretName) || Deno.env.get(secretName);
     if (!apiKey) {
       return json({ error: `${keyName} not configured` }, 500);
+    }
+    if (!apiSecret) {
+      return json({
+        error: `MaxelPay requires ${secretName}. Add it next to ${keyName} in system_config.`,
+        code: 'MAXELPAY_SECRET_MISSING',
+      }, 500);
     }
 
     // MaxelPay occasionally returns an HTML error page (e.g. CloudFront 504)
@@ -54,6 +70,7 @@ serve(async (req) => {
         signal: controller.signal,
         headers: {
           'X-API-KEY': apiKey,
+          'X-API-SECRET': apiSecret,
           'Content-Type': 'application/json',
         },
         body: payload ? JSON.stringify(payload) : undefined,

@@ -16,8 +16,8 @@ const SquidLogo: React.FC<SquidLogoProps> = ({ size = 32, className, showBg = tr
   if (mono) {
     return (
       <div
-        className={cn('flex items-center justify-center shrink-0 rounded-[6px] bg-white', className)}
-        style={{ width: size, height: size }}
+        className={cn('flex items-center justify-center shrink-0 rounded-[6px]', className)}
+        style={{ width: size, height: size, backgroundColor: '#fff' }}
       >
         <svg viewBox="0 0 512 512" width={Math.round(size * 0.72)} height={Math.round(size * 0.72)} fill="none" xmlns="http://www.w3.org/2000/svg">
           <path

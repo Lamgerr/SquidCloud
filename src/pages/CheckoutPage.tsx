@@ -8,6 +8,8 @@ import { createPaymentSession } from '@/lib/maxelpay';
 import {
   AppShell, TopBar, Wrap, Panel, Pill, Note, Spinner, Ico, btn, useDocTitle,
 } from '@/components/custom/squid-app';
+import { PREMIUM_CSS } from '@/components/premium/premium-ui';
+import { PREMIUM_SURFACE } from '@/components/premium/premium-surface.css';
 
 /* ═══════════════════════════════════════════════════════════════
    CHECKOUT
@@ -280,8 +282,11 @@ export default function CheckoutPage() {
     return (
       <AppShell>
         <style>{CO_CSS}</style>
+        <style>{PREMIUM_CSS}</style>
+        <style>{PREMIUM_SURFACE}</style>
         <DocTitle t="Payment successful" />
         <TopBar home="/dashboard" crumbs={[{ label: 'Checkout' }, { label: 'Done' }]} />
+        <div className="co-root">
         <Wrap width="narrow">
           <Panel>
             <div className="co-state" role="status" aria-live="polite">
@@ -294,6 +299,7 @@ export default function CheckoutPage() {
             </div>
           </Panel>
         </Wrap>
+        </div>
       </AppShell>
     );
   }
@@ -301,6 +307,8 @@ export default function CheckoutPage() {
   return (
     <AppShell>
       <style>{CO_CSS}</style>
+        <style>{PREMIUM_CSS}</style>
+        <style>{PREMIUM_SURFACE}</style>
       <DocTitle t="Checkout" />
       <TopBar home="/dashboard" crumbs={[{ label: 'Pricing', to: '/pricing' }, { label: 'Checkout' }]}>
         <button type="button" className={btn('ghost', 'sm')} onClick={() => navigate('/pricing')}>
@@ -308,6 +316,7 @@ export default function CheckoutPage() {
         </button>
       </TopBar>
 
+      <div className="co-root">
       <Wrap>
         <div className="co">
           {/* ───────── Plan ───────── */}
@@ -490,6 +499,7 @@ export default function CheckoutPage() {
           </aside>
         </div>
       </Wrap>
+      </div>
     </AppShell>
   );
 }

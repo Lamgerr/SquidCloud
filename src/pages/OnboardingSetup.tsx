@@ -18,6 +18,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { PREMIUM_SURFACE } from '@/components/premium/premium-surface.css';
 import {
   AlertDialog,
   AlertDialogCancel,
@@ -155,162 +156,116 @@ function slugifyWorkspace(name: string): string {
 /* ── Scoped Editorial Styles ───────────────────────────────────────── */
 
 const OB_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=JetBrains+Mono:wght@400;500&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
-
+/* Onboarding uses the same neutral vocabulary as auth and the dashboard:
+   bone on near-black, hairline borders, 12px controls, no gold, no serif,
+   no scanlines. */
 .ob-root {
-  --ob-bg: #050506;
-  --ob-surface: #0B0B0E;
-  --ob-surface-2: #111115;
-  --ob-ink: #F4F3EE;
-  --ob-ash: #A3A29A;
-  --ob-dim: #85847C;
-  --ob-line: rgba(244, 243, 238, 0.09);
-  --ob-line-strong: rgba(244, 243, 238, 0.22);
-  --ob-gold: #E8C547;
-  --ob-gold-soft: rgba(232, 197, 71, 0.12);
-  --ob-emerald: #4ADE80;
-  --ob-danger: #F87171;
-  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --ob-bg: #090b0a;
+  --ob-surface: #121514;
+  --ob-surface-2: #0e1110;
+  --ob-ink: #e8e7e1;
+  --ob-ash: #b6b7b0;
+  --ob-dim: #8d8f89;
+  --ob-line: rgba(232, 231, 225, 0.09);
+  --ob-line-strong: rgba(232, 231, 225, 0.16);
+  --ob-gold: #e8e7e1;
+  --ob-gold-soft: rgba(232, 231, 225, 0.08);
+  --ob-emerald: #9ac9ac;
+  --ob-danger: #e0907f;
+  font-family: var(--sa-f, -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", sans-serif);
   background-color: var(--ob-bg);
   color: var(--ob-ink);
+  letter-spacing: -0.006em;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-.ob-serif {
-  font-family: 'Instrument Serif', Georgia, serif;
-  font-weight: 400;
-  letter-spacing: -0.02em;
-}
+.ob-serif { font-family: inherit; font-weight: 500; letter-spacing: -0.025em; }
+.ob-mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.04em; }
 
-.ob-mono {
-  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
-}
-
-/* Subtle obsidian grid + overhead darkroom lamp */
-.ob-grid-bg {
-  background-image:
-    linear-gradient(to right, rgba(244, 243, 238, 0.032) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(244, 243, 238, 0.032) 1px, transparent 1px);
-  background-size: 56px 56px;
-}
-
+.ob-grid-bg { display: none; }
 .ob-lamp {
-  background:
-    radial-gradient(48% 42% at 72% 8%, rgba(244, 243, 238, 0.065), transparent 72%),
-    radial-gradient(38% 36% at 18% 92%, rgba(232, 197, 71, 0.045), transparent 70%);
+  background: radial-gradient(58% 42% at 72% 0%, rgba(232, 231, 225, 0.045), transparent 72%);
 }
 
-/* Tactile physical keycap (inspired by editorial shortcut hardware) */
 .ob-kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 24px;
-  height: 22px;
-  padding: 0 6px;
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
-  font-weight: 500;
-  color: var(--ob-bg);
-  background: linear-gradient(180deg, #F6F5F0 0%, #D9D7CE 100%);
-  border-radius: 5px;
-  box-shadow: 0 2px 0 #7E7C74, inset 0 1px 0 #FFFFFF;
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 22px; height: 20px; padding: 0 5px;
+  font-family: ui-monospace, monospace; font-size: 10px; font-weight: 500;
+  color: var(--ob-ash); background: rgba(232, 231, 225, 0.05);
+  border: 1px solid var(--ob-line-strong); border-radius: 5px; box-shadow: none;
 }
+.ob-kbd-gold { color: var(--ob-ash); background: rgba(232, 231, 225, 0.05); }
 
-.ob-kbd-gold {
-  color: #121006;
-  background: linear-gradient(180deg, #F4D86A 0%, #DFB634 100%);
-  box-shadow: 0 2px 0 #8F6F12, inset 0 1px 0 #FFF3BC;
-}
-
-/* Sculpted input fields */
 .ob-field {
-  width: 100%;
-  height: 48px;
-  background: rgba(244, 243, 238, 0.025);
-  border: 1px solid var(--ob-line-strong);
-  border-radius: 6px;
+  width: 100%; height: 46px; padding: 0 13px;
+  background: var(--ob-bg);
+  border: 1px solid var(--ob-line);
+  border-radius: 12px;
   color: var(--ob-ink);
-  font-size: 14.5px;
-  transition: border-color 0.2s ease, background-color 0.2s ease, box-shadow 0.2s ease;
+  font-size: 14px;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease;
 }
-.ob-field::placeholder { color: #6E6D66; }
-.ob-field:hover:not(:disabled) { border-color: rgba(244, 243, 238, 0.34); }
+.ob-field::placeholder { color: #5a5d57; }
+.ob-field:hover:not(:disabled) { border-color: rgba(232, 231, 225, 0.17); }
 .ob-field:focus {
   outline: none;
-  border-color: var(--ob-gold);
-  background: rgba(244, 243, 238, 0.045);
-  box-shadow: 0 0 0 3px rgba(232, 197, 71, 0.14);
+  border-color: rgba(232, 231, 225, 0.32);
+  background: var(--ob-surface-2);
+  box-shadow: 0 0 0 3px rgba(232, 231, 225, 0.05);
 }
 .ob-field:disabled {
-  background: rgba(244, 243, 238, 0.015);
+  background: rgba(232, 231, 225, 0.02);
   border-color: var(--ob-line);
   color: var(--ob-dim);
   cursor: not-allowed;
 }
 
-/* Primary & Secondary CTAs */
 .ob-btn-primary {
-  background: var(--ob-ink) !important;
-  color: var(--ob-bg) !important;
-  border: 1px solid var(--ob-ink) !important;
-  border-radius: 999px !important;
-  font-weight: 600 !important;
-  transition: transform 0.18s cubic-bezier(0.16, 1, 0.3, 1), background-color 0.18s ease, box-shadow 0.18s ease !important;
+  background: #e8e7e1 !important;
+  color: #0a0c0b !important;
+  border: 1px solid transparent !important;
+  border-radius: 12px !important;
+  font-weight: 550 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.7), 0 1px 2px rgba(0, 0, 0, 0.4) !important;
+  transition: background-color 0.16s ease, opacity 0.16s ease !important;
 }
-.ob-btn-primary:hover:not(:disabled) {
-  background: #FFFFFF !important;
-  transform: translateY(-1px);
-  box-shadow: 0 12px 30px -10px rgba(244, 243, 238, 0.28);
-}
-.ob-btn-primary:active:not(:disabled) { transform: scale(0.985); }
-.ob-btn-primary:focus-visible { outline: 2px solid var(--ob-gold); outline-offset: 3px; }
+.ob-btn-primary:hover:not(:disabled) { background: #f6f5f0 !important; }
+.ob-btn-primary:active:not(:disabled) { transform: scale(0.994); }
+.ob-btn-primary:focus-visible { outline: 1px solid rgba(232, 231, 225, 0.6); outline-offset: 2px; }
 
 .ob-btn-ghost {
   background: transparent !important;
   color: var(--ob-ash) !important;
-  border: 1px solid var(--ob-line-strong) !important;
-  border-radius: 999px !important;
+  border: 1px solid rgba(232, 231, 225, 0.12) !important;
+  border-radius: 12px !important;
   font-weight: 500 !important;
-  transition: border-color 0.18s ease, color 0.18s ease, background-color 0.18s ease !important;
+  transition: border-color 0.16s ease, color 0.16s ease, background-color 0.16s ease !important;
 }
 .ob-btn-ghost:hover:not(:disabled) {
   color: var(--ob-ink) !important;
-  border-color: rgba(244, 243, 238, 0.42) !important;
-  background: rgba(244, 243, 238, 0.04) !important;
+  border-color: rgba(232, 231, 225, 0.2) !important;
+  background: rgba(232, 231, 225, 0.05) !important;
 }
-.ob-btn-ghost:focus-visible { outline: 2px solid var(--ob-gold); outline-offset: 3px; }
+.ob-btn-ghost:focus-visible { outline: 1px solid rgba(232, 231, 225, 0.6); outline-offset: 2px; }
 
-/* Specimen dashed callout frame */
 .ob-specimen-box {
-  border: 1px dashed rgba(232, 197, 71, 0.55);
-  border-radius: 4px;
+  border: 1px solid var(--ob-line-strong);
+  border-radius: 12px;
+  background: rgba(232, 231, 225, 0.02);
 }
 
-/* Keyframes */
 @keyframes obDrawCheck { to { stroke-dashoffset: 0; } }
 .ob-draw-check {
-  stroke-dasharray: 28;
-  stroke-dashoffset: 28;
+  stroke-dasharray: 28; stroke-dashoffset: 28;
   animation: obDrawCheck 0.55s cubic-bezier(0.16, 1, 0.3, 1) 0.12s forwards;
 }
-
-@keyframes obPulse {
-  0%, 100% { opacity: 0.45; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.06); }
-}
+@keyframes obPulse { 0%, 100% { opacity: 0.5; } 50% { opacity: 1; } }
 .ob-pulse { animation: obPulse 2.4s ease-in-out infinite; }
-
-@keyframes obScan {
-  0% { transform: translateY(-100%); opacity: 0; }
-  20% { opacity: 0.55; }
-  80% { opacity: 0.55; }
-  100% { transform: translateY(420%); opacity: 0; }
-}
-.ob-scan { animation: obScan 5.5s cubic-bezier(0.4, 0, 0.2, 1) infinite; }
+.ob-scan { display: none; }
 
 @media (prefers-reduced-motion: reduce) {
-  .ob-pulse, .ob-scan { animation: none !important; }
+  .ob-pulse { animation: none !important; }
   .ob-draw-check { stroke-dashoffset: 0; animation: none; }
 }
 `;
@@ -329,19 +284,20 @@ function LoadingScreen() {
     <MotionConfig reducedMotion="user">
       <div className="ob-root fixed inset-0 flex flex-col items-center justify-center px-6">
         <style>{OB_CSS}</style>
+        <style>{PREMIUM_SURFACE}</style>
         <div className="ob-grid-bg fixed inset-0 pointer-events-none opacity-60" aria-hidden="true" />
         <div className="ob-lamp fixed inset-0 pointer-events-none" aria-hidden="true" />
 
         <div className="relative z-10 flex flex-col items-center gap-6">
-          <div className="relative flex items-center justify-center w-16 h-16 border border-[rgba(244,243,238,0.14)] rounded-full bg-[#0B0B0E]">
+          <div className="relative flex items-center justify-center w-16 h-16 border border-[rgba(232,231,225,0.14)] rounded-full bg-[#121514]">
             <div className="ob-pulse">
               <SquidLogo size={30} />
             </div>
-            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#E8C547]" aria-hidden="true" />
+            <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#e8e7e1]" aria-hidden="true" />
           </div>
 
           <div className="text-center space-y-2">
-            <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#85847C]">
+            <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#8d8f89]">
               SquidCloud // Initialization
             </p>
             <AnimatePresence mode="wait" initial={false}>
@@ -351,7 +307,7 @@ function LoadingScreen() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -6 }}
                 transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-                className="text-sm text-[#F4F3EE]/80"
+                className="text-sm text-[#e8e7e1]/80"
                 aria-live="polite"
               >
                 {LOADING_LINES[idx]}
@@ -401,35 +357,35 @@ function VaultSpecimen({
   return (
     <aside
       aria-label="Live vault preview"
-      className="relative flex flex-col justify-between h-full min-h-[540px] border border-[rgba(244,243,238,0.11)] bg-[#0B0B0E]/90 rounded-lg p-7 xl:p-8 overflow-hidden"
+      className="relative flex flex-col justify-between h-full min-h-[540px] border border-[rgba(232,231,225,0.11)] bg-[#121514]/90 rounded-lg p-7 xl:p-8 overflow-hidden"
     >
       {/* Subtle architectural corner marks */}
-      <span className="pointer-events-none absolute top-3 left-3 w-2.5 h-2.5 border-t border-l border-[rgba(244,243,238,0.28)]" aria-hidden="true" />
-      <span className="pointer-events-none absolute top-3 right-3 w-2.5 h-2.5 border-t border-r border-[rgba(244,243,238,0.28)]" aria-hidden="true" />
-      <span className="pointer-events-none absolute bottom-3 left-3 w-2.5 h-2.5 border-b border-l border-[rgba(244,243,238,0.28)]" aria-hidden="true" />
-      <span className="pointer-events-none absolute bottom-3 right-3 w-2.5 h-2.5 border-b border-r border-[rgba(244,243,238,0.28)]" aria-hidden="true" />
+      <span className="pointer-events-none absolute top-3 left-3 w-2.5 h-2.5 border-t border-l border-[rgba(232,231,225,0.28)]" aria-hidden="true" />
+      <span className="pointer-events-none absolute top-3 right-3 w-2.5 h-2.5 border-t border-r border-[rgba(232,231,225,0.28)]" aria-hidden="true" />
+      <span className="pointer-events-none absolute bottom-3 left-3 w-2.5 h-2.5 border-b border-l border-[rgba(232,231,225,0.28)]" aria-hidden="true" />
+      <span className="pointer-events-none absolute bottom-3 right-3 w-2.5 h-2.5 border-b border-r border-[rgba(232,231,225,0.28)]" aria-hidden="true" />
 
       {/* Subtle vertical scanner beam */}
       <div
-        className="ob-scan pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-transparent via-[rgba(232,197,71,0.045)] to-transparent"
+        className="ob-scan pointer-events-none absolute inset-x-0 top-0 h-24 bg-gradient-to-b from-transparent via-[rgba(232,231,225,0.045)] to-transparent"
         aria-hidden="true"
       />
 
       {/* Top Specimen Header */}
-      <div className="relative z-10 flex items-center justify-between gap-3 pb-5 border-b border-[rgba(244,243,238,0.09)]">
+      <div className="relative z-10 flex items-center justify-between gap-3 pb-5 border-b border-[rgba(232,231,225,0.09)]">
         <div className="flex items-center gap-2.5">
           <span
             className={cn(
               'w-2 h-2 rounded-full transition-colors duration-300',
-              celebrating ? 'bg-[#4ADE80]' : 'bg-[#E8C547]'
+              celebrating ? 'bg-[#4ADE80]' : 'bg-[#e8e7e1]'
             )}
             aria-hidden="true"
           />
-          <span className="ob-mono text-[11px] uppercase tracking-[0.18em] text-[#A3A29A]">
+          <span className="ob-mono text-[11px] uppercase tracking-[0.18em] text-[#b6b7b0]">
             {celebrating ? 'Vault Sealed' : 'Live Specimen'}
           </span>
         </div>
-        <span className="ob-mono text-[11px] text-[#85847C]">
+        <span className="ob-mono text-[11px] text-[#8d8f89]">
           AES-256-GCM
         </span>
       </div>
@@ -442,27 +398,27 @@ function VaultSpecimen({
             <div
               className={cn(
                 'relative w-14 h-14 rounded-full overflow-hidden border transition-colors duration-300 shrink-0 flex items-center justify-center bg-[#141418]',
-                step === 1 ? 'border-[#E8C547]' : 'border-[rgba(244,243,238,0.18)]'
+                step === 1 ? 'border-[#e8e7e1]' : 'border-[rgba(232,231,225,0.18)]'
               )}
             >
               {form.photo ? (
                 <img src={form.photo} alt="" className="w-full h-full object-cover" />
               ) : (
-                <span className="ob-serif text-xl text-[#F4F3EE] tracking-normal">{initials}</span>
+                <span className="ob-serif text-xl text-[#e8e7e1] tracking-normal">{initials}</span>
               )}
             </div>
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2">
-                <p className="text-[17px] font-semibold text-[#F4F3EE] truncate">
+                <p className="text-[17px] font-semibold text-[#e8e7e1] truncate">
                   {form.username.trim() || 'Unnamed Operator'}
                 </p>
                 {step === 1 && (
-                  <span className="ob-mono text-[10px] px-1.5 py-0.5 rounded bg-[rgba(232,197,71,0.14)] text-[#E8C547] shrink-0">
+                  <span className="ob-mono text-[10px] px-1.5 py-0.5 rounded bg-[rgba(232,231,225,0.14)] text-[#e8e7e1] shrink-0">
                     EDITING
                   </span>
                 )}
               </div>
-              <p className="ob-mono text-xs text-[#85847C] truncate mt-0.5">
+              <p className="ob-mono text-xs text-[#8d8f89] truncate mt-0.5">
                 {form.email || 'pending@squidcloud.io'}
               </p>
             </div>
@@ -474,21 +430,21 @@ function VaultSpecimen({
           className={cn(
             'p-4 rounded-md border transition-all duration-300 bg-[#050506]/75',
             step === 2
-              ? 'border-[#E8C547]/70 shadow-[0_0_0_1px_rgba(232,197,71,0.15)]'
-              : 'border-[rgba(244,243,238,0.09)]'
+              ? 'border-[#e8e7e1]/70 shadow-[0_0_0_1px_rgba(232,231,225,0.15)]'
+              : 'border-[rgba(232,231,225,0.09)]'
           )}
         >
-          <div className="flex items-center justify-between text-[11px] ob-mono text-[#85847C] mb-2">
+          <div className="flex items-center justify-between text-[11px] ob-mono text-[#8d8f89] mb-2">
             <span>WORKSPACE NODE</span>
-            <span className="inline-flex items-center gap-1.5 text-[#F4F3EE]">
+            <span className="inline-flex items-center gap-1.5 text-[#e8e7e1]">
               <ProviderLogo />
               {providerObj.label}
             </span>
           </div>
-          <p className="ob-serif text-2xl text-[#F4F3EE] truncate">
+          <p className="ob-serif text-2xl text-[#e8e7e1] truncate">
             {workspaceName.trim() || 'Untitled Vault'}
           </p>
-          <p className="ob-mono text-[11px] text-[#85847C] mt-1.5 truncate">
+          <p className="ob-mono text-[11px] text-[#8d8f89] mt-1.5 truncate">
             https://{slug}.squidcloud.app
           </p>
         </div>
@@ -498,13 +454,13 @@ function VaultSpecimen({
           className={cn(
             'p-4 rounded-md border transition-all duration-300 bg-[#050506]/75 space-y-3',
             step === 3
-              ? 'border-[#E8C547]/70 shadow-[0_0_0_1px_rgba(232,197,71,0.15)]'
-              : 'border-[rgba(244,243,238,0.09)]'
+              ? 'border-[#e8e7e1]/70 shadow-[0_0_0_1px_rgba(232,231,225,0.15)]'
+              : 'border-[rgba(232,231,225,0.09)]'
           )}
         >
           <div className="flex items-center justify-between">
-            <span className="ob-mono text-[11px] text-[#85847C]">DEFENSE POSTURE</span>
-            <span className="ob-mono text-[11px] text-[#E8C547]">
+            <span className="ob-mono text-[11px] text-[#8d8f89]">DEFENSE POSTURE</span>
+            <span className="ob-mono text-[11px] text-[#e8e7e1]">
               {defenseScore}/3 LAYERS
             </span>
           </div>
@@ -517,19 +473,19 @@ function VaultSpecimen({
             ].map(layer => (
               <div
                 key={layer.label}
-                className="flex items-center justify-between gap-2 text-xs py-1.5 border-t border-[rgba(244,243,238,0.06)] first:border-t-0 first:pt-0"
+                className="flex items-center justify-between gap-2 text-xs py-1.5 border-t border-[rgba(232,231,225,0.06)] first:border-t-0 first:pt-0"
               >
-                <span className={cn('flex items-center gap-2', layer.active ? 'text-[#F4F3EE]' : 'text-[#85847C]')}>
+                <span className={cn('flex items-center gap-2', layer.active ? 'text-[#e8e7e1]' : 'text-[#8d8f89]')}>
                   <span
                     className={cn(
                       'w-1.5 h-1.5 rounded-full transition-colors duration-300',
-                      layer.active ? 'bg-[#4ADE80]' : 'bg-[rgba(244,243,238,0.2)]'
+                      layer.active ? 'bg-[#4ADE80]' : 'bg-[rgba(232,231,225,0.2)]'
                     )}
                     aria-hidden="true"
                   />
                   {layer.label}
                 </span>
-                <span className={cn('ob-mono text-[10px] uppercase tracking-wider', layer.active ? 'text-[#4ADE80]' : 'text-[#85847C]')}>
+                <span className={cn('ob-mono text-[10px] uppercase tracking-wider', layer.active ? 'text-[#4ADE80]' : 'text-[#8d8f89]')}>
                   {layer.note}
                 </span>
               </div>
@@ -539,18 +495,18 @@ function VaultSpecimen({
       </div>
 
       {/* Bottom Fingerprint Telemetry */}
-      <div className="relative z-10 pt-4 border-t border-[rgba(244,243,238,0.09)] flex items-center justify-between gap-3">
+      <div className="relative z-10 pt-4 border-t border-[rgba(232,231,225,0.09)] flex items-center justify-between gap-3">
         <div>
-          <p className="ob-mono text-[10px] uppercase tracking-[0.16em] text-[#85847C]">
+          <p className="ob-mono text-[10px] uppercase tracking-[0.16em] text-[#8d8f89]">
             Vault Fingerprint
           </p>
-          <p className="ob-mono text-xs text-[#F4F3EE]/90 mt-1 tracking-wider">
+          <p className="ob-mono text-xs text-[#e8e7e1]/90 mt-1 tracking-wider">
             {fingerprint}
           </p>
         </div>
         <div className="ob-specimen-box px-2.5 py-1 text-right">
-          <span className="ob-mono text-[10px] text-[#E8C547] block leading-tight">ZERO-KNOWLEDGE</span>
-          <span className="ob-mono text-[10px] text-[#85847C] block leading-tight">CIPHERTEXT ONLY</span>
+          <span className="ob-mono text-[10px] text-[#e8e7e1] block leading-tight">ZERO-KNOWLEDGE</span>
+          <span className="ob-mono text-[10px] text-[#8d8f89] block leading-tight">CIPHERTEXT ONLY</span>
         </div>
       </div>
     </aside>
@@ -581,34 +537,34 @@ function ProfileStep({
   return (
     <div className="space-y-8">
       <div>
-        <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#E8C547]">
+        <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#e8e7e1]">
           Chapter 01 — Identity
         </p>
-        <h1 className="ob-serif text-4xl sm:text-[46px] leading-[1.03] text-[#F4F3EE] mt-2">
-          Claim your <em className="italic text-[#E8C547]">private</em> handle.
+        <h1 className="ob-serif text-4xl sm:text-[46px] leading-[1.03] text-[#e8e7e1] mt-2">
+          Claim your <em className="italic text-[#e8e7e1]">private</em> handle.
         </h1>
-        <p className="text-sm text-[#A3A29A] mt-3 max-w-md leading-relaxed">
+        <p className="text-sm text-[#b6b7b0] mt-3 max-w-md leading-relaxed">
           Three brief chapters — under a minute — and your encrypted cloud is live.
         </p>
       </div>
 
       {/* Portrait Aperture Upload */}
-      <div className="flex items-center gap-5 p-4 rounded-lg border border-[rgba(244,243,238,0.1)] bg-[#0B0B0E]/80">
+      <div className="flex items-center gap-5 p-4 rounded-lg border border-[rgba(232,231,225,0.1)] bg-[#121514]/80">
         <button
           type="button"
           onClick={() => fileRef.current?.click()}
           aria-label={form.photo ? 'Change profile photo' : 'Upload profile photo'}
-          className="group relative w-[72px] h-[72px] rounded-full overflow-hidden border border-[rgba(244,243,238,0.2)] hover:border-[#E8C547] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C547] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050506] transition-all shrink-0 bg-[#121216]"
+          className="group relative w-[72px] h-[72px] rounded-full overflow-hidden border border-[rgba(232,231,225,0.2)] hover:border-[#e8e7e1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8e7e1] focus-visible:ring-offset-2 focus-visible:ring-offset-[#050506] transition-all shrink-0 bg-[#121216]"
         >
           {form.photo ? (
             <img src={form.photo} alt="" className="w-full h-full object-cover" />
           ) : (
             <div className="w-full h-full flex items-center justify-center">
-              <User className="w-6 h-6 text-[#85847C] group-hover:text-[#F4F3EE] transition-colors" />
+              <User className="w-6 h-6 text-[#8d8f89] group-hover:text-[#e8e7e1] transition-colors" />
             </div>
           )}
           <div className="absolute inset-0 bg-black/60 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center">
-            <Upload className="w-4 h-4 text-[#E8C547]" />
+            <Upload className="w-4 h-4 text-[#e8e7e1]" />
           </div>
         </button>
         <input
@@ -619,10 +575,10 @@ function ProfileStep({
           onChange={handlePhoto}
         />
         <div className="space-y-1 min-w-0">
-          <p className="text-sm font-medium text-[#F4F3EE]">
+          <p className="text-sm font-medium text-[#e8e7e1]">
             {form.photo ? 'Portrait captured' : 'Profile portrait'}
           </p>
-          <p className="text-xs text-[#85847C]">
+          <p className="text-xs text-[#8d8f89]">
             {form.photo
               ? 'Click the aperture to swap your image.'
               : 'Optional. Shown inside your workspace and shared links.'}
@@ -630,7 +586,7 @@ function ProfileStep({
           <button
             type="button"
             onClick={() => fileRef.current?.click()}
-            className="ob-mono text-[11px] text-[#E8C547] hover:underline focus-visible:outline-none focus-visible:underline pt-0.5 inline-block"
+            className="ob-mono text-[11px] text-[#e8e7e1] hover:underline focus-visible:outline-none focus-visible:underline pt-0.5 inline-block"
           >
             {form.photo ? 'Replace image →' : 'Choose file →'}
           </button>
@@ -640,11 +596,11 @@ function ProfileStep({
       {/* Inputs */}
       <div className="space-y-5">
         <div className="space-y-2">
-          <Label htmlFor="ob-username" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#A3A29A]">
-            Username <span className="text-[#E8C547]">*</span>
+          <Label htmlFor="ob-username" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#b6b7b0]">
+            Username <span className="text-[#e8e7e1]">*</span>
           </Label>
           <div className="relative">
-            <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#85847C]" aria-hidden="true" />
+            <User className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8d8f89]" aria-hidden="true" />
             <input
               id="ob-username"
               autoFocus
@@ -659,13 +615,13 @@ function ProfileStep({
 
         <div className="space-y-2">
           <div className="flex items-center justify-between">
-            <Label htmlFor="ob-email" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#A3A29A]">
+            <Label htmlFor="ob-email" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#b6b7b0]">
               Verified Email
             </Label>
-            <span className="ob-mono text-[10px] text-[#85847C] uppercase tracking-wider">Locked</span>
+            <span className="ob-mono text-[10px] text-[#8d8f89] uppercase tracking-wider">Locked</span>
           </div>
           <div className="relative">
-            <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#85847C]" aria-hidden="true" />
+            <Mail className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-[#8d8f89]" aria-hidden="true" />
             <input
               id="ob-email"
               value={form.email}
@@ -695,20 +651,20 @@ function WorkspaceStep({
   return (
     <div className="space-y-8">
       <div>
-        <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#E8C547]">
+        <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#e8e7e1]">
           Chapter 02 — Vault
         </p>
-        <h1 className="ob-serif text-4xl sm:text-[46px] leading-[1.03] text-[#F4F3EE] mt-2">
-          Name your <em className="italic text-[#E8C547]">sanctuary</em>.
+        <h1 className="ob-serif text-4xl sm:text-[46px] leading-[1.03] text-[#e8e7e1] mt-2">
+          Name your <em className="italic text-[#e8e7e1]">sanctuary</em>.
         </h1>
-        <p className="text-sm text-[#A3A29A] mt-3 max-w-md leading-relaxed">
+        <p className="text-sm text-[#b6b7b0] mt-3 max-w-md leading-relaxed">
           Organize personal archives, client records, or studio assets inside a dedicated encrypted workspace.
         </p>
       </div>
 
       <div className="space-y-2">
-        <Label htmlFor="ob-workspace" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#A3A29A]">
-          Workspace Name <span className="text-[#E8C547]">*</span>
+        <Label htmlFor="ob-workspace" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#b6b7b0]">
+          Workspace Name <span className="text-[#e8e7e1]">*</span>
         </Label>
         <input
           id="ob-workspace"
@@ -718,17 +674,17 @@ function WorkspaceStep({
           placeholder="e.g. Northstar Studio or Personal Archive"
           className="ob-field px-4"
         />
-        <p className="ob-mono text-[11px] text-[#85847C]">
-          Subdomain preview: <span className="text-[#F4F3EE]">{slugifyWorkspace(workspaceName)}.squidcloud.app</span>
+        <p className="ob-mono text-[11px] text-[#8d8f89]">
+          Subdomain preview: <span className="text-[#e8e7e1]">{slugifyWorkspace(workspaceName)}.squidcloud.app</span>
         </p>
       </div>
 
       <div className="space-y-3">
         <div className="flex items-center justify-between">
-          <Label className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#A3A29A]">
+          <Label className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#b6b7b0]">
             Storage Host
           </Label>
-          <span className="ob-mono text-[10px] text-[#85847C]">External adapters arriving soon</span>
+          <span className="ob-mono text-[10px] text-[#8d8f89]">External adapters arriving soon</span>
         </div>
 
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3" role="radiogroup" aria-label="Storage provider">
@@ -744,29 +700,29 @@ function WorkspaceStep({
                 disabled={!sp.available}
                 onClick={() => sp.available && setProvider(sp.id)}
                 className={cn(
-                  'group relative text-left p-4 rounded-md border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C547]',
+                  'group relative text-left p-4 rounded-md border transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8e7e1]',
                   selected
-                    ? 'border-[#E8C547] bg-[rgba(232,197,71,0.06)]'
-                    : 'border-[rgba(244,243,238,0.1)] bg-[#0B0B0E] hover:border-[rgba(244,243,238,0.28)]',
-                  !sp.available && 'opacity-45 cursor-not-allowed hover:border-[rgba(244,243,238,0.1)]'
+                    ? 'border-[#e8e7e1] bg-[rgba(232,231,225,0.06)]'
+                    : 'border-[rgba(232,231,225,0.1)] bg-[#121514] hover:border-[rgba(232,231,225,0.28)]',
+                  !sp.available && 'opacity-45 cursor-not-allowed hover:border-[rgba(232,231,225,0.1)]'
                 )}
               >
                 <div className="flex items-start justify-between gap-2">
-                  <span className={cn('text-[#F4F3EE]', selected && 'text-[#E8C547]')}>
+                  <span className={cn('text-[#e8e7e1]', selected && 'text-[#e8e7e1]')}>
                     <Logo />
                   </span>
                   {selected ? (
-                    <span className="inline-flex items-center gap-1 ob-mono text-[10px] px-1.5 py-0.5 rounded bg-[#E8C547] text-[#050506] font-medium">
+                    <span className="inline-flex items-center gap-1 ob-mono text-[10px] px-1.5 py-0.5 rounded bg-[#e8e7e1] text-[#050506] font-medium">
                       <Check className="w-3 h-3" /> ACTIVE
                     </span>
                   ) : (
-                    <span className="ob-mono text-[10px] uppercase tracking-wider text-[#85847C]">
+                    <span className="ob-mono text-[10px] uppercase tracking-wider text-[#8d8f89]">
                       {sp.available ? 'Select' : 'Soon'}
                     </span>
                   )}
                 </div>
-                <p className="text-sm font-semibold text-[#F4F3EE] mt-3">{sp.label}</p>
-                <p className="text-xs text-[#85847C] mt-0.5">{sp.tag}</p>
+                <p className="text-sm font-semibold text-[#e8e7e1] mt-3">{sp.label}</p>
+                <p className="text-xs text-[#8d8f89] mt-0.5">{sp.tag}</p>
               </button>
             );
           })}
@@ -800,13 +756,13 @@ function SecurityStep({
   return (
     <div className="space-y-7">
       <div>
-        <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#E8C547]">
+        <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#e8e7e1]">
           Chapter 03 — Defense
         </p>
-        <h1 className="ob-serif text-4xl sm:text-[46px] leading-[1.03] text-[#F4F3EE] mt-2">
-          Forge your <em className="italic text-[#E8C547]">keys</em>.
+        <h1 className="ob-serif text-4xl sm:text-[46px] leading-[1.03] text-[#e8e7e1] mt-2">
+          Forge your <em className="italic text-[#e8e7e1]">keys</em>.
         </h1>
-        <p className="text-sm text-[#A3A29A] mt-3 max-w-md leading-relaxed">
+        <p className="text-sm text-[#b6b7b0] mt-3 max-w-md leading-relaxed">
           Your vault is already AES-256-GCM encrypted by default. Add hardware biometrics or a personal master key now—or configure them later in settings.
         </p>
       </div>
@@ -815,8 +771,8 @@ function SecurityStep({
         {/* Passkey Module */}
         <div
           className={cn(
-            'p-5 rounded-lg border transition-colors bg-[#0B0B0E]',
-            hasPasskey ? 'border-[#4ADE80]/40' : 'border-[rgba(244,243,238,0.12)]'
+            'p-5 rounded-lg border transition-colors bg-[#121514]',
+            hasPasskey ? 'border-[#4ADE80]/40' : 'border-[rgba(232,231,225,0.12)]'
           )}
         >
           <div className="flex items-start justify-between gap-4">
@@ -826,16 +782,16 @@ function SecurityStep({
                   'w-10 h-10 rounded-md border flex items-center justify-center shrink-0',
                   hasPasskey
                     ? 'border-[#4ADE80]/40 bg-[#4ADE80]/10 text-[#4ADE80]'
-                    : 'border-[rgba(244,243,238,0.14)] bg-[#131318] text-[#F4F3EE]'
+                    : 'border-[rgba(232,231,225,0.14)] bg-[#131318] text-[#e8e7e1]'
                 )}
               >
                 <Fingerprint className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-[15px] font-semibold text-[#F4F3EE]">
+                <h2 className="text-[15px] font-semibold text-[#e8e7e1]">
                   Biometric Passkey
                 </h2>
-                <p className="text-xs text-[#A3A29A] mt-1 leading-relaxed">
+                <p className="text-xs text-[#b6b7b0] mt-1 leading-relaxed">
                   Unlock your vault with Touch ID, Face ID, or a hardware security key.
                 </p>
               </div>
@@ -847,7 +803,7 @@ function SecurityStep({
                   'ob-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded shrink-0',
                   hasPasskey
                     ? 'bg-[#4ADE80]/15 text-[#4ADE80]'
-                    : 'bg-[rgba(244,243,238,0.06)] text-[#85847C]'
+                    : 'bg-[rgba(232,231,225,0.06)] text-[#8d8f89]'
                 )}
               >
                 {hasPasskey ? 'Bound' : 'Optional'}
@@ -855,17 +811,17 @@ function SecurityStep({
             )}
           </div>
 
-          <div className="mt-4 pt-4 border-t border-[rgba(244,243,238,0.07)]">
+          <div className="mt-4 pt-4 border-t border-[rgba(232,231,225,0.07)]">
             {isCheckingPasskey && (
-              <div className="flex items-center gap-2 text-xs text-[#A3A29A]">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#E8C547]" />
+              <div className="flex items-center gap-2 text-xs text-[#b6b7b0]">
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#e8e7e1]" />
                 <span>Inspecting device authenticator…</span>
               </div>
             )}
 
             {!isCheckingPasskey && !passkeyAvailable && (
-              <div className="flex items-start gap-2 text-xs text-[#85847C]">
-                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#85847C]" />
+              <div className="flex items-start gap-2 text-xs text-[#8d8f89]">
+                <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#8d8f89]" />
                 <span>This browser or device does not expose a platform passkey authenticator.</span>
               </div>
             )}
@@ -899,8 +855,8 @@ function SecurityStep({
         {/* BYOK Module */}
         <div
           className={cn(
-            'p-5 rounded-lg border transition-colors bg-[#0B0B0E]',
-            byokEnabled ? 'border-[#4ADE80]/40' : 'border-[rgba(244,243,238,0.12)]'
+            'p-5 rounded-lg border transition-colors bg-[#121514]',
+            byokEnabled ? 'border-[#4ADE80]/40' : 'border-[rgba(232,231,225,0.12)]'
           )}
         >
           <div className="flex items-start justify-between gap-4">
@@ -910,16 +866,16 @@ function SecurityStep({
                   'w-10 h-10 rounded-md border flex items-center justify-center shrink-0',
                   byokEnabled
                     ? 'border-[#4ADE80]/40 bg-[#4ADE80]/10 text-[#4ADE80]'
-                    : 'border-[rgba(232,197,71,0.3)] bg-[rgba(232,197,71,0.08)] text-[#E8C547]'
+                    : 'border-[rgba(232,231,225,0.3)] bg-[rgba(232,231,225,0.08)] text-[#e8e7e1]'
                 )}
               >
                 <Key className="w-5 h-5" />
               </div>
               <div className="min-w-0">
-                <h2 className="text-[15px] font-semibold text-[#F4F3EE]">
+                <h2 className="text-[15px] font-semibold text-[#e8e7e1]">
                   Bring Your Own Key (BYOK)
                 </h2>
-                <p className="text-xs text-[#A3A29A] mt-1 leading-relaxed">
+                <p className="text-xs text-[#b6b7b0] mt-1 leading-relaxed">
                   Wrap every file with a personal passphrase that never leaves your device.
                 </p>
               </div>
@@ -930,14 +886,14 @@ function SecurityStep({
                 'ob-mono text-[10px] uppercase tracking-wider px-2 py-1 rounded shrink-0',
                 byokEnabled
                   ? 'bg-[#4ADE80]/15 text-[#4ADE80]'
-                  : 'bg-[rgba(244,243,238,0.06)] text-[#85847C]'
+                  : 'bg-[rgba(232,231,225,0.06)] text-[#8d8f89]'
               )}
             >
               {byokEnabled ? 'Sealed' : 'Optional'}
             </span>
           </div>
 
-          <div className="mt-4 pt-4 border-t border-[rgba(244,243,238,0.07)]">
+          <div className="mt-4 pt-4 border-t border-[rgba(232,231,225,0.07)]">
             {!byokEnabled ? (
               <Button
                 type="button"
@@ -1013,28 +969,28 @@ function SummarySection({
   return (
     <div className="space-y-7">
       <div>
-        <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#E8C547]">
+        <p className="ob-mono text-[11px] uppercase tracking-[0.2em] text-[#e8e7e1]">
           Chapter 04 — Ignition
         </p>
-        <h1 className="ob-serif text-4xl sm:text-[46px] leading-[1.03] text-[#F4F3EE] mt-2">
-          Ready to seal, <em className="italic text-[#E8C547]">{form.username || 'Explorer'}</em>.
+        <h1 className="ob-serif text-4xl sm:text-[46px] leading-[1.03] text-[#e8e7e1] mt-2">
+          Ready to seal, <em className="italic text-[#e8e7e1]">{form.username || 'Explorer'}</em>.
         </h1>
-        <p className="text-sm text-[#A3A29A] mt-3 max-w-md leading-relaxed">
+        <p className="text-sm text-[#b6b7b0] mt-3 max-w-md leading-relaxed">
           Confirm your vault manifest below. Every setting can be adjusted anytime from your dashboard.
         </p>
       </div>
 
-      <dl className="divide-y divide-[rgba(244,243,238,0.09)] border-y border-[rgba(244,243,238,0.12)]">
+      <dl className="divide-y divide-[rgba(232,231,225,0.09)] border-y border-[rgba(232,231,225,0.12)]">
         {rows.map(row => (
           <div key={row.label} className="flex items-center justify-between gap-4 py-3.5">
-            <dt className="ob-mono text-[11px] uppercase tracking-[0.12em] text-[#85847C]">
+            <dt className="ob-mono text-[11px] uppercase tracking-[0.12em] text-[#8d8f89]">
               {row.label}
             </dt>
             <dd className="flex items-center gap-3 min-w-0">
               <span
                 className={cn(
                   'text-sm font-medium inline-flex items-center gap-2 truncate',
-                  row.accent ? 'text-[#4ADE80]' : 'text-[#F4F3EE]'
+                  row.accent ? 'text-[#4ADE80]' : 'text-[#e8e7e1]'
                 )}
               >
                 {row.icon}
@@ -1044,7 +1000,7 @@ function SummarySection({
                 <button
                   type="button"
                   onClick={() => onJumpStep(row.editStep!)}
-                  className="ob-mono text-[10px] uppercase tracking-wider text-[#85847C] hover:text-[#E8C547] transition-colors focus-visible:outline-none focus-visible:underline"
+                  className="ob-mono text-[10px] uppercase tracking-wider text-[#8d8f89] hover:text-[#e8e7e1] transition-colors focus-visible:outline-none focus-visible:underline"
                 >
                   Edit
                 </button>
@@ -1125,18 +1081,18 @@ function BYOKSetupDialog({
         }
       }}
     >
-      <AlertDialogContent className="ob-root bg-[#0B0B0E] border border-[rgba(244,243,238,0.16)] max-w-md rounded-lg shadow-2xl">
+      <AlertDialogContent className="ob-root bg-[#121514] border border-[rgba(232,231,225,0.16)] max-w-md rounded-lg shadow-2xl">
         <AlertDialogHeader>
-          <p className="ob-mono text-[10px] uppercase tracking-[0.2em] text-[#E8C547]">
+          <p className="ob-mono text-[10px] uppercase tracking-[0.2em] text-[#e8e7e1]">
             Zero-Knowledge Master Key
           </p>
-          <AlertDialogTitle className="ob-serif text-3xl text-[#F4F3EE] font-normal flex items-center gap-2.5 pt-1">
-            <Key className="h-5 w-5 text-[#E8C547]" />
+          <AlertDialogTitle className="ob-serif text-3xl text-[#e8e7e1] font-normal flex items-center gap-2.5 pt-1">
+            <Key className="h-5 w-5 text-[#e8e7e1]" />
             Create your encryption key
           </AlertDialogTitle>
-          <AlertDialogDescription className="text-sm text-[#A3A29A] leading-relaxed">
+          <AlertDialogDescription className="text-sm text-[#b6b7b0] leading-relaxed">
             This passphrase encrypts your files locally before upload.
-            <span className="block mt-2.5 p-2.5 rounded border border-[rgba(232,197,71,0.3)] bg-[rgba(232,197,71,0.08)] text-xs text-[#E8C547] font-medium">
+            <span className="block mt-2.5 p-2.5 rounded border border-[rgba(232,231,225,0.3)] bg-[rgba(232,231,225,0.08)] text-xs text-[#e8e7e1] font-medium">
               Because SquidCloud never sees this key, it cannot be recovered if lost. Store a backup safely.
             </span>
           </AlertDialogDescription>
@@ -1144,7 +1100,7 @@ function BYOKSetupDialog({
 
         <div className="space-y-4 py-3">
           <div className="space-y-2">
-            <Label htmlFor="byok-key" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#A3A29A]">
+            <Label htmlFor="byok-key" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#b6b7b0]">
               Encryption Key
             </Label>
             <div className="relative">
@@ -1159,7 +1115,7 @@ function BYOKSetupDialog({
               <button
                 type="button"
                 aria-label={showPassword ? 'Hide encryption key' : 'Show encryption key'}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#85847C] hover:text-[#F4F3EE] transition-colors"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[#8d8f89] hover:text-[#e8e7e1] transition-colors"
                 onClick={() => setShowPassword(!showPassword)}
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -1174,20 +1130,20 @@ function BYOKSetupDialog({
                       strengthScore <= 1
                         ? 'bg-[#F87171]'
                         : strengthScore === 2
-                          ? 'bg-[#E8C547]'
+                          ? 'bg-[#e8e7e1]'
                           : 'bg-[#4ADE80]';
                     return (
                       <div
                         key={n}
                         className={cn(
                           'h-1 flex-1 rounded-full transition-colors duration-200',
-                          n <= strengthScore ? tone : 'bg-[rgba(244,243,238,0.12)]'
+                          n <= strengthScore ? tone : 'bg-[rgba(232,231,225,0.12)]'
                         )}
                       />
                     );
                   })}
                 </div>
-                <span className="ob-mono text-[11px] text-[#A3A29A] w-16 text-right">
+                <span className="ob-mono text-[11px] text-[#b6b7b0] w-16 text-right">
                   {strengthLabel}
                 </span>
               </div>
@@ -1195,7 +1151,7 @@ function BYOKSetupDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="byok-confirm" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#A3A29A]">
+            <Label htmlFor="byok-confirm" className="ob-mono text-[11px] uppercase tracking-[0.14em] text-[#b6b7b0]">
               Confirm Key
             </Label>
             <Input
@@ -1212,7 +1168,7 @@ function BYOKSetupDialog({
           </div>
 
           {password.length > 0 && password.length < 8 && (
-            <p className="text-xs text-[#E8C547]">Key must be at least 8 characters.</p>
+            <p className="text-xs text-[#e8e7e1]">Key must be at least 8 characters.</p>
           )}
           {error && <p className="text-xs text-[#F87171]">{error}</p>}
         </div>
@@ -1503,19 +1459,20 @@ export default function OnboardingSetup() {
     <MotionConfig reducedMotion="user">
       <div className="ob-root min-h-screen w-full relative overflow-x-hidden flex flex-col">
         <style>{OB_CSS}</style>
+        <style>{PREMIUM_SURFACE}</style>
         <div className="ob-grid-bg fixed inset-0 pointer-events-none opacity-65" aria-hidden="true" />
         <div className="ob-lamp fixed inset-0 pointer-events-none" aria-hidden="true" />
 
         {/* Persistent Top Architectural Header */}
-        <header className="relative z-20 border-b border-[rgba(244,243,238,0.09)] bg-[#050506]/85 backdrop-blur-md">
+        <header className="relative z-20 border-b border-[rgba(232,231,225,0.09)] bg-[#050506]/85 backdrop-blur-md">
           <div className="max-w-[1220px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
             <div className="flex items-center gap-3">
               <SquidLogo size={24} mono />
-              <span className="font-semibold text-[15px] tracking-tight text-[#F4F3EE]">
+              <span className="font-semibold text-[15px] tracking-tight text-[#e8e7e1]">
                 SquidCloud
               </span>
-              <span className="hidden sm:inline-block h-3.5 w-px bg-[rgba(244,243,238,0.16)]" aria-hidden="true" />
-              <span className="hidden sm:inline-block ob-mono text-[11px] uppercase tracking-[0.16em] text-[#85847C]">
+              <span className="hidden sm:inline-block h-3.5 w-px bg-[rgba(232,231,225,0.16)]" aria-hidden="true" />
+              <span className="hidden sm:inline-block ob-mono text-[11px] uppercase tracking-[0.16em] text-[#8d8f89]">
                 Vault Initialization
               </span>
             </div>
@@ -1534,18 +1491,18 @@ export default function OnboardingSetup() {
                     onClick={() => canJump && goStep(item.id)}
                     aria-current={isActive ? 'step' : undefined}
                     className={cn(
-                      'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E8C547]',
+                      'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8e7e1]',
                       isActive
-                        ? 'bg-[rgba(244,243,238,0.08)] text-[#F4F3EE]'
+                        ? 'bg-[rgba(232,231,225,0.08)] text-[#e8e7e1]'
                         : isDone
-                          ? 'text-[#A3A29A] hover:text-[#F4F3EE]'
-                          : 'text-[#85847C]/70 cursor-not-allowed'
+                          ? 'text-[#b6b7b0] hover:text-[#e8e7e1]'
+                          : 'text-[#8d8f89]/70 cursor-not-allowed'
                     )}
                   >
                     <span
                       className={cn(
                         'ob-mono text-[10px]',
-                        isActive ? 'text-[#E8C547]' : isDone ? 'text-[#4ADE80]' : 'text-[#85847C]'
+                        isActive ? 'text-[#e8e7e1]' : isDone ? 'text-[#4ADE80]' : 'text-[#8d8f89]'
                       )}
                     >
                       {isDone ? '✓' : item.code}
@@ -1556,15 +1513,15 @@ export default function OnboardingSetup() {
               })}
             </nav>
 
-            <div className="ob-mono text-[11px] text-[#85847C]" aria-live="polite">
-              <span className="text-[#F4F3EE]">0{step}</span> / 04
+            <div className="ob-mono text-[11px] text-[#8d8f89]" aria-live="polite">
+              <span className="text-[#e8e7e1]">0{step}</span> / 04
             </div>
           </div>
 
           {/* Crisp Hairline Progress Beam */}
-          <div className="h-[2px] w-full bg-[rgba(244,243,238,0.06)]">
+          <div className="h-[2px] w-full bg-[rgba(232,231,225,0.06)]">
             <motion.div
-              className="h-full bg-[#E8C547]"
+              className="h-full bg-[#e8e7e1]"
               initial={false}
               animate={{ width: `${(step / 4) * 100}%` }}
               transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
@@ -1576,25 +1533,25 @@ export default function OnboardingSetup() {
         <main className="relative z-10 flex-1 flex items-center">
           <div className="w-full max-w-[1220px] mx-auto px-5 sm:px-8 py-8 sm:py-12 lg:py-14">
             {/* Compact Mobile/Tablet Live Status Strip */}
-            <div className="lg:hidden mb-7 flex items-center justify-between gap-3 px-4 py-3 rounded-md border border-[rgba(244,243,238,0.1)] bg-[#0B0B0E]/90">
+            <div className="lg:hidden mb-7 flex items-center justify-between gap-3 px-4 py-3 rounded-md border border-[rgba(232,231,225,0.1)] bg-[#121514]/90">
               <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-full overflow-hidden border border-[rgba(244,243,238,0.18)] bg-[#141418] flex items-center justify-center shrink-0">
+                <div className="w-8 h-8 rounded-full overflow-hidden border border-[rgba(232,231,225,0.18)] bg-[#141418] flex items-center justify-center shrink-0">
                   {profileForm.photo ? (
                     <img src={profileForm.photo} alt="" className="w-full h-full object-cover" />
                   ) : (
-                    <Shield className="w-3.5 h-3.5 text-[#E8C547]" />
+                    <Shield className="w-3.5 h-3.5 text-[#e8e7e1]" />
                   )}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#F4F3EE] truncate">
+                  <p className="text-xs font-medium text-[#e8e7e1] truncate">
                     {workspaceName.trim() || profileForm.username.trim() || 'New SquidCloud Vault'}
                   </p>
-                  <p className="ob-mono text-[10px] text-[#85847C] truncate">
+                  <p className="ob-mono text-[10px] text-[#8d8f89] truncate">
                     AES-256-GCM · {1 + (hasPasskey ? 1 : 0) + (byokEnabled ? 1 : 0)}/3 defense layers
                   </p>
                 </div>
               </div>
-              <span className="ob-mono text-[10px] uppercase tracking-wider text-[#E8C547] shrink-0">
+              <span className="ob-mono text-[10px] uppercase tracking-wider text-[#e8e7e1] shrink-0">
                 {STEPS[step - 1].name}
               </span>
             </div>
@@ -1657,7 +1614,7 @@ export default function OnboardingSetup() {
                 </div>
 
                 {/* Action Dock */}
-                <div className="mt-10 pt-6 border-t border-[rgba(244,243,238,0.09)] flex flex-wrap items-center justify-between gap-4">
+                <div className="mt-10 pt-6 border-t border-[rgba(232,231,225,0.09)] flex flex-wrap items-center justify-between gap-4">
                   <div className="flex items-center gap-3">
                     {step > 1 && !celebrating && (
                       <Button
@@ -1675,7 +1632,7 @@ export default function OnboardingSetup() {
                       <button
                         type="button"
                         onClick={() => goStep(4)}
-                        className="text-xs text-[#85847C] hover:text-[#F4F3EE] transition-colors px-2 py-1 focus-visible:outline-none focus-visible:underline"
+                        className="text-xs text-[#8d8f89] hover:text-[#e8e7e1] transition-colors px-2 py-1 focus-visible:outline-none focus-visible:underline"
                       >
                         Skip for now
                       </button>
@@ -1684,7 +1641,7 @@ export default function OnboardingSetup() {
 
                   <div className="flex items-center gap-4 ml-auto">
                     {step < 4 && (
-                      <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#85847C]">
+                      <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#8d8f89]">
                         Press <kbd className="ob-kbd ob-kbd-gold">↵</kbd>
                       </span>
                     )}

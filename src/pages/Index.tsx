@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom';
 import '@fontsource/geist-pixel/400.css';
 import { useAuth } from '@/contexts/AuthContext';
 
-const REPO = 'https://github.com/Lamgerr/SquidCloud';
+export const REPO = 'https://github.com/Lamgerr/SquidCloud';
 
 const CSS = `
 .jp{
@@ -305,18 +305,20 @@ const CSS = `
 }
 `;
 
-type Billing = 'weekly' | 'monthly' | 'annual';
+export type Billing = 'weekly' | 'monthly' | 'annual';
 
-const PRICES: Record<string, Record<Billing, string>> = {
+export const PRICES: Record<string, Record<Billing, string>> = {
   supporter: { weekly: '$0.75', monthly: '$4', annual: '$32' },
   plus: { weekly: '$1.89', monthly: '$10', annual: '$80' },
 };
-const PER: Record<Billing, string> = { weekly: '/week', monthly: '/month', annual: '/year' };
-const BILLING: { value: Billing; label: string; badge?: string }[] = [
+export const PER: Record<Billing, string> = { weekly: '/week', monthly: '/month', annual: '/year' };
+export const BILLING: { value: Billing; label: string; badge?: string }[] = [
   { value: 'weekly', label: 'Weekly' },
   { value: 'monthly', label: 'Monthly' },
   { value: 'annual', label: 'Annual', badge: '4 mos free' },
 ];
+
+export const LANDING_CSS = CSS;
 
 const STEPS = [
   { n: '.01', t: 'Divide', d: 'Your file is cut into pieces on your device. No single piece means anything on its own.' },
@@ -400,7 +402,7 @@ const FAQS = [
 
 const HEXMARK = ['.XXX.', 'XXXXX', 'XX.XX', 'X.X.X', 'XX.XX', 'XXXXX', '.XXX.'];
 
-function PixelMark({ size = 26 }: { size?: number }) {
+export function PixelMark({ size = 26 }: { size?: number }) {
   return (
     <svg width={size} height={size} viewBox="0 0 40 40" aria-hidden="true">
       <g fill="#fff">
@@ -540,7 +542,7 @@ function buildBonsai(seed: number): Pixel[] {
   return px;
 }
 
-function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; seed?: number }) {
+export function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; seed?: number }) {
   const pixels = useMemo(() => buildBonsai(seed), [seed]);
   const k = Math.min(w / 720, h / 460);
   const ox = (w - 720 * k) / 2;

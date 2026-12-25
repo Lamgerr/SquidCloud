@@ -131,3 +131,6 @@ createRoot(document.getElementById("root")!).render(
     <App />
   </ErrorBoundary>
 );
+
+// Drop the index.html boot splash once React owns the tree.
+requestAnimationFrame(() => document.getElementById('sq-boot')?.remove());

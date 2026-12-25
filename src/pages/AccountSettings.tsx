@@ -1,4 +1,5 @@
 import { PAGES_POLISH } from "@/components/polish/pages-polish.css";
+import { PREMIUM_SURFACE } from "@/components/premium/premium-surface.css";
 import { rewrapMasterKey } from '@/lib/master-key-rewrap';
 import { setV4Master, clearV4Master } from '@/lib/e2e-v4-session';
 import { upgradeFileToV4 } from '@/lib/e2e-v4-upgrade';
@@ -2214,6 +2215,7 @@ const AccountSettings = () => {
   return (
     <AppShell>
       <style>{TV_CSS}</style>
+      <style>{PREMIUM_SURFACE}</style>
 
       <div className="tv-root">
         {/* ── Minimal Floating HUD ── */}
