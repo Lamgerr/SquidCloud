@@ -283,20 +283,20 @@ export default function EnhancedTextEditor({
       fullscreen && "fixed inset-0 z-[9999]"
     )}>
 
-      <header className="flex items-center justify-between px-4 h-12 bg-[#0f0f11] border-b border-white/[0.06] shrink-0 z-30">
-        <div className="flex items-center gap-3 min-w-0">
+      <header className="flex items-center justify-between gap-2 px-3 sm:px-4 h-12 bg-[#0f0f11] border-b border-white/[0.06] shrink-0 z-30">
+        <div className="flex items-center gap-3 min-w-0 flex-1">
           <div className="w-7 h-7 rounded-lg bg-white/[0.04] border border-white/[0.06] flex items-center justify-center shrink-0">
             <FileText className="w-3.5 h-3.5 text-zinc-400" />
           </div>
           <div className="min-w-0 flex items-center gap-2">
             <span className="text-[13px] font-semibold truncate">{fileName}</span>
-            <span className="text-[10px] text-zinc-600 uppercase tracking-widest font-mono shrink-0">{lang}</span>
+            <span className="hidden sm:inline text-[10px] text-zinc-600 uppercase tracking-widest font-mono shrink-0">{lang}</span>
             {isDirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-500/80 shrink-0" />}
           </div>
         </div>
 
-        <div className="flex items-center gap-1">
-          <div className="flex items-center p-0.5 bg-white/[0.03] border border-white/[0.06] rounded-lg mr-2">
+        <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center p-0.5 bg-white/[0.03] border border-white/[0.06] rounded-lg mr-1 sm:mr-2">
             {([
               { id: 'text' as const, label: 'Code', icon: Code },
               { id: 'write' as const, label: 'Hybrid', icon: Layers },
@@ -310,20 +310,21 @@ export default function EnhancedTextEditor({
                   if (m.id === 'write') setTool('select');
                   if (m.id === 'draw') { setTool(brushType); }
                 }}
+                aria-label={m.label}
                 className={cn(
-                  "flex items-center gap-1.5 px-3 py-1.5 rounded-md text-[11px] font-semibold transition-all duration-150",
+                  "flex items-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-md text-[11px] font-semibold transition-all duration-150",
                   (m.id === mode || (m.id === 'write' && mode !== 'text' && mode !== 'draw'))
                     ? "bg-white text-black shadow-sm" : "text-zinc-500 hover:text-zinc-300"
                 )}
               >
                 <m.icon className="w-3.5 h-3.5" />
-                {m.label}
+                <span className="hidden sm:inline">{m.label}</span>
               </button>
             ))}
           </div>
 
           {markdown && (
-            <div className="flex items-center mr-1 p-0.5 bg-white/[0.03] border border-white/[0.06] rounded-lg">
+            <div className="hidden md:flex items-center mr-1 p-0.5 bg-white/[0.03] border border-white/[0.06] rounded-lg">
               {(['edit', 'split', 'preview'] as const).map(v => (
                 <button
                   key={v}
@@ -349,7 +350,7 @@ export default function EnhancedTextEditor({
               isDirty ? "bg-white text-black hover:bg-zinc-200" : "text-zinc-600 bg-white/[0.03] border border-white/[0.06]"
             )}>
               {saving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              Save
+              <span className="hidden sm:inline">Save</span>
             </button>
           )}
 
