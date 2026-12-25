@@ -20,6 +20,11 @@ team `team_aHowIY2wXendVJjpYVwXqphN`, prod alias `squidcloud.vercel.app`).
   `vercel login` in the sandbox, `npx vercel deploy --prod --yes` works and also aliases
   `squidcloud.vercel.app`. The build bumps the patch version itself (a local bump ships one
   version lower than what `/version.json` reports).
+- The sandbox starts with **no** Vercel credentials: `npx vercel login` prints a device URL
+  and code, waits for the owner to approve it in a browser, then writes
+  `~/.local/share/com.vercel.cli/auth.json`. Run it in the background and tail the log —
+  do not assume `whoami` succeeds first. `npx vercel --prod --yes` then uploads the working
+  tree (uncommitted edits included) and takes about 3 minutes.
 - Working deploy path — create a deployment from git via REST after pushing:
 
   ```bash
