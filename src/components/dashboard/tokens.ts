@@ -220,17 +220,23 @@ export const SHELL_CSS = `
   display: flex; align-items: center; gap: 6px;
   min-height: 54px; padding: 8px 22px 12px; flex: none;
 }
-/* Once the page moves, a scrim bleeds out from under the bar so nothing
-   collides with the wordmark — a dissolve rather than a hard glass edge. */
+/* Once the page moves, frosted glass fades in under the bar: the blur is
+   masked out towards the bottom edge so there is no hard glass line. */
 .df-topbar::before {
-  content: ''; position: absolute; left: 0; right: 0; top: -1px; bottom: -36px;
-  z-index: -1; opacity: 0; pointer-events: none;
-  background: linear-gradient(180deg,
-    rgba(10,10,12,.97) 0%, rgba(10,10,12,.95) 40%, rgba(10,10,12,.82) 58%,
-    rgba(10,10,12,.46) 78%, rgba(10,10,12,0) 100%);
-  transition: opacity .3s ease;
+  content: ''; position: absolute; left: 0; right: 0; top: -1px; bottom: -28px;
+  z-index: 0; opacity: 0; pointer-events: none;
+  background: rgba(10, 10, 12, 0.72);
+  -webkit-backdrop-filter: blur(20px) saturate(1.6);
+  backdrop-filter: blur(20px) saturate(1.6);
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 58%, rgba(0,0,0,.55) 78%, transparent 100%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 58%, rgba(0,0,0,.55) 78%, transparent 100%);
+  transition: opacity .28s ease;
 }
 .df-topbar[data-scrolled='true']::before { opacity: 1; }
+.df-topbar > * { position: relative; z-index: 1; }
+@media (prefers-reduced-transparency: reduce) {
+  .df-topbar::before { background: rgb(10, 10, 12); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
 
 .df-topb, .df-topbell {
   min-height: 32px; border: 0; border-radius: 9px; background: transparent;

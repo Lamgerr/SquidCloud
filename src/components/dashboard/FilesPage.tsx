@@ -172,7 +172,7 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
         {
           label: selectedFiles.has(file.id) ? 'Deselect' : 'Select',
           icon: Ico(selectedFiles.has(file.id) ? CheckSquare : Square),
-          hint: '⌘click',
+          hint: '⌘ Click',
           run: () => onToggleSelect(file.id),
         },
         { label: 'Move to Trash', icon: Ico(Trash2), hint: '⌫', tone: 'danger' as const, run: () => onFileDelete(file), divider: true },
@@ -207,7 +207,10 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
           icon: Ico(list ? LayoutGrid : LayoutList),
           hint: '⌘1',
           run: () => setViewMode(list ? 'grid' : 'list'),
+          divider: true,
         },
+        ...(total > 0 ? [{ label: 'Select all', icon: Ico(CheckSquare), hint: '⌘A', run: () => onSelectAll() }] : []),
+        ...(selectedFiles.size > 0 ? [{ label: `Deselect ${selectedFiles.size}`, icon: Ico(Square), run: () => onToggleSelection() }] : []),
       ] as MenuItem[],
     });
   };

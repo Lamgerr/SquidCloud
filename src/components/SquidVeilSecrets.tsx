@@ -21,7 +21,7 @@ import {
 } from '@/lib/squidveilClient';
 import { supabase } from '@/integrations/supabase/client';
 
-type Tab = 'secrets' | 'tokens' | 'monitor';
+type Tab = 'secrets' | 'monitor';
 
 const MAX_TOKENS = 3;
 
@@ -551,24 +551,6 @@ const SquidVeilSecrets = () => {
               New Secret
             </button>
           )}
-          {tab === 'tokens' && (
-            <>
-              {tokens.length > 0 && (
-                <span className="flex items-center h-9 px-3 rounded-xl bg-foreground/[0.05] text-muted-foreground/70 border border-border text-xs">
-                  {tokens.length} / {MAX_TOKENS} tokens
-                </span>
-              )}
-              <button
-                onClick={() => setShowTokenCreate(true)}
-                disabled={tokens.length >= MAX_TOKENS}
-                title={tokens.length >= MAX_TOKENS ? `You can have up to ${MAX_TOKENS} tokens. Revoke or delete one to create another.` : undefined}
-                className="flex items-center gap-2 h-9 px-4 rounded-xl bg-primary/20 text-primary/80 border border-primary/30 hover:bg-primary/30 hover:text-primary/60 transition-all text-sm font-medium disabled:opacity-40 disabled:cursor-not-allowed"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                New Token
-              </button>
-            </>
-          )}
           {tab === 'monitor' && (
             <button
               onClick={fetchMonitor}
@@ -601,7 +583,6 @@ const SquidVeilSecrets = () => {
       <div className="sq-tabs">
         {([
           { id: 'secrets', label: 'Secrets', icon: Lock },
-          { id: 'tokens', label: 'Tokens', icon: KeyRound },
           { id: 'monitor', label: 'Monitor', icon: Activity },
         ] as { id: Tab; label: string; icon: any }[]).map(t => (
           <button
@@ -776,116 +757,6 @@ const SquidVeilSecrets = () => {
                   ))}
                 </>
               )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {tab === 'tokens' && (
-        <div className="sq-card" style={{ padding: 0 }}>
-          {loadingTokens ? (
-            <div className="flex items-center justify-center py-16">
-              <Loader2 className="h-6 w-6 animate-spin text-primary" />
-            </div>
-          ) : tokens.length === 0 ? (
-            <div className="flex flex-col items-center justify-center py-16 text-center">
-              <div className="flex h-14 w-14 items-center justify-center rounded-lg bg-foreground/[0.05] text-muted-foreground/50 mb-4">
-                <KeyRound className="h-7 w-7" />
-              </div>
-              <p className="text-sm text-muted-foreground/70 font-medium">No tokens yet</p>
-              <Button
-                onClick={() => setShowTokenCreate(true)}
-                className="mt-4 h-9 rounded-xl bg-primary/20 text-primary/80 border border-primary/30 hover:bg-primary/30 hover:text-primary/60 px-4 gap-1.5"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                New Token
-              </Button>
-            </div>
-          ) : (
-            <div className="divide-y divide-border">
-              {tokens.map(token => {
-                const expired = !token.revoked_at && token.expires_at && new Date(token.expires_at) <= new Date();
-                return (
-                  <div key={token.id} className="flex items-center gap-3 px-5 py-3.5 hover:bg-card/50 transition-colors">
-                    <div className={cn(
-                      'flex h-8 w-8 items-center justify-center rounded-lg flex-shrink-0',
-                      token.revoked_at ? 'bg-red-500/10 text-red-400' : expired ? 'bg-amber-500/10 text-amber-400' : 'bg-primary/10 text-primary',
-                    )}>
-                      <KeyRound className="w-4 h-4" />
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <div className="flex items-center gap-2">
-                        <p className="text-sm font-medium text-foreground/90 truncate">{token.name}</p>
-                        {token.token_prefix === activePrefix && !token.revoked_at && !expired && (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide text-primary/60/90 bg-primary/15 border border-primary/25">Active</span>
-                        )}
-                        {token.revoked_at ? (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide text-red-300/80 bg-red-500/10">Revoked</span>
-                        ) : expired ? (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide text-amber-300/80 bg-amber-500/10">Expired</span>
-                        ) : (
-                          <span className="px-1.5 py-0.5 rounded text-[10px] uppercase tracking-wide text-emerald-300/80 bg-emerald-500/10">Active</span>
-                        )}
-                      </div>
-                      <p className="text-xs text-muted-foreground/70 mt-0.5">
-                        <code className="text-primary/80/80">{token.token_prefix}...</code>
-                        {' · '}Created {formatDate(token.created_at)}
-                        {token.expires_at && ` · Expires ${formatDate(token.expires_at)}`}
-                        {token.last_used_at && ` · Last used ${formatDate(token.last_used_at)}`}
-                        {' · '}{token.policies.join(', ')}
-                      </p>
-                      {rotatedRaw?.id === token.id && (
-                        <div className="mt-2 flex items-center gap-2">
-                          <code className="flex-1 min-w-0 text-xs text-emerald-300/90 bg-emerald-500/5 border border-emerald-500/20 rounded-lg px-3 py-2 break-all">
-                            {rotatedRaw.raw}
-                          </code>
-                          <button
-                            onClick={() => handleCopy(rotatedRaw.raw)}
-                            className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground/60 hover:text-muted-foreground hover:bg-foreground/[0.05] transition-all flex-shrink-0"
-                            title="Copy new token"
-                          >
-                            <Copy className="w-3.5 h-3.5" />
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                    {!token.revoked_at && !expired && (
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <button className="flex h-7 w-7 items-center justify-center rounded-lg text-muted-foreground/60 hover:text-muted-foreground hover:bg-foreground/[0.05] transition-all">
-                            <MoreVertical className="w-3.5 h-3.5" />
-                          </button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end" className="w-40">
-                          <DropdownMenuItem
-                            className="gap-2.5 text-sm cursor-pointer"
-                            disabled={rotatingToken === token.id}
-                            onClick={() => handleRotateToken(token)}
-                          >
-                            {rotatingToken === token.id ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
-                            Rotate token
-                          </DropdownMenuItem>
-                          <DropdownMenuItem
-                            className="gap-2.5 text-sm text-amber-300 cursor-pointer"
-                            onClick={() => handleRevokeToken(token)}
-                          >
-                            <Ban className="w-3.5 h-3.5" />
-                            Revoke
-                          </DropdownMenuItem>
-                          <DropdownMenuSeparator />
-                          <DropdownMenuItem
-                            className="gap-2.5 text-sm text-red-400 cursor-pointer"
-                            onClick={() => setShowTokenDelete({ id: token.id, name: token.name })}
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            Delete
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    )}
-                  </div>
-                );
-              })}
             </div>
           )}
         </div>

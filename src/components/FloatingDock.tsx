@@ -576,7 +576,7 @@ export const DOCK_CSS = `
   --lq-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --lq-jelly: cubic-bezier(0.34, 1.56, 0.64, 1);
   --g-ink: #e8e7e1;
-  --g-fill: rgba(13, 14, 13, 0.86);
+  --g-fill: rgba(13, 14, 13, 0.58);
   --g-line: rgba(232, 231, 225, 0.10);
   --g-rim: rgba(232, 231, 225, 0.16);
 }
@@ -594,7 +594,7 @@ export const DOCK_CSS = `
 /* one tier: near-black glass, hairline rim, no white fill */
 .sq-face { position: relative; display: flex; align-items: center; justify-content: center; height: 52px; border-radius: 999px; color: var(--g-ink);
   background: var(--g-fill); border: 1px solid var(--g-line);
-  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(26px) saturate(1.7); backdrop-filter: blur(26px) saturate(1.7);
   box-shadow: inset 0 1px 0 var(--g-rim), 0 12px 28px -14px rgba(0, 0, 0, 0.75);
   transition: padding 0.6s var(--lq-jelly), opacity 0.28s, border-color 0.2s; will-change: transform; }
 .sq-face::before { content: ''; position: absolute; inset: 0; border-radius: inherit; padding: 1px; pointer-events: none; opacity: 0.55;
@@ -639,7 +639,7 @@ export const DOCK_CSS = `
 .sq-activity { position: absolute; right: 0; bottom: calc(100% + 12px); width: max-content; min-width: 300px; max-width: min(92vw, 360px);
   transform-origin: bottom right; padding: 14px 14px 10px;
   border-radius: 18px; border: 1px solid var(--g-line); background: var(--g-fill);
-  -webkit-backdrop-filter: blur(22px); backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(30px) saturate(1.7); backdrop-filter: blur(30px) saturate(1.7);
   box-shadow: inset 0 1px 0 var(--g-rim), 0 24px 50px -18px rgba(0, 0, 0, 0.8);
   color: var(--g-ink); font-size: 13px; }
 .sq-act-head { display: flex; align-items: center; gap: 10px; }

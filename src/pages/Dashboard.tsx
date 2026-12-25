@@ -276,14 +276,13 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   const [vaultPreviewOpen, setVaultPreviewOpen] = useState(false);
 
   // The top bar only shows its blurred pane once the page has moved under it.
+  // The scroller is rendered by the desktop layout, so it can appear after the
+  // first commit: sync on every render instead of binding once to a null ref.
+  const onMainScroll = (e: React.UIEvent<HTMLElement>) => setShellScrolled(e.currentTarget.scrollTop > 6);
   useEffect(() => {
     const el = mainScrollRef.current;
-    if (!el) return;
-    const onScroll = () => setShellScrolled(el.scrollTop > 6);
-    onScroll();
-    el.addEventListener('scroll', onScroll, { passive: true });
-    return () => el.removeEventListener('scroll', onScroll);
-  }, []);
+    if (el) setShellScrolled(el.scrollTop > 6);
+  });
 
   useEffect(() => {
     mainScrollRef.current?.scrollTo({ top: 0 });
@@ -1941,6 +1940,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
             <main
               ref={mainScrollRef}
               data-scroll-container="true"
+              onScroll={onMainScroll}
               className="flex flex-1 flex-col overscroll-y-contain overflow-y-auto"
             >
               <div className="df-topbar" data-scrolled={shellScrolled ? 'true' : 'false'}>

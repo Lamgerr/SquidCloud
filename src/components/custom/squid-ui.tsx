@@ -561,14 +561,14 @@ type PlanDef = {
 };
 
 export function PlanCards({ billing }: { billing: Billing }) {
-  const { profile } = useAuth();
+  const { user, profile } = useAuth();
   const navigate = useNavigate();
   const reduce = !!useReducedMotion();
   const userTier = (profile?.tier as string) ?? 'free';
 
   const go = (planId: string) => {
     if (planId === 'free') {
-      navigate('/auth');
+      navigate('/auth?tab=signup');
       return;
     }
     navigate(`/checkout?plan=${planId}&billing=${billing}`);
@@ -601,7 +601,7 @@ export function PlanCards({ billing }: { billing: Billing }) {
   return (
     <div className="plans" id="plans-grid">
       {plans.map((p, i) => {
-        const current = userTier === p.id;
+        const current = !!user && userTier === p.id;
         return (
           <motion.div
             className="plan-w"

@@ -1,486 +1,400 @@
-import React, { useRef, useState } from 'react';
-import type { CSSProperties } from 'react';
-import { Link } from 'react-router-dom';
-import { motion, useReducedMotion, useScroll, useTransform } from 'framer-motion';
-import type { MotionValue } from 'framer-motion';
+import { useEffect, useRef, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useAuth } from '@/contexts/AuthContext';
-import {
-  Arrow,
-  BillingToggle,
-  Closing,
-  Field,
-  Nav,
-  PlanCards,
-  Shell,
-  Wordmark,
-  ease,
-} from '@/components/custom/squid-ui';
-import type { Billing, NavLinkItem } from '@/components/custom/squid-ui';
+import SquidLogo from '@/components/ui/SquidLogo';
+import Footer from '@/components/custom/Footer';
 
-/* ═══════════════════════════════════════════════════════════════
-   SQUIDCLOUD HOMEPAGE
-   Hero  ·  statement  ·  trust boundary  ·  stacked capabilities
-   ·  pricing  ·  closing. Shared pieces live in squid-ui.tsx.
-   ═══════════════════════════════════════════════════════════════ */
-
-const NAV: NavLinkItem[] = [
-  { label: 'Features', href: '#features' },
-  { label: 'Security', href: '#security' },
-  { label: 'Pricing', href: '#pricing' },
-  { label: 'Docs', to: '/help/docs' },
-];
-
-const PAGE_CSS = `
-/* ── Statement ── */
-.statement { max-width: 1480px; margin: 0 auto; padding: 240px var(--gutter); }
-.statement p { margin: 0; max-width: 21em; font: 300 3.8rem/1.14 var(--f-display); letter-spacing: -0.03em; }
-
-/* ── Trust boundary ── */
-.bound { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 0.5fr) minmax(0, 1fr); border: 1px solid var(--line-2); border-radius: 6px; overflow: hidden; background: var(--ink-2); }
-.side { display: flex; flex-direction: column; gap: 28px; min-width: 0; padding: 44px; }
-.side.far { background: var(--ink); }
-.side-k { font: 400 11px/1 var(--f-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); }
-.side ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.side li { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; padding: 18px 0; border-top: 1px solid var(--line); font: 300 1.9rem/1.1 var(--f-display); letter-spacing: -0.03em; }
-.side li span { min-width: 0; text-align: right; overflow-wrap: anywhere; font: 400 12px/1.3 var(--f-mono); letter-spacing: 0.06em; color: var(--mute); }
-.side li span.nz { color: var(--dim); }
-.xing { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; padding: 24px 12px; border-left: 1px dashed var(--line-2); border-right: 1px dashed var(--line-2); }
-.xline { position: relative; width: 100%; height: 1px; background: var(--line-2); }
-.xline i { position: absolute; inset: 0; background: var(--bone); transform-origin: left; }
-.xline.v { display: none; }
-.xchip { padding: 8px 10px; border: 1px solid var(--line-2); border-radius: 3px; background: var(--ink-2); font: 400 11px/1 var(--f-mono); letter-spacing: 0.12em; white-space: nowrap; }
-.xcap { max-width: 12em; text-align: center; color: var(--mute); font: 400 12.5px/1.45 var(--f-display); }
-.facts { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; margin-top: 72px; border: 1px solid var(--line); background: var(--line); }
-.fact { display: flex; flex-direction: column; gap: 60px; min-width: 0; padding: 34px; background: var(--ink); }
-.fact .k { font: 400 11px/1 var(--f-mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--mute); }
-.fact .v { font: 300 2.1rem/1.1 var(--f-display); letter-spacing: -0.03em; }
-
-/* ── Capabilities (stacking panels) ── */
-.stack { display: flex; flex-direction: column; }
-.panel { position: sticky; top: calc(84px + var(--k, 0) * 20px); display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); min-height: min(74vh, 620px); margin-bottom: 110px; border: 1px solid var(--line-2); border-radius: 6px; background: var(--ink-2); overflow: hidden; box-shadow: 0 -30px 60px -20px rgba(0, 0, 0, 0.6); }
-.panel:last-child { margin-bottom: 0; }
-.panel-l { display: flex; flex-direction: column; justify-content: space-between; gap: 32px; min-width: 0; padding: 64px; }
-.panel-k { font: 400 11px/1 var(--f-mono); letter-spacing: 0.18em; text-transform: uppercase; color: var(--mute); }
-.panel h3 { margin: 0; max-width: 11em; font: 300 3.5rem/1.04 var(--f-display); letter-spacing: -0.04em; text-wrap: balance; }
-.panel p { margin: 18px 0 0; max-width: 30em; color: var(--mute); font: 400 1rem/1.7 var(--f-display); text-wrap: pretty; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
-.chips li { padding: 9px 12px; border: 1px solid var(--line-2); border-radius: 3px; font: 400 11px/1 var(--f-mono); letter-spacing: 0.1em; text-transform: uppercase; }
-.panel-r { position: relative; display: grid; place-items: center; overflow: hidden; border-left: 1px solid var(--line); background: radial-gradient(80% 70% at 50% 45%, rgba(232, 231, 225, 0.06), transparent 70%), var(--ink); }
-.panel-r::before { content: ''; position: absolute; inset: 0; background-image: radial-gradient(rgba(232, 231, 225, 0.14) 1px, transparent 1px); background-size: 22px 22px; -webkit-mask-image: radial-gradient(70% 70% at 50% 50%, #000, transparent); mask-image: radial-gradient(70% 70% at 50% 50%, #000, transparent); }
-.art { position: relative; width: min(100%, 520px); padding: 40px; }
-.art svg { display: block; width: 100%; height: auto; overflow: visible; }
-.a-s { fill: none; stroke: var(--line-2); stroke-width: 1; vector-effect: non-scaling-stroke; }
-.a-on { fill: rgba(232, 231, 225, 0.06); stroke: var(--bone); }
-.a-f { fill: var(--dim); stroke: none; }
-.a-b { fill: var(--bone); stroke: none; }
-.a-k { fill: none; stroke: var(--bone); stroke-width: 10; stroke-linecap: square; stroke-linejoin: miter; vector-effect: non-scaling-stroke; }
-.a-t { font: 400 11px var(--f-mono); fill: var(--bone); letter-spacing: 0.06em; }
-.a-t.d { fill: var(--dim); }
-.ring { fill: none; stroke: var(--line-2); stroke-width: 1; vector-effect: non-scaling-stroke; transform-box: view-box; transform-origin: 240px 180px; animation: spin linear infinite; }
-@keyframes spin { to { transform: rotate(360deg); } }
-.cur { animation: cursor 1.1s steps(1) infinite; }
-@keyframes cursor { 50% { opacity: 0; } }
-
-/* ── Pricing block ── */
-.pr-side { display: flex; flex-direction: column; align-items: flex-start; gap: 24px; }
-.pr-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; margin-top: 48px; }
-.pr-foot span { font: 400 11px/1.4 var(--f-mono); letter-spacing: 0.06em; color: var(--dim); }
-/* ── Also-inside strip: dense, concrete, no artwork ── */
-.more { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1px; border: 1px solid var(--line); background: var(--line); }
-.more > div { background: var(--ink); padding: 18px 20px; min-width: 0; }
-.more b { display: block; font-size: 14px; font-weight: 500; letter-spacing: -0.01em; }
-.more span { display: block; margin-top: 4px; font-size: 13px; line-height: 1.55; color: var(--mute); }
-@media (max-width: 720px) { .more { grid-template-columns: minmax(0, 1fr); } }
-
-@media (max-width: 900px) {
-  .bound { grid-template-columns: minmax(0, 1fr); }
-  .xing { border-left: 0; border-right: 0; border-top: 1px dashed var(--line-2); border-bottom: 1px dashed var(--line-2); }
-  .xline.h { display: none; }
-  .xline.v { display: block; width: 1px; height: 56px; }
-  .xline.v i { transform-origin: top; }
-  .facts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .panel { position: relative; top: auto; grid-template-columns: minmax(0, 1fr); min-height: 0; }
-  .panel-r { order: -1; border-left: 0; border-bottom: 1px solid var(--line); min-height: 220px; }
-}
-@media (max-width: 520px) {
-  .facts { grid-template-columns: minmax(0, 1fr); }
-}
-/* Small screens get one fixed smaller step — still no fluid scaling. */
-@media (max-width: 720px) {
-  .statement { padding: 110px var(--gutter); }
-  .statement p { font-size: 1.8rem; }
-  .panel-l { padding: 26px; }
-  .panel h3 { font-size: 2rem; }
-  .fact { gap: 32px; padding: 22px; }
-  .fact .v { font-size: 1.4rem; }
-  .art { padding: 16px; }
-  .pr-foot { margin-top: 28px; }
-  .more > div { padding: 16px; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ring, .cur { animation: none; }
-}
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Geist:wght@400;500&family=Geist+Mono&display=swap');
+html{scroll-behavior:smooth}
+.hx{--d:'Bricolage Grotesque',system-ui,sans-serif;--line:rgba(160,190,255,.14);--mute:#98a3bd;background:#03050b;color:#f5f7ff;font:400 16px/1.6 Geist,system-ui,sans-serif;overflow:clip;-webkit-font-smoothing:antialiased}
+.hx *{box-sizing:border-box;margin:0;padding:0}
+.hx a{color:inherit;text-decoration:none}
+.hx button{font:inherit;color:inherit;background:none;border:0;cursor:pointer}
+.hx :focus-visible{outline:2px solid #7cc4ff;outline-offset:3px}
+.hx h1,.hx h2,.hx h3{font-family:var(--d);font-weight:800;letter-spacing:-.035em;line-height:1;text-wrap:balance}
+.hx h2{font-size:clamp(2.2rem,5vw,4rem);text-align:center;margin-bottom:56px}
+.hx section{position:relative;max-width:1240px;margin:0 auto;padding:80px 20px;scroll-margin-top:60px}
+.hx .hnav{position:fixed;z-index:20;top:14px;left:50%;translate:-50% 0;width:min(1000px,calc(100% - 24px));display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 8px 8px 18px;border:1px solid var(--line);border-radius:99px;background:rgba(8,12,24,.7);backdrop-filter:blur(18px)}
+.hx .brand,.hx .hnav div{display:flex;align-items:center;gap:10px;font-weight:500;white-space:nowrap}
+.hx .links{display:flex;gap:28px;font-size:14px;color:var(--mute)}
+.hx .btn{display:inline-flex;justify-content:center;align-items:center;padding:14px 26px;border-radius:99px;font-weight:500;font-size:15px;line-height:1.2;border:1px solid var(--line);background:rgba(255,255,255,.04);transition:transform .2s,box-shadow .2s}
+.hx .btn:hover{transform:translateY(-2px)}
+.hx .btn.w{background:#fff;color:#03050b;border-color:#fff;box-shadow:0 0 40px rgba(120,180,255,.35)}
+.hx .btn.s{padding:9px 18px;font-size:14px}
+.hx section.hero{max-width:none;padding:150px 20px 0;text-align:center;overflow:hidden}
+.hx .hero canvas{position:absolute;inset:0;width:100%;height:760px;pointer-events:none}
+.hx .hero h1{position:relative;font-size:clamp(2.4rem,8.4vw,7.2rem);line-height:.95}
+.hx .hero h1 span{display:block;padding-bottom:.08em;background:linear-gradient(100deg,#fff,#8fd0ff 30%,#3d7bff 55%,#ff9a6b 80%,#fff);background-size:250% 100%;-webkit-background-clip:text;background-clip:text;color:transparent;animation:sheen 9s ease-in-out infinite alternate}
+@keyframes sheen{to{background-position:100% 0}}
+.hx .lead{position:relative;max-width:620px;margin:26px auto 0;font-size:18px;color:var(--mute)}
+.hx .ctas{position:relative;display:flex;flex-wrap:wrap;justify-content:center;gap:12px;margin-top:34px}
+.hx .fine{position:relative;margin-top:16px;font-size:13px;color:var(--mute)}
+.hx .tag{position:absolute;display:none;padding:7px 14px;border:1px solid var(--line);border-radius:99px;background:#0b1224;font:13px 'Geist Mono',monospace;animation:bob 5s ease-in-out infinite alternate}
+.hx .tag:after{content:'';position:absolute;left:50%;top:100%;height:38px;border-left:1px dashed #5b8cff}
+@keyframes bob{to{transform:translateY(-10px)}}
+@media(min-width:1100px){.hx .tag{display:block}.hx section.hero{padding-top:210px}}
+.hx .deep{position:relative;margin-top:70px;padding:0 20px 90px}
+.hx .deep:before{content:'';position:absolute;left:50%;top:230px;width:220vw;height:220vw;translate:-50% 0;border-radius:50%;background:#03050b;box-shadow:0 -2px 3px #cfe8ff,0 -18px 50px #3d8bff,0 -60px 160px rgba(35,85,255,.6)}
+.hx .dock{position:relative;display:inline-flex;gap:8px;padding:10px;border:1px solid var(--line);border-radius:26px;background:rgba(16,24,48,.75);backdrop-filter:blur(20px);box-shadow:inset 0 1px rgba(255,255,255,.14),0 24px 60px #0008}
+.hx .dock button{width:74px;display:grid;justify-items:center;gap:6px;font-size:12px;color:var(--mute)}
+.hx .dock i{display:grid;place-items:center;width:54px;height:54px;border-radius:16px;background:linear-gradient(160deg,var(--c),#0b1020 130%);box-shadow:inset 0 1px rgba(255,255,255,.4);transition:transform .35s cubic-bezier(.3,1.6,.5,1),box-shadow .3s;color:#fff}
+.hx .dock button[aria-pressed=true]{color:#fff}
+.hx .dock button[aria-pressed=true] i{transform:translateY(-16px) scale(1.18);box-shadow:inset 0 1px rgba(255,255,255,.5),0 0 34px var(--c)}
+.hx .say{position:relative;min-height:56px;max-width:600px;margin:18px auto 22px;font-size:17px}
+.hx .stage{position:relative;max-width:940px;margin:0 auto}
+.hx .stage:before,.hx .stage:after{content:'';position:absolute;top:34px;bottom:34px;width:200px;border:1px solid var(--line);border-radius:18px;background:#080d1c;opacity:.6}
+.hx .stage:before{left:-120px}.hx .stage:after{right:-120px}
+.hx .win{position:relative;z-index:1;text-align:left;border:1px solid var(--line);border-radius:18px;background:#090f20;overflow:hidden;box-shadow:0 40px 100px #000c}
+.hx .bar{display:flex;align-items:center;gap:7px;padding:14px 18px;border-bottom:1px solid var(--line);font-size:13px;color:var(--mute)}
+.hx .bar i{width:10px;height:10px;border-radius:9px;background:#2a3555}
+.hx .bar b{margin-left:12px;font-weight:400}
+.hx .rows{min-height:300px;padding:12px}
+.hx .row{display:grid;grid-template-columns:1fr auto 96px;gap:16px;align-items:center;padding:19px 14px;border-bottom:1px solid var(--line);font-size:14px}
+.hx .row span{color:var(--mute);min-width:0;overflow-wrap:anywhere}
+.hx .row em{justify-self:end;font-style:normal;font-size:12px;padding:3px 10px;border-radius:99px;background:#14244a;color:#9fd0ff}
+.hx .bento{display:grid;grid-template-columns:repeat(4,1fr);gap:14px}
+.hx .cell{display:flex;flex-direction:column;justify-content:space-between;gap:28px;min-height:270px;padding:26px;border:1px solid var(--line);border-radius:26px;background:radial-gradient(120% 90% at 50% 0,#111c3d,#070b17 70%);transition:border-color .3s,transform .3s}
+.hx .cell:hover{border-color:#5b8cff;transform:translateY(-4px)}
+.hx .cell.big{grid-column:span 2}
+.hx .cell h3{font-size:1.5rem;margin-bottom:8px}
+.hx .cell p{font-size:14px;color:var(--mute)}
+.hx .vis{font:13px/1.9 'Geist Mono',monospace;color:#9fd0ff;white-space:pre-wrap}
+.hx .huge{font:800 4.6rem/1 var(--d);color:#fff;display:inline-flex;align-items:baseline;gap:8px}
+.hx .huge-plus{color:#5b8cff}
+.hx .huge small{font:400 13px 'Geist Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--mute)}
+.hx .vis-roles{display:grid;gap:6px}
+.hx .vis-roles>div{display:flex;align-items:center;gap:10px;padding:8px 12px;border:1px solid #ffffff14;border-radius:10px;background:#ffffff08;font-size:13px}
+.hx .vis-roles b{min-width:56px;font:500 12px 'Geist Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:#cfe0ff}
+.hx .vis-roles span{color:var(--mute)}
+.hx .vis-req{display:grid;justify-items:center;gap:6px}
+.hx .vis-req-in{display:flex;gap:6px}
+.hx .vis-file{display:grid;place-items:center;width:44px;height:34px;border:1px solid #ffffff1f;border-radius:8px;background:#0d1730;font:500 10px 'Geist Mono',monospace;color:#9fd0ff;letter-spacing:.08em}
+.hx .vis-arrow{color:#3d7bff}
+.hx .vis-folder{display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border:1px solid #ffffff1f;border-radius:9px;background:#12203f;font-size:12px;color:#dce9ff}
+.hx .vis-reader{position:relative;display:grid;justify-items:center}
+.hx .vis-page{width:100%;padding:14px;border:1px solid #ffffff14;border-radius:12px;background:#ffffff08}
+.hx .vis-page i{display:block;height:6px;margin-bottom:7px;border-radius:3px;background:#ffffff1c}
+.hx .vis-play{position:absolute;top:50%;left:50%;translate:-50% -50%;display:grid;place-items:center;width:44px;height:44px;border-radius:50%;background:#fff;color:#03050b;box-shadow:0 10px 30px #000a}
+.hx .vis-auto{display:grid;gap:8px;list-style:none}
+.hx .vis-auto li{display:flex;align-items:center;gap:9px;font-size:13px;color:#c9d8f5}
+.hx .vis-auto svg{color:#7cb0ff;flex:none}
+.hx .vis-code{width:100%;border:1px solid #ffffff14;border-radius:12px;background:#070d1c;overflow:hidden}
+.hx .vis-code-bar{display:flex;align-items:center;justify-content:space-between;padding:7px 11px;border-bottom:1px solid #ffffff14;font:500 11px 'Geist Mono',monospace;color:#8fa4c9}
+.hx .vis-code-bar em{display:inline-flex;align-items:center;gap:5px;font-style:normal;color:#6fdc9b;font-size:10px;letter-spacing:.08em;text-transform:uppercase}
+.hx .vis-code-bar em i{width:5px;height:5px;border-radius:50%;background:#6fdc9b}
+.hx .vis-code pre{margin:0;padding:11px;font:12px/1.7 'Geist Mono',monospace;color:#8fa4c9;overflow:auto}
+.hx .vis-code pre span{color:#ffd48a}
+.hx .ember{display:grid;grid-template-columns:1.2fr 1fr;gap:40px;align-items:end;min-height:560px;padding:48px;border-radius:32px;background:radial-gradient(90% 100% at 15% 100%,#ff9a3d,#c4421b 32%,#4a1008 65%,#160403)}
+.hx .ember h2{text-align:left;margin:0 0 20px;font-size:clamp(2.4rem,5.4vw,4.6rem)}
+.hx .glass{padding:22px;margin-top:14px;border:1px solid #ffffff2e;border-radius:20px;background:#ffffff14;backdrop-filter:blur(14px)}
+.hx .glass code{display:block;margin-top:8px;font:14px/1.8 'Geist Mono',monospace;overflow-wrap:anywhere}
+.hx .seg{display:flex;width:max-content;max-width:100%;margin:-28px auto 36px;padding:4px;border:1px solid var(--line);border-radius:99px}
+.hx .seg button{padding:8px 18px;border-radius:99px;font-size:14px;text-transform:capitalize}
+.hx .seg button[aria-pressed=true]{background:#fff;color:#03050b}
+.hx .plans{display:grid;grid-template-columns:repeat(3,1fr);gap:14px}
+.hx .plan{display:flex;flex-direction:column;gap:18px;padding:30px;border:1px solid var(--line);border-radius:26px;background:#080d1b}
+.hx .plan.top{border-color:#5b8cff;background:linear-gradient(#14255a,#080d1b 70%);box-shadow:0 0 70px #2a5cff40}
+.hx .plan .huge small{font:400 14px Geist,sans-serif;color:var(--mute)}
+.hx .plan ul{list-style:none;font-size:14px}
+.hx .plan li{padding:10px 0;border-top:1px solid var(--line)}
+.hx .plan .btn{margin-top:auto}
+.hx button.btn{border:1px solid var(--line);background:#ffffff0a}
+.hx button.btn.w{background:#fff;color:#03050b}
+.hx button.btn:disabled{opacity:.5;cursor:default}
+.hx details{max-width:760px;margin:0 auto;border-bottom:1px solid var(--line)}
+.hx summary{cursor:pointer;padding:22px 0;font-size:18px}
+.hx details p{padding-bottom:22px;color:var(--mute)}
+.hx section.end{max-width:none;text-align:center;padding:140px 20px;background:radial-gradient(70% 90% at 50% 115%,#3d8bff,#112a75 35%,transparent 70%)}
+.hx .end h2{font-size:clamp(3rem,10vw,8rem)}
+@media(max-width:900px){.hx .links{display:none}.hx .bento{grid-template-columns:1fr 1fr}.hx .plans,.hx .ember{grid-template-columns:1fr}.hx .ember{padding:28px}.hx .stage:before,.hx .stage:after{display:none}}
+@media(max-width:560px){.hx .bento{grid-template-columns:1fr}.hx .cell.big{grid-column:auto}.hx .deep{padding-inline:0}.hx .dock{gap:0;padding:8px 4px}.hx .dock button{width:62px}.hx .dock i{width:44px;height:44px}.hx .row{grid-template-columns:1fr auto;gap:8px}.hx .row span{display:none}.hx .hero canvas{opacity:.35}.hx .ctas .btn{width:100%}.hx .hnav{padding-left:14px}}
+@media(max-width:360px){.hx .brand b{display:none}.hx .hero h1{font-size:2rem}.hx .dock button{width:54px;font-size:11px}.hx .dock i{width:42px;height:42px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.hx *{animation:none!important;transition:none!important}}
 `;
 
-/* ── Hero ───────────────────────────────────────────────────── */
-
-function Hero() {
-  const { user } = useAuth();
-  const reduce = !!useReducedMotion();
-  const line = (i: number) =>
-    ({
-      initial: reduce ? false : { y: '110%' },
-      animate: { y: 0 },
-      transition: { duration: 1.1, ease, delay: 0.25 + i * 0.12 },
-    } as const);
-  const fade = (d: number) =>
-    ({
-      initial: reduce ? false : { opacity: 0, y: 12 },
-      animate: { opacity: 1, y: 0 },
-      transition: { duration: 0.9, ease, delay: d },
-    } as const);
-
-  return (
-    <section className="hero">
-      <motion.div
-        className="hero-field"
-        initial={reduce ? false : { opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 2, ease: 'easeOut' }}
-      >
-        <Field reduce={reduce} />
-      </motion.div>
-      <div className="hero-shade" />
-
-      <div className="hero-core">
-        <motion.span className="eyebrow" {...fade(0.1)}>Private cloud storage</motion.span>
-        <h1 className="hero-h">
-          <span className="ln"><motion.span {...line(0)}>All your files.</motion.span></span>
-          <span className="ln"><motion.span {...line(1)}>No one else can read them.</motion.span></span>
-        </h1>
-        <motion.p className="hero-sub" {...fade(0.7)}>
-          SquidCloud stores your documents, photos, and projects encrypted — only your devices can open them. Use them as a drive, from the terminal, through share links, or publish them as websites.
-        </motion.p>
-        <motion.div className="hero-ctas" {...fade(0.85)}>
-          <Link to={user ? '/dashboard' : '/auth?tab=signup'} className="btn btn-fill">
-            <span>{user ? 'Open dashboard' : 'Create free account'}</span>
-            <i><Arrow /></i>
-          </Link>
-          <Link to="/help/docs" className="btn btn-ghost">Read the docs</Link>
-        </motion.div>
-      </div>
-
-      <Wordmark reduce={reduce} />
-    </section>
-  );
+/* Tentacles of light hanging down both sides of the hero. */
+function Tentacles({ still }: { still: boolean }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = ref.current;
+    const g = c?.getContext('2d');
+    if (!c || !g) return;
+    let raf = 0;
+    const draw = (t: number) => {
+      const w = c.clientWidth, h = c.clientHeight, d = Math.min(window.devicePixelRatio, 2);
+      if (c.width !== Math.round(w * d)) { c.width = Math.round(w * d); c.height = Math.round(h * d); }
+      g.setTransform(d, 0, 0, d, 0, 0);
+      g.clearRect(0, 0, w, h);
+      for (let k = 0; k < 10; k++) {
+        const left = k < 5, n = k % 5;
+        const x0 = w * (left ? 0.01 + n * 0.045 : 0.99 - n * 0.045);
+        const len = h * (0.45 + ((k * 37) % 45) / 100);
+        for (let j = 0; j < 60; j++) {
+          const p = j / 59;
+          const x = x0 + Math.sin(p * 7 - t / 900 + k) * 34 * p + (left ? 1 : -1) * p * p * 50;
+          g.fillStyle = `hsla(${205 + p * 30},100%,70%,${0.7 - p * 0.55})`;
+          g.beginPath();
+          g.arc(x, p * len, 3.4 * (1 - p) + 0.7, 0, 7);
+          g.fill();
+        }
+      }
+      if (!still) raf = requestAnimationFrame(draw);
+    };
+    draw(0);
+    return () => cancelAnimationFrame(raf);
+  }, [still]);
+  return <canvas ref={ref} aria-hidden="true" />;
 }
 
-/* ── Statement: words light up with scroll ──────────────────── */
+type Tab = { id: string; label: string; c: string; icon: string; say: string; rows: [string, string, string][] };
 
-function Word({ w, i, n, p }: { w: string; i: number; n: number; p: MotionValue<number> }) {
-  const o = useTransform(p, [i / n, (i + 1) / n], [0.14, 1]);
+const TABS: Tab[] = [
+  { id: 'drive', label: 'Drive', c: '#3b82f6', icon: 'M3 7h7l2 2h9v10H3z', say: 'Open your encrypted files as a real drive on macOS, Windows or Linux.',
+    rows: [['Designs', '24 files', 'Sealed'], ['passport-scan.pdf', '2.4 MB', 'Sealed'], ['launch-video.mp4', '840 MB', 'Sealed'], ['taxes-2026.xlsx', '96 KB', 'Sealed']] },
+  { id: 'share', label: 'Share', c: '#ff6b3d', icon: 'M10 14l4-4M8 11l-3 3a4 4 0 005 5l3-3M16 13l3-3a4 4 0 00-5-5l-3 3', say: 'Send any file with a link. Add a password, an expiry date or burn-after-reading.',
+    rows: [['Password', 'Required to open', 'On'], ['Expiry', 'In 24 hours', 'On'], ['Burn after reading', 'One view', 'On'], ['Activity', 'See when it’s opened', 'Tracked']] },
+  { id: 'sites', label: 'Websites', c: '#14b8a6', icon: 'M12 3a9 9 0 100 18 9 9 0 000-18M3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18', say: 'Turn a folder into a public website on a SquidCloud subdomain.',
+    rows: [['index.html', 'Home page', 'Live'], ['styles.css', 'Stylesheet', 'Live'], ['photos', '18 images', 'Live'], ['Visibility', 'Anyone with the address', 'Public']] },
+  { id: 'cli', label: 'Terminal', c: '#64748b', icon: 'M5 7l5 5-5 5M13 18h6', say: 'Push, pull and automate everything with the command line and API.',
+    rows: [['$ squid push ./data', '', 'Run'], ['Encrypting on this device', '', 'Done'], ['Uploading ciphertext', '', 'Done'], ['API access', 'Scoped keys', 'Ready']] },
+  { id: 'vault', label: 'Vault', c: '#a855f7', icon: 'M6 11h12v10H6zM8 11V8a4 4 0 018 0v3', say: 'Store API keys and passwords, and hand them out as single-use links.',
+    rows: [['STRIPE_KEY', '••••••••••', 'Sealed'], ['DATABASE_URL', '••••••••••', 'Sealed'], ['Wi-Fi password', '••••••••', 'Sealed'], ['Handover link', 'Works once', 'Ready']] },
+];
+
+function Showcase({ still }: { still: boolean }) {
+  const [i, setI] = useState(0);
+  const [auto, setAuto] = useState(true);
+  useEffect(() => {
+    if (still || !auto) return;
+    const id = setInterval(() => setI((v) => (v + 1) % TABS.length), 4000);
+    return () => clearInterval(id);
+  }, [auto, still]);
+  const t = TABS[i];
   return (
-    <>
-      <motion.span style={{ opacity: o }}>{w}</motion.span>{' '}
-    </>
-  );
-}
-
-const STATEMENT =
-  'Everything you store is encrypted on your device before it leaves. We carry the ciphertext. We never hold the key, so there is nothing for us to read, sell or leak.';
-
-function Statement() {
-  const ref = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.85', 'end 0.55'] });
-  const words = STATEMENT.split(' ');
-  return (
-    <div className="statement" ref={ref}>
-      <p>
-        {words.map((w, i) => (
-          <Word key={i} w={w} i={i} n={words.length} p={scrollYProgress} />
+    <div className="deep" id="product">
+      <div className="dock" role="group" aria-label="What SquidCloud does">
+        {TABS.map((x, n) => (
+          <button key={x.id} aria-pressed={n === i} onClick={() => { setI(n); setAuto(false); }}>
+            <i style={{ ['--c' as string]: x.c }}>
+              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"><path d={x.icon} /></svg>
+            </i>
+            {x.label}
+          </button>
         ))}
-      </p>
+      </div>
+      <p className="say">{t.say}</p>
+      <div className="stage">
+        <div className="win">
+          <div className="bar"><i /><i /><i /><b>SquidCloud / {t.label}</b></div>
+          <AnimatePresence mode="wait" initial={false}>
+            <motion.div className="rows" key={t.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }} transition={{ duration: 0.25 }}>
+              {t.rows.map(([a, b, c]) => (
+                <div className="row" key={a}>{a}<span>{b}</span><em>{c}</em></div>
+              ))}
+            </motion.div>
+          </AnimatePresence>
+        </div>
+      </div>
     </div>
   );
 }
 
-/* ── Trust boundary ─────────────────────────────────────────── */
+function VisRoles() {
+  return (
+    <div className="vis-roles">
+      {[['Admin', 'manages the space'], ['Editor', 'changes files'], ['Viewer', 'reads only']].map(([r, d]) => (
+        <div key={r}><b>{r}</b><span>{d}</span></div>
+      ))}
+    </div>
+  );
+}
 
-const FACTS: Array<[string, string]> = [
-  ['Cipher', 'AES-256-GCM'],
-  ['Keys on our servers', 'Zero'],
-  ['Storage', 'Unlimited on every plan'],
-  ['Sign-in', 'WebAuthn passkeys'],
+function VisRequests() {
+  return (
+    <div className="vis-req" aria-hidden="true">
+      <div className="vis-req-in">
+        <span className="vis-file">PDF</span>
+        <span className="vis-file">ZIP</span>
+        <span className="vis-file">JPG</span>
+      </div>
+      <svg className="vis-arrow" width="16" height="26" viewBox="0 0 16 26" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M8 1v20M3 16l5 5 5-5" />
+      </svg>
+      <div className="vis-req-in">
+        <span className="vis-folder">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round"><path d="M3 7h7l2 2h9v10H3z" /></svg>
+          Your storage
+        </span>
+      </div>
+    </div>
+  );
+}
+
+function VisReader() {
+  return (
+    <div className="vis-reader" aria-hidden="true">
+      <div className="vis-page">
+        <i /><i /><i /><i style={{ width: '62%' }} />
+      </div>
+      <span className="vis-play">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="currentColor"><path d="M8 5.5v13l11-6.5z" /></svg>
+      </span>
+    </div>
+  );
+}
+
+function VisAutomations() {
+  return (
+    <ul className="vis-auto" aria-hidden="true">
+      {['on upload', 'on a schedule', 'in one click'].map((t) => (
+        <li key={t}>
+          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M13 2 4.5 13.5H11l-1 8.5 8.5-11.5H12z" /></svg>
+          {t}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function VisEditor() {
+  return (
+    <div className="vis-code" aria-hidden="true">
+      <div className="vis-code-bar">
+        <span>site/</span>
+        <em><i />saved</em>
+      </div>
+      <pre>{'<html>\n  <body>\n    <h1>'}<span>{'Hello'}</span>{'</h1>\n  </body>\n</html>'}</pre>
+    </div>
+  );
+}
+
+const CELLS: { big?: boolean; t: string; d: string; v: React.ReactNode }[] = [
+  { big: true, t: 'Workspaces', d: 'Shared folders for your team, with clear roles.', v: <VisRoles /> },
+  { t: 'File requests', d: 'A public upload link that collects files from anyone.', v: <VisRequests /> },
+  { t: 'Developer API', d: 'Scoped keys and webhooks.', v: <span className="huge">30<span className="huge-plus">+</span><small>endpoints</small></span> },
+  { t: 'Reader and player', d: 'Annotate PDFs, read EPUBs and stream video.', v: <VisReader /> },
+  { t: 'Automations', d: 'File pipelines that run for you.', v: <VisAutomations /> },
+  { big: true, t: 'Code editor', d: 'Edit in the browser with your files beside it. Autosaved as you type.', v: <VisEditor /> },
 ];
 
-function Boundary() {
-  const ref = useRef<HTMLDivElement>(null);
-  const { scrollYProgress } = useScroll({ target: ref, offset: ['start 0.8', 'end 0.5'] });
-  const draw = useTransform(scrollYProgress, [0, 1], [0, 1]);
-  return (
-    <section className="sec" id="security">
-      <div className="sec-h">
-        <h2 className="h2">See what we see: nothing.</h2>
-        <p className="lede">
-          Plaintext and keys stay on your device. SquidCloud only ever receives ciphertext, so a breach on our side returns noise.
-        </p>
-      </div>
-
-      <div className="bound" ref={ref}>
-        <div className="side">
-          <span className="side-k">Your device</span>
-          <ul>
-            <li>Files <span>readable</span></li>
-            <li>Master key <span>held here</span></li>
-            <li>Passkey <span>held here</span></li>
-          </ul>
-        </div>
-        <div className="xing" aria-hidden="true">
-          <div className="xline h"><motion.i style={{ scaleX: draw }} /></div>
-          <div className="xline v"><motion.i style={{ scaleY: draw }} /></div>
-          <span className="xchip">AES-256-GCM</span>
-          <span className="xcap">Encrypted before it leaves</span>
-        </div>
-        <div className="side far">
-          <span className="side-k">SquidCloud</span>
-          <ul>
-            <li>Files <span className="nz">a3f9 07c1 e5d2 9b46</span></li>
-            <li>Keys <span>none</span></li>
-            <li>Readable by us <span>nothing</span></li>
-          </ul>
-        </div>
-      </div>
-
-      <div className="facts">
-        {FACTS.map(([k, v]) => (
-          <div className="fact" key={k}>
-            <span className="k">{k}</span>
-            <span className="v">{v}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/* ── Capability artwork (abstract on purpose) ───────────────── */
-
-function DriveArt() {
-  return (
-    <svg viewBox="0 0 480 360" aria-hidden="true">
-      {[0, 1, 2].map((i) => (
-        <g key={i} transform={`translate(70 ${74 + i * 72})`}>
-          <rect className={i === 1 ? 'a-s a-on' : 'a-s'} width="340" height="52" rx="6" />
-          {i !== 1 && <rect className="a-f" x="18" y="22" width="64" height="8" rx="4" />}
-          {i === 1 && <text className="a-t" x="18" y="30">/Volumes/SquidCloud</text>}
-          <circle className={i === 1 ? 'a-b' : 'a-f'} cx="314" cy="26" r="5" />
-        </g>
-      ))}
-    </svg>
-  );
-}
-
-function CliArt() {
-  return (
-    <svg viewBox="0 0 480 360" aria-hidden="true">
-      <rect className="a-s" x="60" y="60" width="360" height="240" rx="6" />
-      <line className="a-s" x1="60" y1="92" x2="420" y2="92" />
-      {[0, 1, 2].map((i) => (
-        <circle key={i} className="a-f" cx={80 + i * 16} cy="76" r="3" />
-      ))}
-      <polyline className="a-k" points="112,148 162,188 112,228" />
-      <rect className="a-b cur" x="196" y="220" width="64" height="10" />
-      <text className="a-t d" x="112" y="274">squid push ./data</text>
-    </svg>
-  );
-}
-
-function KeyArt() {
-  return (
-    <svg viewBox="0 0 480 360" aria-hidden="true">
-      {[28, 46, 64, 82, 100, 118, 136].map((r, i) => (
-        <circle
-          key={r}
-          className="ring"
-          cx="240"
-          cy="180"
-          r={r}
-          style={{
-            animationDuration: `${34 + i * 9}s`,
-            animationDirection: i % 2 ? 'reverse' : 'normal',
-            strokeDasharray: `${r * 0.9} ${r * 0.35} ${r * 0.25} ${r * 0.3}`,
-          }}
-        />
-      ))}
-      <circle className="a-b" cx="240" cy="180" r="5" />
-    </svg>
-  );
-}
-
-function SiteArt() {
-  return (
-    <svg viewBox="0 0 480 360" aria-hidden="true">
-      <rect className="a-s" x="70" y="60" width="340" height="240" rx="6" />
-      <line className="a-s" x1="70" y1="94" x2="410" y2="94" />
-      {[0, 1, 2].map((i) => (
-        <circle key={i} className="a-f" cx={90 + i * 16} cy="77" r="3" />
-      ))}
-      <rect className="a-s" x="160" y="68" width="190" height="18" rx="9" />
-      <text className="a-t d" x="176" y="81">squidcloud.vercel.app</text>
-      <rect className="a-b" x="100" y="124" width="150" height="14" rx="3" />
-      <rect className="a-f" x="100" y="150" width="230" height="6" rx="3" />
-      <rect className="a-f" x="100" y="164" width="190" height="6" rx="3" />
-      <rect className="a-s a-on" x="100" y="196" width="140" height="84" rx="4" />
-      <rect className="a-s" x="256" y="196" width="134" height="84" rx="4" />
-    </svg>
-  );
-}
-
-/* ── Capabilities ───────────────────────────────────────────── */
-
-const FEATURES: Array<{ k: string; title: string; body: string; chips: string[]; Art: React.FC }> = [
-  {
-    k: 'Drive',
-    title: 'Your files as a drive.',
-    body: 'SquidCloud appears as a physical drive on macOS, Windows, or Linux. Open any file — it decrypts in memory while you use it and seals shut the moment you save.',
-    chips: ['macOS', 'Windows', 'Linux'],
-    Art: DriveArt,
-  },
-  {
-    k: 'Terminal',
-    title: 'Your files from the terminal.',
-    body: 'Upload, download, and manage everything with commands or the API. Scoped keys give every script access to exactly what it needs — nothing more.',
-    chips: ['Push and pull', 'Scoped API keys', 'Pipelines'],
-    Art: CliArt,
-  },
-  {
-    k: 'Passkeys',
-    title: 'Sign in without passwords.',
-    body: 'Use your fingerprint or face instead of a password. There is nothing to phish, guess, or leak.',
-    chips: ['WebAuthn', 'Touch ID', 'Face ID'],
-    Art: KeyArt,
-  },
-  {
-    k: 'Hosting',
-    title: 'Your files as a website.',
-    body: 'Put any folder online on a SquidCloud subdomain, or bring your own domain. Free sites sleep after 50 idle days and wake up again with one click.',
-    chips: ['Subdomains', 'Custom domains', '1-click unarchive'],
-    Art: SiteArt,
-  },
+/* Keep in step with the pricing page (squid-ui.tsx). */
+const PLANS = [
+  { id: 'free', name: 'Free', p: { weekly: '$0', monthly: '$0', annual: '$0' }, items: ['Unlimited storage', '1 GB max file size', '20 uploads a day', '2 uploads and downloads at once', '1,000 API tokens a day'] },
+  { id: 'supporter', name: 'Supporter', p: { weekly: '$0.75', monthly: '$4', annual: '$32' }, items: ['12 GB max file size', '50 uploads a day', '10 uploads and downloads at once', 'Custom domains and priority queue', '10,000 API tokens a day'] },
+  { id: 'supporter-plus', name: 'Supporter+', p: { weekly: '$1.89', monthly: '$10', annual: '$80' }, items: ['Unlimited file size and concurrency', '100 uploads a day', 'Unlimited API tokens', 'Published sites stay always active', 'Top priority and earliest access'] },
 ];
+const PERIOD = { weekly: 'week', monthly: 'month', annual: 'year' };
 
-function Features() {
+function Pricing() {
+  const { user, profile } = useAuth();
+  const go = useNavigate();
+  const [bill, setBill] = useState<keyof typeof PERIOD>('monthly');
   return (
-    <section className="sec" id="features">
-      <div className="sec-h">
-        <h2 className="h2">Four ways to use your files.</h2>
-        <p className="lede">
-          Storage is just the start. Your encrypted files mount as a drive, answer terminal commands, open with your fingerprint, and publish as websites.
-        </p>
-      </div>
-      <div className="stack">
-        {FEATURES.map((f, i) => (
-          <article className="panel" key={f.k} style={{ ['--k' as string]: i } as CSSProperties}>
-            <div className="panel-l">
-              <div>
-                <span className="panel-k">{f.k}</span>
-                <h3 style={{ marginTop: 28 }}>{f.title}</h3>
-                <p>{f.body}</p>
-              </div>
-              <ul className="chips">
-                {f.chips.map((c) => (
-                  <li key={c}>{c}</li>
-                ))}
-              </ul>
-            </div>
-            <div className="panel-r">
-              <div className="art"><f.Art /></div>
-            </div>
-          </article>
+    <section id="pricing">
+      <h2>Free to keep. Pay for speed.</h2>
+      <div className="seg" role="group" aria-label="Billing period">
+        {(['weekly', 'monthly', 'annual'] as const).map((b) => (
+          <button key={b} aria-pressed={b === bill} onClick={() => setBill(b)}>{b}</button>
         ))}
       </div>
+      <div className="plans">
+        {PLANS.map((p) => {
+          const mine = !!user && ((profile?.tier as string) ?? 'free') === p.id;
+          const free = p.id === 'free';
+          return (
+            <article className={`plan${p.id === 'supporter-plus' ? ' top' : ''}`} key={p.id}>
+              <h3>{p.name}</h3>
+              <div className="huge">{p.p[bill]} <small>{free ? 'forever' : `per ${PERIOD[bill]}`}</small></div>
+              <ul>{p.items.map((x) => <li key={x}>{x}</li>)}</ul>
+              <button className={`btn${free ? '' : ' w'}`} disabled={mine}
+                onClick={() => go(free ? (user ? '/dashboard' : '/auth?tab=signup') : `/checkout?plan=${p.id}&billing=${bill}`)}>
+                {mine ? 'Current plan' : free ? 'Start free' : `Choose ${p.name}`}
+              </button>
+            </article>
+          );
+        })}
+      </div>
+      <p className="fine" style={{ textAlign: 'center' }}>Annual billing gives you 4 months free. Crypto payments via MaxelPay. Cancel anytime.</p>
     </section>
   );
 }
 
-/* ── Also inside: the tools people miss until someone points them out ── */
-
-const MORE: Array<[string, string]> = [
-  ['Share links', 'Send any file with a link. Add a password, an expiry date, or burn-after-reading, and see when it gets opened.'],
-  ['Workspaces', 'Shared folders for people you work with, with viewer, editor, and admin roles.'],
-  ['File requests', 'A public upload link that collects files from anyone straight into your storage.'],
-  ['Secrets vault', 'Store API keys and passwords encrypted, and hand them out as single-use links.'],
-  ['Developer API', 'Thirty-plus endpoints with scoped keys, plus webhooks that ping your apps on every event.'],
-  ['Automations', 'Run file pipelines on upload, on a schedule, or with one click.'],
-  ['Code editor', 'Edit code in the browser with your files beside it, autosaved as you type.'],
-  ['Reader and player', 'Annotate PDFs, read EPUB books, and stream video without downloading first.'],
-  ['Apps everywhere', 'Web, Android, and desktop apps, a full terminal CLI, and the drive mount.'],
-  ['Safety nets', 'Every file keeps old versions, and trash restores anything for 30 days.'],
+const FAQ = [
+  ['What is SquidCloud?', 'An encrypted cloud drive that also shares files, hosts websites and works from your terminal.'],
+  ['Can SquidCloud read my files?', 'No. Files are encrypted on your device and we never hold your key. Websites you publish are public by design.'],
+  ['Is it really free?', 'Yes. Unlimited storage, with files up to 1 GB and 20 uploads a day. No card required.'],
+  ['Can I recover deleted files?', 'Trash restores anything for 30 days, and files keep their old versions.'],
 ];
-
-function MoreInside() {
-  return (
-    <section className="sec" id="more">
-      <div className="sec-h">
-        <h2 className="h2">Also inside your account.</h2>
-        <p className="lede">
-          The tools people miss until someone points them out. All included, all encrypted the same way.
-        </p>
-      </div>
-      <div className="more">
-        {MORE.map(([t, d]) => (
-          <div key={t}>
-            <b>{t}</b>
-            <span>{d}</span>
-          </div>
-        ))}
-      </div>
-    </section>
-  );
-}
-
-/* ── Pricing ────────────────────────────────────────────────── */
-
-function PricingBlock() {
-  const [billing, setBilling] = useState<Billing>('monthly');
-  return (
-    <section className="sec" id="pricing" style={{ paddingTop: '80px' }}>
-      <div className="sec-h">
-        <h2 className="h2">Free forever. Pay for speed.</h2>
-        <div className="pr-side">
-          <p className="lede">
-            Every plan gets unlimited storage. Upgrading buys speed, concurrency, and priority access to the global edge.
-          </p>
-          <BillingToggle billing={billing} onChange={setBilling} />
-        </div>
-      </div>
-      <PlanCards billing={billing} />
-      <div className="pr-foot">
-        <span>crypto via MaxelPay · no card required · cancel anytime</span>
-        <Link to="/pricing" className="lnk">Compare every limit <Arrow /></Link>
-      </div>
-    </section>
-  );
-}
-
-/* ── Page ───────────────────────────────────────────────────── */
 
 export default function Index() {
+  const { user } = useAuth();
+  const still = !!useReducedMotion();
+  const to = user ? '/dashboard' : '/auth?tab=signup';
+  const cta = user ? 'Open dashboard' : 'Create free account';
   return (
-    <Shell css={PAGE_CSS}>
-      <Nav links={NAV} />
+    <div className="hx">
+      <style>{CSS}</style>
+      <header className="hnav">
+        <Link to="/" className="brand" aria-label="SquidCloud home"><SquidLogo size={22} mono /><b>SquidCloud</b></Link>
+        <nav className="links"><a href="#product">Product</a><a href="#security">Security</a><a href="#pricing">Pricing</a><Link to="/help/docs">Docs</Link></nav>
+        <div>
+          {!user && <Link to="/auth" style={{ fontSize: 14 }}>Sign in</Link>}
+          <Link to={to} className="btn w s">{user ? 'Dashboard' : 'Get started'}</Link>
+        </div>
+      </header>
       <main>
-        <Hero />
-        <Statement />
-        <Boundary />
-        <Features />
-        <MoreInside />
-        <PricingBlock />
-        <Closing
-          title="Start with one file."
-          body="SquidCloud is free to use, with unlimited storage. Privacy isn't a plan here — it's the default."
-        />
+        <section className="hero">
+          <Tentacles still={still} />
+          <span className="tag" style={{ left: '19%', top: 112 }}>AES-256-GCM</span>
+          <span className="tag" style={{ right: '19%', top: 104, animationDelay: '-2s' }}>Passkey sign-in</span>
+          <motion.h1 initial={still ? false : { opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.9 }}>
+            Your cloud drive.<span>Sealed to everyone else.</span>
+          </motion.h1>
+          <p className="lead">Store, share and publish your files. They’re encrypted on your device before they ever reach us.</p>
+          <div className="ctas">
+            <Link to={to} className="btn w">{cta}</Link>
+            <a href="#product" className="btn">See what’s inside</a>
+          </div>
+          <p className="fine">Unlimited storage. No card, no trial.</p>
+          <Showcase still={still} />
+        </section>
+        <section>
+          <h2>Much more than storage.</h2>
+          <div className="bento">
+            {CELLS.map((c) => (
+              <article className={`cell${c.big ? ' big' : ''}`} key={c.t}>
+                <div><h3>{c.t}</h3><p>{c.d}</p></div>
+                <div className="vis">{c.v}</div>
+              </article>
+            ))}
+          </div>
+          <p className="fine" style={{ textAlign: 'center' }}>Plus version history, 30-day trash, and web, Android and desktop apps.</p>
+        </section>
+        <section id="security">
+          <div className="ember">
+            <div>
+              <h2>We can’t read your files.</h2>
+              <p>Your key stays with you. What reaches our servers is ciphertext, so there is nothing for us to read or sell.</p>
+            </div>
+            <div>
+              <div className="glass">On your device<code>passport-scan.pdf<br />Readable, key held here</code></div>
+              <div className="glass">On our servers<code>a3f9 07c1 e5d2 9b46 1c8e f0a2 77bd 4e19<br />No key</code></div>
+            </div>
+          </div>
+        </section>
+        <Pricing />
+        <section>
+          <h2>Questions, answered.</h2>
+          {FAQ.map(([q, a]) => <details key={q}><summary>{q}</summary><p>{a}</p></details>)}
+        </section>
+        <section className="end">
+          <h2>Dive in.</h2>
+          <Link to={to} className="btn w">{cta}</Link>
+        </section>
       </main>
-    </Shell>
+      <Footer />
+    </div>
   );
 }

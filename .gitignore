@@ -33,3 +33,6 @@ supabase/.temp/
 
 # Dev harness / local build output
 dist
+
+# agent scratch (screenshots, recordings)
+.agent_tmp/

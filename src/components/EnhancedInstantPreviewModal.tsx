@@ -46,7 +46,10 @@ const SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.8
 
 const PREVIEW_CSS = `${GRAIN_CSS}
 .pv-root { --pv-line: rgba(232,231,225,.10); color: #e8e7e1;
-  position: fixed; inset: 0; width: 100%; max-width: 100vw; height: 100dvh; max-height: 100dvh;
+  /* html is zoomed by --sq-scale: an unscaled 100dvh would hang below the window. */
+  position: fixed; top: 0; left: 0; right: 0; bottom: auto;
+  width: calc(100vw / var(--sq-scale, 1)); height: calc(100dvh / var(--sq-scale, 1));
+  max-width: calc(100vw / var(--sq-scale, 1)); max-height: calc(100dvh / var(--sq-scale, 1));
   overflow: hidden; overscroll-behavior: contain; }
 .pv-stage { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--sa-bg, #0c0d09); }
 /* No viewer may push the frame wider or taller than the stage. */
@@ -88,7 +91,7 @@ const CustomDialogContent = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay className="z-[90] bg-background transition-opacity duration-200" />
-    <DialogPrimitive.Popup ref={ref} className={cn('pv-root z-[90] flex flex-col max-w-none rounded-none border-0 bg-background text-foreground overflow-hidden', className)} {...props}>
+    <DialogPrimitive.Popup ref={ref} className={cn('pv-root z-[90] flex flex-col rounded-none border-0 bg-background text-foreground overflow-hidden', className)} {...props}>
       {children}
     </DialogPrimitive.Popup>
   </DialogPortal>
@@ -190,6 +193,17 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
     }
     if (kind === 'model') { setLoading(false); return; }
     setLoading(true); setError(null);
+    /* Vault-sealed files must be decrypted before any viewer sees them. */
+    const sealVaultBlob = async (b: Blob): Promise<Blob | null> => {
+      const meta = await getVaultFileMeta(file.id);
+      if (!meta) return b;
+      if (!isVaultUnlocked()) { setVaultUnlockOpen(true); setLoading(false); return null; }
+      const { data: { user } } = await supabase.auth.getUser();
+      const plain = await decryptVaultBytes(
+        await b.arrayBuffer(), user?.id || file.user_id || '', meta.salt, meta.iv,
+      );
+      return new Blob([plain], { type: file.type || 'application/octet-stream' });
+    };
     (async () => {
       try {
         // New v4 files: decrypt only the frames covered by the first chunks.
@@ -245,22 +259,8 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
         }
         if (loadGen.current !== gen) return;
 
-        // Vault files encrypted client-side must be decrypted before any viewer
-        // sees them. Legacy vault files have no metadata and keep the old path.
-        let finalBlob: Blob = blob;
-        const meta = await getVaultFileMeta(file.id);
-        if (meta) {
-          if (!isVaultUnlocked()) {
-            setVaultUnlockOpen(true);
-            setLoading(false);
-            return;
-          }
-          const { data: { user } } = await supabase.auth.getUser();
-          const plain = await decryptVaultBytes(
-            await blob.arrayBuffer(), user?.id || file.user_id || '', meta.salt, meta.iv,
-          );
-          finalBlob = new Blob([plain], { type: file.type || 'application/octet-stream' });
-        }
+        const finalBlob = await sealVaultBlob(blob);
+        if (!finalBlob) return;
 
         setBlobUrl(prev => {
           if (prev && prev !== 'virtual-hls-stream') URL.revokeObjectURL(prev);
@@ -268,6 +268,23 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
         });
         setDecodedBlob(finalBlob); setLoading(false);
       } catch (e: any) {
+        /* A chunk-limited preview can fail where a full download succeeds —
+           older chunk indexes, or a provider that rejects ranged reads. Try
+           the whole file once before telling the user anything. */
+        if (kind !== 'model' && loadGen.current === gen) {
+          try {
+            const full = await smartDownload(file.id, { reason: 'preview-fallback', fileName: file.name, shareId });
+            const sealed = await sealVaultBlob(full);
+            if (sealed && loadGen.current === gen) {
+              setBlobUrl(prev => {
+                if (prev && prev !== 'virtual-hls-stream') URL.revokeObjectURL(prev);
+                return kind === 'model' ? URL.createObjectURL(sealed) : null;
+              });
+              setDecodedBlob(sealed); setError(null); setLoading(false);
+              return;
+            }
+          } catch { /* keep the original failure */ }
+        }
         void reportClientError('preview', e, file?.id);
         if (/vault locked|unlock your vault/i.test(String(e?.message || ''))) {
           window.dispatchEvent(new CustomEvent('squidcloud:vault-unlock-for-file', {
@@ -523,11 +540,21 @@ const FloatingDock: React.FC<{ reduce: boolean; side: DockSide; resetKey: unknow
  *  something actionable, keep anything unexpected verbatim. */
 function describePreviewError(err: any, file: any): string {
   const raw = String(err?.message || err || '').trim();
+  const status = Number(err?.status ?? err?.statusCode ?? 0);
   if (/chunk index|parse chunk|invalid metadata|no downloadable chunks/i.test(raw)) {
     return `“${file?.name || 'This file'}” was uploaded before the current storage format, and its index is incomplete. Download still works if you uploaded it recently — otherwise re-upload the file.`;
   }
   if (/no encryption key|encryption key available/i.test(raw)) {
     return 'This file is encrypted with a key that is no longer available on this device. Unlock your vault, or sign in on the device that uploaded it.';
+  }
+  if (status === 404 || /not found|no such key|does not exist|object not found/i.test(raw)) {
+    return `“${file?.name || 'This file'}” is no longer in storage. It may have been moved or deleted.`;
+  }
+  if (status === 401 || status === 403 || /unauthori[sz]ed|forbidden|permission/i.test(raw)) {
+    return 'You do not have permission to open this file. Sign in again, or ask the owner to share it with you.';
+  }
+  if (status >= 500 || /gateway|timeout|timed out|service unavailable/i.test(raw)) {
+    return 'The storage cluster did not answer in time. Nothing is lost — try again in a moment.';
   }
   if (/network|cors|failed to fetch|load failed/i.test(raw)) {
     return 'The storage cluster did not answer. Check your connection and try again.';

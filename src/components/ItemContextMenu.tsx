@@ -48,7 +48,7 @@ interface Props {
 
 const EDGE = 8;
 const GAP = 2;
-const WIDTH = 252;
+const WIDTH = 264;
 
 /** Live page zoom (the shell sets one on <html>); 1 when there is none. */
 const pageZoom = (): number => {
@@ -73,7 +73,7 @@ const MENU_CSS = `
 .dfx-sep { display: block; height: 1px; margin: 4px 5px; background: rgba(255,255,255,.09); }
 .dfx-item {
   display: flex; align-items: center; gap: 10px; width: 100%;
-  min-height: 31px; padding: 0 9px; border: 0; border-radius: 8px;
+  min-height: 31px; padding: 0 11px 0 9px; border: 0; border-radius: 8px;
   background: transparent; color: inherit; font: inherit; font-size: 13px;
   letter-spacing: -.005em; text-align: left; cursor: default;
   white-space: nowrap; overflow: hidden;
@@ -86,9 +86,9 @@ const MENU_CSS = `
 .dfx-ico { display: inline-flex; flex: none; width: 16px; height: 16px; align-items: center; justify-content: center;
   color: rgba(232,231,225,.62); transition: color .12s ease; }
 .dfx-ico > * { width: 15px; height: 15px; }
-.dfx-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
-.dfx-hint { flex: none; font: 500 10.5px/1 var(--sa-mono, ui-monospace, monospace); letter-spacing: .04em;
-  color: rgba(232,231,225,.34); }
+.dfx-label { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.dfx-hint { flex: none; margin-left: 14px; font: 500 10.5px/1 var(--sa-mono, ui-monospace, monospace);
+  letter-spacing: .04em; color: rgba(232,231,225,.42); }
 .dfx-item:hover .dfx-ico, .dfx-item:focus-visible .dfx-ico { color: rgba(232,231,225,.9); }
 .dfx-item[data-tone="danger"] { color: rgba(255,138,128,.92); }
 .dfx-item[data-tone="danger"] .dfx-ico { color: rgba(255,138,128,.78); }
