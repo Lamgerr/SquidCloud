@@ -227,11 +227,44 @@ One surface language now covers every sidebar tab, not just My Files:
   `pending`), verifies the HMAC in `t`, and credits the plan idempotently.
 - The order reference is `plan_billing_userId_timestamp`; both functions parse
   it with the same rules, so never change its shape without changing both.
-- Tickers are path segments: `btc` for coins, `trc20/usdt` for tokens on a
-  chain. EVM chains (erc20, bep20, polygon, arbitrum, avax, base, optimism,
-  linea, monad) share one payout address.
+- Tickers use PayGate's underscore form: `btc` for coins, `bep20_usdt` for
+  tokens on a chain (`network_ticker`, split on the first `_`). Never build the
+  old `chain/ticker` path — `/crypto/bep20/usdt/wallet.php` is not a route.
+- EVM chains (eth, erc20, bep20, polygon, arbitrum, avax-c, base, optimism,
+  linea, monad, bera, arc, robinhood) fall back to `PAYGATE_WALLET_EVM`. A
+  chain-specific secret wins over that fallback, and `WALLET_ALIASES` maps the
+  natural names onto it — `PAYGATE_WALLET_BNB_SMART_CHAIN` (or `..._BSC`,
+  `..._BEP20`, `..._BNB`) funds bep20, `..._BITCOINCASH` funds bch,
+  `..._TRC20` funds trc20/trx, `..._SOLANA` funds sol.
 - Secrets live in Supabase function secrets: `PAYGATE_API_ENDPOINT`,
   `PAYGATE_CALLBACK_SECRET`, and one `PAYGATE_WALLET_*` per network. Wallet
-  values may also be rotated in `system_config` under the same keys.
+  values may also be rotated in `system_config` under the same keys, which
+  override the env secret.
+- `PAYGATE_API_ENDPOINT` must be the shop's own dedicated host
+  (`https://api-<label>-<hex>.paygate.to`); the shared `api.paygate.to` answers
+  403 to everything. The Supabase secrets API returns only a hash per secret,
+  so read the real value from the function, not from the dashboard API.
+- Address minting is blocked upstream as of 2026-12: `info.php` and
+  `convert.php` answer 200 on the dedicated host, while
+  `/crypto/{ticker}/wallet.php` returns `400 Bad request method!` for every
+  parameter mix (callback on any domain, `pending` on/off, GET and POST). The
+  proxy surfaces that as a 502 — it is PayGate-side provisioning, not our code.
 - Refunds are manual: PayGate has no refund endpoint, so `support-ops` queues
   the payout for a reviewer and records it against the ticket.
+
+## Checkout page (`src/pages/CheckoutPage.tsx`)
+
+- The page reuses the pricing-page design system (`.jp` wrapper, `pg-title`,
+  `sectag`, hairline rules, mono labels, no boxes). Any new block here should
+  borrow those classes instead of inventing a card.
+- Coin logos come from `src/components/crypto/CryptoMark.tsx`, which renders a
+  real brand SVG (vendored `cryptocurrency-icons` / `simple-icons`) and falls
+  back to a tinted circle with the ticker initial. Coin ids are PayGate's
+  `network_ticker` strings, so nothing in the UI may assume a `chain/ticker`
+  shape.
+- Receipt markup uses the `ck-receipt-*` class namespace. The earlier `.rc-*`
+  names collided with existing dashboard styles (transform/float/position) and
+  the stamp drifted off the tear seam.
+- Do not wrap checkout sections in `.rv`; those blocks start at opacity 0 until
+  an IntersectionObserver fires, which hid the payment tiles.
+- Under 980px the payment sheet is ordered above the recap.

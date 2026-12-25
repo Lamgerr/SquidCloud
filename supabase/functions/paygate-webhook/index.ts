@@ -65,6 +65,7 @@ serve(async (req) => {
   const txHash = params.get("txid_in") || "";
   const coin = params.get("coin") || "";
   const valueCoin = params.get("value_coin") || "";
+  const network = coin.includes("_") ? coin.split("_")[0] : coin;
 
   if (!orderId) return new Response("missing order", { status: 400 });
   if (!(await verify(orderId, signature))) {
@@ -99,12 +100,12 @@ serve(async (req) => {
         billing_period: order.billing,
         amount_usd: amountUsd,
         currency: "USD",
-        network: coin,
-        token: valueCoin,
+        network,
+        token: coin,
         tx_hash: txHash,
         session_id: orderId,
         status: "pending",
-        description: `Crypto payment seen on chain — ${coin}`,
+        description: `Crypto payment seen on chain — ${valueCoin} ${coin}`,
       });
     }
     return OK();
@@ -131,9 +132,9 @@ serve(async (req) => {
         status: "completed",
         paid_at: now,
         tx_hash: txHash,
-        network: coin,
-        token: valueCoin,
-        description: `Payment completed — ${planType} ${order.billing}`,
+        network,
+        token: coin,
+        description: `Payment completed — ${planType} ${order.billing} (${valueCoin} ${coin})`,
       })
       .eq("id", existing.id);
   } else {
@@ -144,13 +145,13 @@ serve(async (req) => {
       billing_period: order.billing,
       amount_usd: amountUsd,
       currency: "USD",
-      network: coin,
-      token: valueCoin,
+      network,
+      token: coin,
       tx_hash: txHash,
       session_id: orderId,
       paid_at: now,
       status: "completed",
-      description: `Payment completed — ${planType} ${order.billing}`,
+      description: `Payment completed — ${planType} ${order.billing} (${valueCoin} ${coin})`,
     });
   }
 

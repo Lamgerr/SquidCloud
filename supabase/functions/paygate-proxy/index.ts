@@ -29,39 +29,67 @@ const EVM_CHAINS = new Set([
   "optimism", "linea", "monad", "arc", "robinhood",
 ]);
 
-const WALLET_ENV: Record<string, string> = {
-  trc20: "TRC20", trx: "TRC20", btc: "BTC", bch: "BITCOINCASH", ltc: "LTC",
-  doge: "DOGE", sol: "SOLANA", xmr: "XMR", zec: "ZEC", xrp: "XRP", ton: "TON",
+/* A payout wallet is read from the first PAYGATE_WALLET_* secret that exists,
+   so a chain can be named however you naturally write it: BNB Smart Chain,
+   BSC or BEP20 all resolve to the same secret. EVM chains fall back to the
+   shared PAYGATE_WALLET_EVM address. */
+const WALLET_ALIASES: Record<string, string[]> = {
+  eth: ["ETHEREUM", "ETH", "ERC20"],
+  erc20: ["ETHEREUM", "ETH", "ERC20"],
+  bep20: ["BNB_SMART_CHAIN", "BSC", "BEP20", "BNB"],
+  polygon: ["POLYGON", "POL", "MATIC"],
+  arbitrum: ["ARBITRUM", "ARB"],
+  "avax-c": ["AVALANCHE", "AVAX_C", "AVAX"],
+  base: ["BASE"],
+  optimism: ["OPTIMISM", "OP"],
+  linea: ["LINEA"],
+  monad: ["MONAD"],
+  bera: ["BERACHAIN", "BERA"],
+  arc: ["ARC"],
+  robinhood: ["ROBINHOOD"],
+  btc: ["BTC", "BITCOIN"],
+  bch: ["BITCOINCASH", "BCH", "BITCOIN_CASH"],
+  ltc: ["LTC", "LITECOIN"],
+  doge: ["DOGE", "DOGECOIN"],
+  zec: ["ZEC", "ZCASH"],
+  xmr: ["XMR", "MONERO"],
+  xrp: ["XRP"],
+  ton: ["TON", "TONCOIN"],
+  trc20: ["TRC20", "TRON", "TRX"],
+  trx: ["TRC20", "TRON", "TRX"],
+  sol: ["SOLANA", "SOL"],
 };
 
+/* PayGate tickers use the underscore form for tokens: erc20_usdc, bep20_usdt. */
 const PREFERRED = [
-  "btc", "eth", "erc20/usdc", "erc20/usdt", "trc20/usdt", "sol/sol", "ltc",
-  "xrp", "bch", "doge", "ton/usdt", "trx", "ton", "zec",
+  "btc", "eth", "erc20_usdc", "erc20_usdt", "bep20_usdt", "bep20_usdc",
+  "trc20_usdt", "sol_sol", "ltc", "xrp", "bch", "doge", "ton_usdt", "trx", "ton", "zec",
 ];
 
-function walletEnvName(network: string): string {
-  if (EVM_CHAINS.has(network)) return "PAYGATE_WALLET_EVM";
-  return `PAYGATE_WALLET_${WALLET_ENV[network] || network.toUpperCase()}`;
+function walletFor(network: string, wallets: Record<string, string>): string | undefined {
+  const names = WALLET_ALIASES[network] || [network.toUpperCase().replace(/-/g, "_")];
+  for (const name of names) {
+    const value = wallets[`PAYGATE_WALLET_${name}`];
+    if (value) return value;
+  }
+  return EVM_CHAINS.has(network) ? wallets.PAYGATE_WALLET_EVM : undefined;
 }
 
 async function loadWallets(): Promise<Record<string, string>> {
   const wallets: Record<string, string> = {};
-  const names = new Set<string>(["PAYGATE_WALLET_EVM"]);
-  for (const v of Object.values(WALLET_ENV)) names.add(`PAYGATE_WALLET_${v}`);
 
-  for (const name of names) {
-    const fromEnv = Deno.env.get(name);
-    if (fromEnv) wallets[name] = fromEnv.trim();
+  for (const [key, value] of Object.entries(Deno.env.toObject())) {
+    if (key.startsWith("PAYGATE_WALLET_") && value) wallets[key] = value.trim();
   }
 
-  // Fallback so a wallet can be rotated from system_config without a redeploy.
+  // system_config wins so a wallet can be rotated without a redeploy.
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
   const { data } = await supabase
     .from("system_config")
     .select("key, value")
     .like("key", "PAYGATE_WALLET_%");
   for (const row of data || []) {
-    if (!wallets[row.key] && row.value) wallets[row.key] = String(row.value).trim();
+    if (row.value) wallets[row.key] = String(row.value).trim();
   }
   return wallets;
 }
@@ -101,6 +129,14 @@ async function callerId(req: Request): Promise<string | null> {
   return data.user.id;
 }
 
+function networkOf(id: string): string {
+  return id.includes("_") ? id.split("_")[0] : id;
+}
+
+function tickerOf(id: string): string {
+  return id.includes("_") ? id.split("_")[1] : id;
+}
+
 function parseOrder(orderId: string): { planId: string; billing: string } | null {
   const parts = orderId.split("_");
   if (parts.length < 3) return null;
@@ -113,7 +149,7 @@ async function listCoins(wallets: Record<string, string>) {
   const coins: Array<Record<string, unknown>> = [];
 
   const push = (network: string, id: string, entry: Record<string, unknown>) => {
-    if (!wallets[walletEnvName(network)]) return;
+    if (!walletFor(network, wallets)) return;
     const ticker = String(entry.ticker || id).toLowerCase();
     coins.push({
       id,
@@ -135,7 +171,7 @@ async function listCoins(wallets: Record<string, string>) {
     for (const [ticker, nested] of Object.entries(entry)) {
       const coin = nested as Record<string, unknown>;
       if (coin && typeof coin === "object" && coin.ticker) {
-        push(network, `${network}/${ticker}`, coin);
+        push(network, `${network}_${ticker}`, coin);
       }
     }
   }
@@ -182,20 +218,35 @@ serve(async (req) => {
       return json({ coins });
     }
 
+    if (action === "quote") {
+      const id = String(body.id || "").toLowerCase();
+      const amountUsd = Number(body.amountUsd);
+      if (!/^[a-z0-9]+([_-][a-z0-9]+)?$/.test(id)) return json({ error: "Unsupported coin." }, 400);
+      if (!Number.isFinite(amountUsd) || amountUsd <= 0 || amountUsd > 100000) {
+        return json({ error: "Invalid amount." }, 400);
+      }
+
+      const conv = await upstream(`/crypto/${id}/convert.php?from=usd&value=${amountUsd}`);
+      if (conv.status !== "success") {
+        return json({ amountCoin: null, rate: null, error: "No rate for this coin right now." });
+      }
+      return json({ amountCoin: Number(conv.value_coin), rate: Number(conv.exchange_rate) });
+    }
+
     if (action === "address") {
       const id = String(body.id || "").toLowerCase();
       const orderId = String(body.orderId || "");
       const amountUsd = Number(body.amountUsd);
       const order = parseOrder(orderId);
 
-      if (!/^[a-z0-9]+(\/[a-z0-9]+)?$/.test(id)) return json({ error: "Unsupported coin." }, 400);
+      if (!/^[a-z0-9]+([_-][a-z0-9]+)?$/.test(id)) return json({ error: "Unsupported coin." }, 400);
       if (!order) return json({ error: "Invalid order reference." }, 400);
       if (!Number.isFinite(amountUsd) || amountUsd < 1 || amountUsd > 100000) {
         return json({ error: "Invalid amount." }, 400);
       }
 
-      const network = id.includes("/") ? id.split("/")[0] : id;
-      const wallet = wallets[walletEnvName(network)];
+      const network = networkOf(id);
+      const wallet = walletFor(network, wallets);
       if (!wallet) {
         return json({ error: `No payout wallet configured for ${network.toUpperCase()}.` }, 503);
       }
@@ -237,7 +288,7 @@ serve(async (req) => {
       return json({
         id,
         network,
-        ticker: id.includes("/") ? id.split("/")[1] : id,
+        ticker: tickerOf(id),
         coin: created.coin || null,
         address,
         amountUsd,

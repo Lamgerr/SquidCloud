@@ -44,6 +44,15 @@ export async function listPaygateCoins(): Promise<PaygateCoin[]> {
   return coinCache;
 }
 
+export interface PaygateQuote {
+  amountCoin: number | null;
+  rate: number | null;
+}
+
+export async function quotePaygate(id: string, amountUsd: number): Promise<PaygateQuote> {
+  return invoke<PaygateQuote>({ action: 'quote', id, amountUsd });
+}
+
 export async function createPaygateAddress(params: {
   id: string;
   orderId: string;
