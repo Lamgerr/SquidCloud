@@ -246,12 +246,21 @@ One surface language now covers every sidebar tab, not just My Files:
   (`https://api-<label>-<hex>.paygate.to`); the shared `api.paygate.to` answers
   403 to everything. The Supabase secrets API returns only a hash per secret,
   so read the real value from the function, not from the dashboard API.
-- Address minting is blocked upstream as of 2026-12: `info.php` and
-  `convert.php` answer 200 on the dedicated host, while
-  `/crypto/{ticker}/wallet.php` returns `400 Bad request method!` for every
-  parameter mix tried (callback on any domain, `pending` on/off, GET/POST/PUT,
-  browser headers, both ticker forms). The proxy surfaces that as a 502 — it is
-  PayGate-side provisioning, not our code.
+- Per-coin minting is partly broken upstream as of 2026-12: only `bch` and `xrp`
+  return an address from `/crypto/{ticker}/wallet.php`; `btc`, `eth`, `erc20/*`,
+  `bep20/*`, `trc20/*`, `sol`, `ltc`, `doge`, `ton` and `zec` answer
+  `400 Bad request method!` with any address (including PayGate's own doc
+  example), any callback, GET/POST/PUT, and with or without `domain`. That is
+  PayGate-side, not our code.
+- Because of that the checkout has a working path regardless: `action: "hosted"`
+  on `paygate-proxy` posts `multi-hosted-wallet.php` (one wallet per network
+  family, `fiat_amount`/`fiat_currency`, our signed callback, `domain`) and
+  returns `https://{api}/crypto/hosted.php?payment_token=…&add_fees=1&domain=…`,
+  a PayGate page where the customer picks the coin. `CheckoutPage` falls back to
+  it whenever `address` fails, and offers it as a secondary button.
+- PayGate's white-label worker (`paygate-to/white-label-api`) rewrites
+  `wallet.php` → `affiliate.php` and appends `affiliate=…&domain=…`; that is
+  where the `domain` parameter on API calls comes from.
 - `paygate-crypto-payment-api-llm.md` in the repo root is the API source of
   truth; check it before changing paths or parameters.
 - Callbacks are also RSA-signed: `X-PayGate-Signature` (base64) over the exact

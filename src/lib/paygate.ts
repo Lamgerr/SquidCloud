@@ -61,6 +61,20 @@ export async function createPaygateAddress(params: {
   return invoke<PaygateAddress>({ action: 'address', ...params });
 }
 
+export interface PaygateHosted {
+  token: string;
+  url: string;
+  amountUsd: number;
+}
+
+export async function createPaygateHosted(params: {
+  orderId: string;
+  amountUsd: number;
+  currency?: string;
+}): Promise<PaygateHosted> {
+  return invoke<PaygateHosted>({ action: 'hosted', ...params });
+}
+
 export async function readPaymentStatus(orderId: string, userId: string): Promise<'pending' | 'completed' | 'failed' | null> {
   const { data } = await supabase
     .from('payment_logs')

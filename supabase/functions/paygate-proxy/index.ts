@@ -62,6 +62,23 @@ const WALLET_ALIASES: Record<string, string[]> = {
 
 /* API paths take the slash form for tokens (crypto/bep20/usdt/wallet.php);
    only the callback coin parameter uses the underscore form. */
+const CHECKOUT_DOMAIN = Deno.env.get("PAYGATE_CHECKOUT_DOMAIN") || "squidcloud.vercel.app";
+
+/* Hosted multi-coin mode keys, each backed by the first network that has a wallet. */
+const HOSTED_WALLETS: Array<[string, ...string[]]> = [
+  ["evm", "eth", "erc20", "bep20", "arbitrum", "polygon", "avax-c", "base", "optimism", "linea", "monad", "bera", "arc", "robinhood"],
+  ["btc", "btc"],
+  ["bitcoincash", "bch"],
+  ["trc20", "trc20", "trx"],
+  ["solana", "sol"],
+  ["ton", "ton"],
+  ["xrp", "xrp"],
+  ["ltc", "ltc"],
+  ["doge", "doge"],
+  ["zec", "zec"],
+  ["xmr", "xmr"],
+];
+
 const PREFERRED = [
   "btc", "eth", "erc20/usdc", "erc20/usdt", "bep20/usdt", "bep20/usdc",
   "trc20/usdt", "sol/sol", "ltc", "xrp", "bch", "doge", "ton/usdt", "trx", "ton", "zec",
@@ -110,6 +127,21 @@ async function signOrder(orderId: string): Promise<string> {
 
 async function upstream(path: string): Promise<Record<string, unknown>> {
   const res = await fetch(`${API}${path}`, { headers: { Accept: "application/json" } });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`PayGate ${res.status}: ${text.slice(0, 160)}`);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error(`PayGate returned non-JSON: ${text.slice(0, 160)}`);
+  }
+}
+
+async function upstreamJson(path: string, payload: unknown): Promise<Record<string, unknown>> {
+  const res = await fetch(`${API}${path}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(payload),
+  });
   const text = await res.text();
   if (!res.ok) throw new Error(`PayGate ${res.status}: ${text.slice(0, 160)}`);
   try {
@@ -237,6 +269,62 @@ serve(async (req) => {
         return json({ amountCoin: null, rate: null, error: "No rate for this coin right now." });
       }
       return json({ amountCoin: Number(conv.value_coin), rate: Number(conv.exchange_rate) });
+    }
+
+    if (action === "hosted") {
+      const orderId = String(body.orderId || "");
+      const amountUsd = Number(body.amountUsd);
+      const currency = String(body.currency || "USD").toUpperCase();
+      const order = parseOrder(orderId);
+
+      if (!order) return json({ error: "Invalid order reference." }, 400);
+      if (!Number.isFinite(amountUsd) || amountUsd < 1 || amountUsd > 100000) {
+        return json({ error: "Invalid amount." }, 400);
+      }
+
+      const signature = await signOrder(orderId);
+      const callback =
+        `${CALLBACK_BASE}?order=${encodeURIComponent(orderId)}` + (signature ? `&t=${signature}` : "");
+
+      // Hosted mode takes one wallet per network family, in PayGate's own key names.
+      const payload: Record<string, string | number> = {
+        fiat_amount: amountUsd,
+        fiat_currency: currency,
+        callback,
+        domain: CHECKOUT_DOMAIN,
+      };
+      for (const [key, ...networks] of HOSTED_WALLETS) {
+        const wallet = networks.map((network) => walletFor(network, wallets)).find(Boolean);
+        if (wallet) payload[key] = wallet;
+      }
+      if (!Object.keys(payload).some((key) => !["fiat_amount", "fiat_currency", "callback", "domain"].includes(key))) {
+        return json({ error: "No payout wallets configured." }, 503);
+      }
+
+      const created = await upstreamJson("/crypto/multi-hosted-wallet.php", payload);
+      const token = String(created.payment_token || "");
+      if (!token) throw new Error("PayGate did not return a payment token.");
+
+      const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
+      await supabase.from("payment_logs").insert({
+        user_id: userId,
+        plan: order.planId,
+        plan_type: order.planId === "supporter-plus" ? "supporter-plus" : "supporter",
+        billing_period: order.billing,
+        amount_usd: amountUsd,
+        currency,
+        network: "multi",
+        token: "hosted",
+        session_id: orderId,
+        status: "pending",
+        description: "Awaiting crypto payment — hosted multi-coin page",
+      });
+
+      return json({
+        token,
+        amountUsd,
+        url: `${API}/crypto/hosted.php?payment_token=${token}&add_fees=1&domain=${encodeURIComponent(CHECKOUT_DOMAIN)}`,
+      });
     }
 
     if (action === "address") {

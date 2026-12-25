@@ -6,7 +6,8 @@ import { LANDING_CSS, PER, PixelMark, REPO } from '@/pages/Index';
 import { useDocTitle } from '@/components/custom/squid-app';
 import { CryptoMark } from '@/components/crypto/CryptoMark';
 import {
-  listPaygateCoins, quotePaygate, createPaygateAddress, readPaymentStatus, formatCoinAmount,
+  listPaygateCoins, quotePaygate, createPaygateAddress, createPaygateHosted, readPaymentStatus,
+  formatCoinAmount,
   type PaygateCoin, type PaygateAddress,
 } from '@/lib/paygate';
 
@@ -478,9 +479,9 @@ export default function CheckoutPage() {
     }
 
     setStatus('creating');
+    const reference = `${planId}_${billing}_${user.id}_${Date.now()}`;
+    setOrderId(reference);
     try {
-      const reference = `${planId}_${billing}_${user.id}_${Date.now()}`;
-      setOrderId(reference);
       const intent = await createPaygateAddress({
         id: selected.id,
         orderId: reference,
@@ -488,6 +489,28 @@ export default function CheckoutPage() {
       });
       setPay(intent);
       setStatus('awaiting');
+    } catch (err: any) {
+      // Some coins cannot mint a receiving address right now; hand the order to
+      // PayGate's hosted page instead of dead-ending the customer.
+      console.warn('PayGate address minting failed, falling back to hosted mode:', err);
+      try {
+        const hosted = await createPaygateHosted({ orderId: reference, amountUsd: finalAmount });
+        window.location.assign(hosted.url);
+      } catch (hostedError: any) {
+        setError(hostedError.message || 'Could not reach the payment provider.');
+        setStatus('error');
+      }
+    }
+  }
+
+  async function startHosted() {
+    if (!user) return;
+    setStatus('creating');
+    try {
+      const reference = `${planId}_${billing}_${user.id}_${Date.now()}`;
+      setOrderId(reference);
+      const hosted = await createPaygateHosted({ orderId: reference, amountUsd: finalAmount });
+      window.location.assign(hosted.url);
     } catch (err: any) {
       setError(err.message || 'Could not reach the payment provider.');
       setStatus('error');
@@ -868,6 +891,15 @@ export default function CheckoutPage() {
                             ? 'Activate free'
                             : `Pay $${finalAmount} in ${ticker}`}
                       </button>
+                      {finalAmount > 0 && (
+                        <button
+                          type="button"
+                          className="ck-mini"
+                          onClick={startHosted}
+                        >
+                          Or pay on PayGate&apos;s secure multi-coin page
+                        </button>
+                      )}
                       <p className="ck-fine">
                         <Shield /> Settled by PayGate.to · no account with the gateway · crypto only
                       </p>
