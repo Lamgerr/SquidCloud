@@ -102,3 +102,17 @@ One surface language now covers every sidebar tab, not just My Files:
   border; `GLASS_CSS` is now a solid panel, not a blur.
 - List rows show compact relative times (`4d ago`) via local helpers in
   `FilesPage.tsx` and `FileItem.tsx`; the `Added` column is only 132px wide.
+
+## Layout gotchas (learned the hard way)
+- `html.sq-app-root` is zoomed by `--sq-scale` (1.0–1.18). Anything sized with
+  `vh`/`vw` inside a fixed overlay must divide by it
+  (`max-height: calc(100vh / var(--sq-scale, 1) - 20px)`), otherwise the panel
+  grows past the window on short viewports.
+- The sidebar rail creates a stacking context, so an absolutely positioned
+  sheet inside it paints *under* the files pane. Render floating panels with
+  `createPortal(..., document.body)` and position them `fixed`.
+- `DialogContent` ships `sm:max-w-sm` (384px). Passing `max-w-2xl` does not win
+  the cascade — use `!max-w-2xl`, or wide dialogs collapse to 420px and their
+  grid cells wrap mid-word.
+- `.sa-code.inline code` needs `flex: 1 1 auto; min-width: 0` for long URLs,
+  otherwise `CopyLine` overflows its panel on the Developer API page.
