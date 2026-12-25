@@ -1,8 +1,9 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { formatDistanceToNow } from 'date-fns';
 import { cn } from '@/lib/utils';
-import { Folder, MoreVertical, Share2, Trash2, Pencil, Download, Move, FolderOpen, ChevronDown, Plus, Globe } from '@/lib/icon-map';
+import { MoreVertical, Share2, Trash2, Pencil, Download, Move, FolderOpen, ChevronDown, Plus, Globe } from '@/lib/icon-map';
 import MobileSheet from '@/components/ui/MobileSheet';
+import { FolderIcon, useIconTheme } from '@/components/dashboard/file-icons';
 import { FolderItem } from '@/lib/api';
 import MobileMoveToFolderSheet from '@/components/MobileMoveToFolderSheet';
 import { usePublishState } from '@/hooks/usePublish';
@@ -57,6 +58,7 @@ const MobileFolderCard: React.FC<MobileFolderCardProps> = ({
   }, []);
 
   const isGrid = viewMode === 'grid';
+  const palette = useIconTheme();
 
   return (
     <>
@@ -71,7 +73,7 @@ const MobileFolderCard: React.FC<MobileFolderCardProps> = ({
         >
           <div className="flex items-start justify-between mb-2.5">
             <div className="w-10 h-10 rounded-md bg-muted/40 border border-border/50 flex items-center justify-center shrink-0">
-              <Folder className="w-5 h-5 text-muted-foreground" />
+              <FolderIcon size={22} palette={palette} />
             </div>
             <button
               onClick={e => { e.stopPropagation(); setSheetOpen(true); }}
@@ -100,7 +102,7 @@ const MobileFolderCard: React.FC<MobileFolderCardProps> = ({
           onContextMenu={(e) => { e.preventDefault(); setSheetOpen(true); }}
         >
           <div className="w-10 h-10 rounded-xl bg-muted/60 border border-border/40 flex items-center justify-center shrink-0">
-            <Folder className="w-5 h-5 text-muted-foreground" />
+            <FolderIcon size={22} palette={palette} />
           </div>
 
           <div className="min-w-0 flex-1">
@@ -256,6 +258,7 @@ export const MobileFolderList: React.FC<MobileFolderListProps> = ({
   const [expanded, setExpanded] = useState(true);
   const showEmpty = !loading && folders.length === 0;
   const isGrid = viewMode === 'grid';
+  const palette = useIconTheme();
 
   return (
     <section>
@@ -324,7 +327,7 @@ export const MobileFolderList: React.FC<MobileFolderListProps> = ({
       {showEmpty && (
         <div className="flex flex-col items-center justify-center min-h-[260px] px-4">
           <div className="w-14 h-14 rounded-xl bg-muted/60 border border-border/40 flex items-center justify-center mb-4">
-            <Folder className="w-7 h-7 text-muted-foreground/60" />
+            <FolderIcon size={30} palette={palette} />
           </div>
           <h3 className="text-base font-semibold text-foreground mb-1">No folders</h3>
           <p className="text-sm text-muted-foreground text-center">Tap + to create your first folder</p>

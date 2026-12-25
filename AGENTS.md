@@ -51,9 +51,13 @@ then fetch it from `/assets/` and grep for expected strings.
   with `position: fixed` from pointer coordinates must divide by that zoom
   (`getComputedStyle(document.documentElement).zoom`) or it drifts further from the pointer
   the further down the page it is opened — see `ItemContextMenu`.
-- Folder icons are the real Pebble assets in `public/icons/pebble/` (GPL-3.0, attribution in
-  that folder); documents are drawn in `src/components/dashboard/file-icons.tsx` from the same
-  colour ramps. The palette picker writes `sq.ui.fileIcons` in localStorage.
+- Icons are the real Pebble assets (GPL-3.0, attribution in `public/icons/pebble/README.md`):
+  `folder-<colour>.svg` for folders and `files/<kind>.svg` for every `FileKind`.
+  `src/components/dashboard/file-icons.tsx` only maps kind → file; nothing is drawn in code.
+  The palette picker writes `sq.ui.fileIcons` in localStorage.
+- `downloadV4Preview(fileId, userId, maxChunks, options)` — argument order matters; a caller
+  that passes `(id, 3, userId)` makes `maxChunks` a UUID, the loop never runs and every v4
+  file fails with "No complete v4 chunk available for preview".
 - The files pane is a flex column: `main.flex-1.overflow-y-auto` → `flex min-h-full` wrapper →
   `.df-root` (`flex: 1 1 auto`). Keep all three or the page collapses to its content height.
 

@@ -114,7 +114,6 @@ const FileItem: React.FC<FileItemProps> = ({
   const longPressRef = useRef<ReturnType<typeof setTimeout>>();
   const isMobile = useIsMobile();
   const cfg = getFileConfig(file.name, file.type);
-  const IconComponent = cfg.icon;
   const when = whenOf(file);
 
   const handleTouchStart = useCallback(() => {
@@ -184,7 +183,7 @@ const FileItem: React.FC<FileItemProps> = ({
         >
           {/* Preview canvas */}
           <div className="relative w-full aspect-[4/3] rounded-[calc(var(--radius-file)-2px)] bg-muted/40 border border-border/70 flex flex-col items-center justify-center mb-2.5 overflow-hidden">
-            <IconComponent className="w-8 h-8 text-muted-foreground group-hover:text-foreground transition-colors duration-150" />
+            <EntryIcon size={40} name={file.name} mime={file.type} isFolder={false} />
 
             {cfg.label !== 'FILE' && (
               <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-background/80 border border-border/60 font-mono text-[10px] uppercase tracking-wider text-muted-foreground">
