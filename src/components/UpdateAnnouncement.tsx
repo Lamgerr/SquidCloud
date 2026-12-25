@@ -1,11 +1,15 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import { X, Book, ArrowRight, Github } from '@/lib/icon-map';
 import { cn } from '@/lib/utils';
 
 const SEEN_KEY = 'sqc-update-seen-13.0.38';
+
+/* Release notes belong inside the product. On marketing, auth, legal and share
+   surfaces they read as stray text dropped over the page, so stay off them. */
+const IN_APP = /^\/(dashboard|notes|settings|analytics|security|signals|storage|scripts|developer-api|webhooks|extensions|cc|cbcode|cb|workspace|repo|manage|profile|onboarding|cli|squidfs)(\/|$)/;
 
 const NOTES = [
   'Books work end to end — reliable catalog, covers, free editions only',
@@ -18,15 +22,18 @@ export default function UpdateAnnouncement() {
   const [open, setOpen] = useState(false);
   const reduce = useReducedMotion();
   const navigate = useNavigate();
+  const location = useLocation();
+  const inApp = IN_APP.test(location.pathname);
 
   useEffect(() => {
     let alive = true;
+    if (!inApp) return;
     try {
       if (localStorage.getItem(SEEN_KEY)) return;
     } catch { return; }
     const t = setTimeout(() => { if (alive) setOpen(true); }, 1400);
     return () => { alive = false; clearTimeout(t); };
-  }, []);
+  }, [inApp]);
 
   useEffect(() => {
     if (!open) return;

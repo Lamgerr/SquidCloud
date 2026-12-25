@@ -39,6 +39,7 @@ import {
 } from '@/components/custom/squid-app';
 import VaultUnlockDialog from '@/components/VaultUnlockDialog';
 import VaultSecurityPanel from '@/components/VaultSecurityPanel';
+import VaultPasskeyCard from '@/components/VaultPasskeyCard';
 import VaultHealthPanel from '@/components/VaultHealthPanel';
 import VaultRecoveryCard from '@/components/VaultRecoveryCard';
 import { isVaultUnlocked, lockVault } from '@/lib/zk-vault-session';
@@ -63,6 +64,8 @@ const RIM_MASK = `
 
 const TV_CSS = `
 html.sq-app-root .tv-root {
+  overflow-x: clip;
+  padding-top: 26px;
   --lq-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
   --lq-jelly: cubic-bezier(0.34, 1.56, 0.64, 1);
   --tv-bg: #070807;
@@ -134,12 +137,16 @@ html.sq-app-root :is(.auth-left, .auth-hero, .auth-aside, [data-auth-left]) {
 
 /* ── Top floating HUD ── */
 .tv-hud {
-  max-width: 640px;
-  margin: 0 auto 32px;
+  max-width: 1040px;
+  margin: 0 auto 26px;
+  padding: 0 28px;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+}
+@media (max-width: 880px) {
+  .tv-hud { max-width: none; padding: 0 16px; margin-bottom: 18px; }
 }
 .tv-hud-r {
   display: flex;
@@ -630,7 +637,8 @@ html.sq-app-root :is(.auth-left, .auth-hero, .auth-aside, [data-auth-left]) {
 
 /* ── settings shell: grouped glass rail + calm content pane ─────── */
 .tv-layout{display:grid;grid-template-columns:196px minmax(0,720px);justify-content:center;gap:56px;
-  max-width:1120px;margin:0 auto;padding:56px 28px 56px;min-height:100vh;align-content:start;align-items:start}
+  width:100%;max-width:1040px;margin:0 auto;padding:8px 28px 72px;
+  align-content:start;align-items:start;box-sizing:border-box}
 /* No enclosing rectangle — the rail is just floating text with a glass thumb. */
 .tv-rail{position:sticky;top:72px;align-self:start;display:flex;flex-direction:column;gap:10px;
   padding:2px 0;background:transparent;border:0;box-shadow:none}
@@ -654,8 +662,11 @@ html.sq-app-root .tv-root .tv-rail[role="tablist"]::before{display:none!importan
   box-shadow:inset 0 1px 0 rgba(232,231,225,.08),0 0 0 1px rgba(232,231,225,.1),0 6px 18px -6px rgba(0,0,0,.55)}
 .tv-rail-item svg,.tv-rail-text{position:relative;z-index:1}
 .tv-rail-text{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.tv-pane{min-width:0;max-width:720px;padding-bottom:48px}
-.tv-pane-head{margin-bottom:26px}
+.tv-pane{min-width:0;width:100%;max-width:720px;padding-bottom:32px}
+.tv-pane-head{margin-bottom:22px;padding-bottom:16px;border-bottom:1px solid var(--tv-line)}
+.tv-form-foot{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap;
+  padding-top:16px;margin-top:2px;border-top:1px solid var(--tv-line)}
+.tv-form-hint{font-size:11.5px;color:var(--tv-dim,#62655f);letter-spacing:.01em}
 .tv-pane-head h1{margin:0;font-size:clamp(28px,4vw,40px);font-weight:300;letter-spacing:-.04em;line-height:1.05}
 .tv-pane-sub{margin:9px 0 0;font-size:12px;color:var(--sa-mute,#8d8f89)}
 @media(max-width:880px){
@@ -676,12 +687,17 @@ html.sq-app-root .tv-root .tv-rail[role="tablist"]::before{display:none!importan
   border:1px solid var(--sa-line,#1f2221)!important;border-radius:20px!important;
   box-shadow:inset 0 1px 0 rgba(232,231,225,.06),0 20px 44px -24px rgba(0,0,0,.8)!important;
   color:var(--sa-text,#e8e7e1)!important}
-.tv-enc-card :is([class*="bg-white/"],[class*="bg-black/"],[class*="bg-amber-"],[class*="bg-purple-"],[class*="bg-emerald-"],[class*="bg-blue-"]){
-  background:var(--sa-bg-4,#1b201d)!important}
-.tv-enc-card :is([class*="border-white/"],[class*="border-amber-"],[class*="border-purple-"],[class*="border-emerald-"]){
+.tv-enc-card :is([class*="bg-white/"],[class*="bg-black/"],[class*="bg-amber-"],[class*="bg-orange-"],[class*="bg-purple-"],[class*="bg-emerald-"],[class*="bg-green-"],[class*="bg-blue-"],[class*="from-amber-"],[class*="to-orange-"],[class*="from-orange-"]){
+  background:var(--sa-bg-4,#1b201d)!important;background-image:none!important}
+.tv-enc-card :is([class*="border-white/"],[class*="border-amber-"],[class*="border-orange-"],[class*="border-purple-"],[class*="border-emerald-"],[class*="border-green-"]){
   border-color:var(--sa-line,#1f2221)!important}
-.tv-enc-card :is([class*="text-white"],[class*="text-amber-"],[class*="text-purple-"],[class*="text-emerald-"],[class*="text-blue-"],[class*="text-red-"]){
+.tv-enc-card :is([class*="text-white"],[class*="text-amber-"],[class*="text-orange-"],[class*="text-purple-"],[class*="text-emerald-"],[class*="text-green-"],[class*="text-blue-"],[class*="text-red-"]){
   color:var(--sa-text,#e8e7e1)!important}
+/* The primary encryption action is the one quiet solid, not an orange gradient. */
+.tv-enc-card button[class*="from-amber-"],.tv-enc-card button[class*="bg-gradient"]{
+  background:linear-gradient(180deg,var(--sa-bg-4,#1b201d),var(--sa-bg-3,#141816))!important;
+  border:1px solid rgba(232,231,225,.16)!important;color:var(--sa-text,#e8e7e1)!important;
+  box-shadow:inset 0 1px 0 rgba(232,231,225,.08)!important}
 .tv-enc-card :is(.rounded-xl,.rounded-2xl,.rounded-lg){border-radius:12px!important}
 .tv-enc-card :is(button,[role="switch"]){border-radius:999px!important}
 .tv-enc-card input{border-color:var(--sa-line,#1f2221)!important;background:var(--sa-bg,#090b0a)!important;color:var(--sa-text,#e8e7e1)!important}
@@ -1588,10 +1604,13 @@ const AccountSettings = () => {
             <label className="tv-field-label" htmlFor="tv-email">Email</label>
             <input id="tv-email" className="tv-input" value={user?.email || ''} disabled />
           </div>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', paddingTop: 4 }}>
+          <div className="tv-form-foot">
+            <span className="tv-form-hint">
+              {dirty ? 'Unsaved changes · ⌘S to save' : 'Changes are saved to your profile'}
+            </span>
             <button type="submit" className="tv-pill-btn lead" disabled={loading || !dirty}>
               {loading && <Spinner size={12} />}
-              Save
+              Save changes
             </button>
           </div>
         </form>
@@ -2112,6 +2131,7 @@ const AccountSettings = () => {
     plans: renderPlansSection,
     byok: () => (
       <div className="tv-stack tv-enc">
+        <VaultPasskeyCard unlocked={vaultState} onUnlock={() => setVaultOpen(true)} />
         <BYOKSettingsCard className="tv-enc-card" />
         <SDESettingsCard className="tv-enc-card" />
         <VaultRecoveryCard

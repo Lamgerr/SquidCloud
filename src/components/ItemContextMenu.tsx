@@ -21,6 +21,12 @@ import { DF } from '@/components/dashboard/tokens';
 export interface MenuItem {
   label: string;
   run: () => void;
+  /** Leading glyph — a rendered icon, not a name, so callers keep tree-shaking. */
+  icon?: React.ReactNode;
+  /** Trailing hint: a shortcut or a count, set in mono at the right edge. */
+  hint?: string;
+  /** Destructive rows read red on hover, never at rest. */
+  tone?: 'default' | 'danger';
   divider?: boolean;
 }
 
@@ -42,7 +48,7 @@ interface Props {
 
 const EDGE = 8;
 const GAP = 2;
-const WIDTH = 224;
+const WIDTH = 252;
 
 /** Live page zoom (the shell sets one on <html>); 1 when there is none. */
 const pageZoom = (): number => {
@@ -66,17 +72,30 @@ const MENU_CSS = `
 }
 .dfx-sep { display: block; height: 1px; margin: 4px 5px; background: rgba(255,255,255,.09); }
 .dfx-item {
-  display: flex; align-items: center; width: 100%;
-  min-height: 30px; padding: 0 9px; border: 0; border-radius: 8px;
+  display: flex; align-items: center; gap: 10px; width: 100%;
+  min-height: 31px; padding: 0 9px; border: 0; border-radius: 8px;
   background: transparent; color: inherit; font: inherit; font-size: 13px;
   letter-spacing: -.005em; text-align: left; cursor: default;
-  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
-  transition: background-color .12s ease, transform .12s ease;
+  white-space: nowrap; overflow: hidden;
+  transition: background-color .12s ease, transform .12s ease, color .12s ease;
 }
 .dfx-item:hover, .dfx-item:focus-visible {
   background: rgba(255,255,255,.10); outline: none;
 }
 .dfx-item:active { background: rgba(255,255,255,.17); transform: scale(.99); }
+.dfx-ico { display: inline-flex; flex: none; width: 16px; height: 16px; align-items: center; justify-content: center;
+  color: rgba(232,231,225,.62); transition: color .12s ease; }
+.dfx-ico > * { width: 15px; height: 15px; }
+.dfx-label { flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; }
+.dfx-hint { flex: none; font: 500 10.5px/1 var(--sa-mono, ui-monospace, monospace); letter-spacing: .04em;
+  color: rgba(232,231,225,.34); }
+.dfx-item:hover .dfx-ico, .dfx-item:focus-visible .dfx-ico { color: rgba(232,231,225,.9); }
+.dfx-item[data-tone="danger"] { color: rgba(255,138,128,.92); }
+.dfx-item[data-tone="danger"] .dfx-ico { color: rgba(255,138,128,.78); }
+.dfx-item[data-tone="danger"]:hover, .dfx-item[data-tone="danger"]:focus-visible {
+  background: rgba(255,80,70,.16); color: #ff9c92;
+}
+.dfx-item[data-tone="danger"]:hover .dfx-ico, .dfx-item[data-tone="danger"]:focus-visible .dfx-ico { color: #ff9c92; }
 `;
 
 const ItemContextMenu: React.FC<Props> = ({ menu, onClose }) => {
@@ -232,9 +251,12 @@ const ItemContextMenu: React.FC<Props> = ({ menu, onClose }) => {
                   type="button"
                   role="menuitem"
                   className="dfx-item"
+                  data-tone={item.tone ?? 'default'}
                   onClick={() => { onClose(); item.run(); }}
                 >
-                  {item.label}
+                  <span className="dfx-ico" aria-hidden="true">{item.icon}</span>
+                  <span className="dfx-label">{item.label}</span>
+                  {item.hint && <span className="dfx-hint">{item.hint}</span>}
                 </button>
               </React.Fragment>
             ))}

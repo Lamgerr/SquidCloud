@@ -8,6 +8,7 @@ import { appendKtl } from './zk/ktl';
 const enc = new TextEncoder();
 const ITER = 310_000;
 let key: CryptoKey | null = null;
+let keyRaw: Uint8Array | null = null;   // retained only while unlocked, so a passkey can wrap it
 let owner: string | null = null;
 
 const toB64 = (b: Uint8Array): string => {
@@ -21,18 +22,40 @@ const fromB64 = (s: string): Uint8Array => {
 export const isVaultUnlocked = (): boolean => key !== null;
 export const vaultOwner = (): string | null => owner;
 
-/** Derive the vault key from the user's vault password after successful verification. */
-export async function unlockVault(password: string, userId: string): Promise<void> {
-  const material = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveKey']);
-  const salt = enc.encode(`squidcloud-vault|${userId}`);
-  key = await crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: salt as any, iterations: ITER, hash: 'SHA-256' },
-    material, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt'],
-  );
+async function importVaultKey(raw: Uint8Array, userId: string): Promise<void> {
+  key = await crypto.subtle.importKey('raw', raw as any, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+  keyRaw = new Uint8Array(raw);
   owner = userId;
 }
 
-export function lockVault(): void { key = null; owner = null; }
+/** Derive the vault key from the user's vault password after successful verification. */
+export async function unlockVault(password: string, userId: string): Promise<void> {
+  const material = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const salt = enc.encode(`squidcloud-vault|${userId}`);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: salt as any, iterations: ITER, hash: 'SHA-256' },
+    material, 256,
+  );
+  await importVaultKey(new Uint8Array(bits), userId);
+}
+
+/** Restore a vault key that was unwrapped from a passkey. */
+export async function unlockVaultWithRaw(raw: Uint8Array, userId: string): Promise<void> {
+  if (raw.length !== 32) throw new Error('Invalid vault key');
+  await importVaultKey(raw, userId);
+}
+
+/** Copy of the unlocked vault key, for wrapping with a passkey. Null when locked. */
+export function getVaultKeyRaw(): Uint8Array | null {
+  return keyRaw ? new Uint8Array(keyRaw) : null;
+}
+
+export function lockVault(): void {
+  key = null;
+  if (keyRaw) keyRaw.fill(0);
+  keyRaw = null;
+  owner = null;
+}
 
 /** AAD binds user + per-file salt (the DB file id does not exist at encrypt time). */
 const aad = (userId: string, saltB64: string) => enc.encode(`sq-vault-v1|${userId}|${saltB64}`);

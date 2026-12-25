@@ -29,8 +29,8 @@ const renderLatex = (text: string, displayMode: boolean = false): string => {
  * the app origin. DOMPurify with a strict tag/attribute allow-list closes those.
  * KaTeX spans and MathML are explicitly allowed so formula rendering survives.
  */
-const sanitizeHtml = (html: string): string =>
-  DOMPurify.sanitize(html, {
+const sanitizeHtml = (raw: string): string =>
+  DOMPurify.sanitize(normalizeMarkdownHtml(raw), {
     ALLOWED_TAGS: [
       'p', 'br', 'strong', 'em', 'b', 'i', 'u', 's', 'del', 'code', 'pre', 'blockquote',
       'ul', 'ol', 'li', 'h1', 'h2', 'h3', 'h4', 'h5', 'h6', 'a', 'img', 'hr',
@@ -45,6 +45,48 @@ const sanitizeHtml = (html: string): string =>
     FORBID_ATTR: ['srcdoc', 'formaction', 'onerror', 'onload', 'onclick', 'onmouseover'],
     RETURN_TRUSTED_TYPE: false,
   }) as string;
+
+
+/**
+ * The converter above emits list items outside a list and stray <br>/empty <p>
+ * nodes. Normalise the DOM before sanitising so lists render as lists and
+ * spacing stays even: group loose <li> runs, drop empty paragraphs and the
+ * filler <br>s that end up inside table wrappers.
+ */
+const normalizeMarkdownHtml = (html: string): string => {
+  if (typeof window === 'undefined' || !html) return html;
+  const doc = new DOMParser().parseFromString(`<body>${html}</body>`, 'text/html');
+  const body = doc.body;
+
+  body.querySelectorAll('p').forEach((p) => {
+    if (!p.textContent?.trim() && !p.querySelector('img,br,code')) p.remove();
+  });
+
+  body.querySelectorAll('.liquid-glass-table br').forEach((br) => br.remove());
+
+  Array.from(body.querySelectorAll('li')).forEach((li) => {
+    const parent = li.parentElement;
+    if (!parent || parent.tagName === 'UL' || parent.tagName === 'OL') return;
+    const ordered = li.className.includes('list-decimal');
+    const list = doc.createElement(ordered ? 'ol' : 'ul');
+    list.className = 'fv-list';
+    let node: Element | null = li;
+    const run: Element[] = [];
+    while (node && node.tagName === 'LI') {
+      run.push(node);
+      let next = node.nextElementSibling;
+      while (next && next.tagName === 'BR') { const after = next.nextElementSibling; next.remove(); next = after; }
+      node = next && next.tagName === 'LI' && next.className.includes('list-decimal') === ordered ? next : null;
+    }
+    run[0].before(list);
+    run.forEach((item) => {
+      item.className = 'fv-li';
+      list.appendChild(item);
+    });
+  });
+
+  return body.innerHTML;
+};
 
 // Process code blocks with syntax highlighting
 const processCodeBlock = (code: string, language: string): string => {

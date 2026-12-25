@@ -16,9 +16,14 @@ import { Loader } from '@/components/ui/Loader';
 import { useIsMobile } from '@/hooks/use-mobile';
 import { isVaultUnlocked, getVaultFileMeta, decryptVaultBytes } from '@/lib/zk-vault-session';
 import { supabase } from '@/integrations/supabase/client';
-import SealedPreview from './SealedPreview';
+
 import VaultUnlockDialog from './VaultUnlockDialog';
 import SealedMediaFrame from './SealedMediaFrame';
+import { FileUpdateService } from '@/services/FileUpdateService';
+
+/** The full editor (code, hybrid markdown, canvas) is heavy — load it on demand. */
+const EnhancedTextEditor = React.lazy(() => import('./EnhancedTextEditor'));
+
 
 // Viewers — sealed frames for all inline types; only the streaming player and
 // EPUB/PDF/3D (which need their own React runtimes) remain in the app origin.
@@ -26,7 +31,7 @@ import CBVideoPlayer from './cbVideoPlayer';
 import OptimizedPDFViewer from '@/components/OptimizedPDFViewer';
 import ModelViewer from '@/components/ModelViewer';
 import DeepReadReader from './DeepReadReader';
-import { markdownToSafeHtml } from './EnhancedMarkdownPreview';
+
 import { assertNoAppOriginPreviewUrl } from '@/lib/sealed-preview-policy';
 import { previewTabs, detectKind, type PreviewKind } from '@/services/preview-tabs';
 import { GRAIN_CSS } from './grain';
@@ -40,8 +45,12 @@ import { DOCK_CSS, Icons } from '@/components/FloatingDock';   // the dashboard 
 const SPRING = { type: 'spring' as const, stiffness: 360, damping: 28, mass: 0.8 };
 
 const PREVIEW_CSS = `${GRAIN_CSS}
-.pv-root { --pv-line: rgba(232,231,225,.10); color: #e8e7e1; }
-.pv-stage { position: relative; flex: 1; min-height: 0; overflow: hidden; background: var(--sa-bg, #0c0d09); }
+.pv-root { --pv-line: rgba(232,231,225,.10); color: #e8e7e1;
+  position: fixed; inset: 0; width: 100%; max-width: 100vw; height: 100dvh; max-height: 100dvh;
+  overflow: hidden; overscroll-behavior: contain; }
+.pv-stage { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--sa-bg, #0c0d09); }
+/* No viewer may push the frame wider or taller than the stage. */
+.pv-stage > * { max-width: 100%; max-height: 100%; }
 .pv-chrome { position: absolute; inset: 0; z-index: 80; pointer-events: none; }
 
 /* The dock is the only hit-target: when submerged just its visible sliver catches the pointer,
@@ -61,7 +70,13 @@ const PREVIEW_CSS = `${GRAIN_CSS}
 .pv-pill { display: grid; place-items: center; width: 42px; height: 42px; padding: 0; border-radius: 999px;
   border: 1px solid var(--pv-line); background: rgba(13,14,13,.86); color: #e8e7e1; cursor: pointer; }
 .pv-loading { display: grid; place-items: center; gap: 14px; height: 100%; color: rgba(232,231,225,.5); font: 400 11px/1 var(--sa-mono, ui-monospace, monospace); }
-.pv-error { display: grid; place-items: center; gap: 10px; height: 100%; text-align: center; padding: 24px; }
+.pv-error { display: grid; place-items: center; align-content: center; gap: 12px; height: 100%; text-align: center;
+  padding: 24px; max-width: 520px; margin: 0 auto; }
+.pv-error p { margin: 0; overflow-wrap: anywhere; color: rgba(232,231,225,.72); font-size: 13px; line-height: 1.5; }
+.pv-error-actions { display: flex; gap: 8px; margin-top: 4px; }
+.pv-error-btn { display: inline-flex; align-items: center; gap: 7px; height: 34px; padding: 0 14px; border-radius: 999px;
+  border: 1px solid var(--pv-line); background: rgba(13,14,13,.86); color: #e8e7e1; font-size: 12.5px; cursor: pointer; }
+.pv-error-btn:hover { border-color: rgba(232,231,225,.24); }
 .pv-generic { display: grid; place-items: center; gap: 16px; height: 100%; text-align: center; }
 .pv-generic-ico { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 999px;
   border: 1px solid var(--pv-line); background: rgba(13,14,13,.86); color: #e8e7e1; }
@@ -73,12 +88,16 @@ const CustomDialogContent = React.forwardRef<
 >(({ className, children, ...props }, ref) => (
   <DialogPortal>
     <DialogOverlay className="z-[90] bg-background transition-opacity duration-200" />
-    <DialogPrimitive.Popup ref={ref} className={cn('pv-root fixed inset-0 z-[90] flex flex-col w-screen h-screen max-w-none rounded-none border-0 bg-background text-foreground overflow-hidden', className)} {...props}>
+    <DialogPrimitive.Popup ref={ref} className={cn('pv-root z-[90] flex flex-col max-w-none rounded-none border-0 bg-background text-foreground overflow-hidden', className)} {...props}>
       {children}
     </DialogPrimitive.Popup>
   </DialogPortal>
 ));
 CustomDialogContent.displayName = 'CustomDialogContent';
+
+/** In-place editing needs a writable, non-shared, non-vault row. */
+const canEditInPlace = (file: any): boolean =>
+  !!file?.id && !file?.shared && file?.encryption_key !== 'e2e_v4';
 
 interface EnhancedInstantPreviewModalProps {
   file: any; isOpen: boolean; onClose: () => void;
@@ -255,7 +274,10 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
             detail: { reason: 'Unlock your vault to view this encrypted file' },
           }));
         }
-        if (loadGen.current === gen) { setError(e?.message || 'Unable to load preview'); setLoading(false); }
+        if (loadGen.current === gen) {
+          setError(describePreviewError(e, file));
+          setLoading(false);
+        }
       }
     })();
   }, [isOpen, file?.id, kind, shareId, vaultUnlockTick]);
@@ -306,14 +328,38 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
       : <Loading />;
     if (kind === 'epub') return <DeepReadReader file={file} source="local" isOpen onClose={close} />;
     if (loading) return <Loading />;
-    if (error) return <div className="pv-error"><AlertCircle size={28} /><p className="text-sm">{error}</p></div>;
+    if (error) return (
+      <div className="pv-error">
+        <AlertCircle size={26} />
+        <p>{error}</p>
+        <div className="pv-error-actions">
+          <button className="pv-error-btn" onClick={() => setVaultUnlockTick(t => t + 1)}>Try again</button>
+          <button className="pv-error-btn" onClick={handleDownload}><Download size={15} /> Download</button>
+        </div>
+      </div>
+    );
     if (!decodedBlob && kind !== 'model') return <Loading />;
 
     switch (kind) {
       case 'pdf': return <OptimizedPDFViewer file={file} blobUrl={null} pdfBlob={decodedBlob!} onClose={close} onDownload={handleDownload} />;
       case 'image': return <SealedMediaFrame blob={decodedBlob!} kind="image" name={file.name} />;
-      case 'text': return <SealedMediaFrame blob={decodedBlob!} kind="text" name={file.name} />;
-      case 'markdown': return <MarkdownBody blob={decodedBlob} />;
+      case 'text':
+      case 'markdown': return (
+        <React.Suspense fallback={<Loading />}>
+          <EnhancedTextEditor
+            file={file}
+            decodedBlob={decodedBlob!}
+            readonly={!canEditInPlace(file)}
+            onSave={async (blob) => {
+              const text = await blob.text();
+              const res = await FileUpdateService.updateTextFile(file.id, text, file);
+              if (!res.success) throw new Error(res.error || 'Save failed');
+              toast({ title: 'File saved', description: 'Re-encrypted and uploaded.' });
+              onShareChange?.();
+            }}
+          />
+        </React.Suspense>
+      );
       case 'font': return <SealedMediaFrame blob={decodedBlob!} kind="font" name={file.name} />;
       case 'spreadsheet':
       case 'archive': return <div className="pv-generic"><div className="pv-generic-ico"><FileText size={28} /></div><p className="text-sm text-muted-foreground">Download to open {kind} file.</p><button className="pv-pill" onClick={handleDownload}><Download size={17} /></button></div>;
@@ -473,21 +519,24 @@ const FloatingDock: React.FC<{ reduce: boolean; side: DockSide; resetKey: unknow
   );
 };
 
+/** Users should never see a parser's vocabulary. Map the failures we know to
+ *  something actionable, keep anything unexpected verbatim. */
+function describePreviewError(err: any, file: any): string {
+  const raw = String(err?.message || err || '').trim();
+  if (/chunk index|parse chunk|invalid metadata|no downloadable chunks/i.test(raw)) {
+    return `“${file?.name || 'This file'}” was uploaded before the current storage format, and its index is incomplete. Download still works if you uploaded it recently — otherwise re-upload the file.`;
+  }
+  if (/no encryption key|encryption key available/i.test(raw)) {
+    return 'This file is encrypted with a key that is no longer available on this device. Unlock your vault, or sign in on the device that uploaded it.';
+  }
+  if (/network|cors|failed to fetch|load failed/i.test(raw)) {
+    return 'The storage cluster did not answer. Check your connection and try again.';
+  }
+  return raw || 'Unable to load preview';
+}
+
 const Loading: React.FC = () => (
   <div className="pv-loading"><Loader size="lg" /><span>Decrypting preview…</span></div>
 );
-
-/** Markdown body rendered in a sealed sandbox: plaintext never enters the app DOM. */
-const MarkdownBody: React.FC<{ blob: Blob | null }> = ({ blob }) => {
-  const [html, setHtml] = useState('');
-  useEffect(() => {
-    let alive = true;
-    if (blob) blob.text()
-      .then(t => { if (alive) setHtml(markdownToSafeHtml(t)); })
-      .catch(() => {});
-    return () => { alive = false; };
-  }, [blob]);
-  return <SealedPreview html={html} title="Markdown preview" />;
-};
 
 export default EnhancedInstantPreviewModal;

@@ -248,3 +248,10 @@
   -webkit-box-shadow: 0 0 0 1000px #0e1110 inset !important;
   caret-color: #e8e7e1 !important;
 }
+
+/* Markdown lists are normalised into real <ul>/<ol> nodes before sanitising;
+   give them markers wherever they render (docs, editor preview, readers). */
+.fv-list { margin: 0 0 14px; padding-left: 22px; }
+.fv-list li { list-style: disc; margin: 0 0 6px; }
+ol.fv-list li { list-style: decimal; }
+.fv-list li::marker { color: rgba(232, 231, 225, 0.45); }

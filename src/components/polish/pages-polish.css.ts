@@ -29,18 +29,23 @@ export const PAGES_POLISH = `
   border-color: var(--sa-line, #1f2221) !important;
 }
 
-/* ── inputs: a single hairline, brightening on focus ────────────── */
+/* ── inputs: a quiet well that reads as a field, brighter on focus ── */
 .tv-input, .dv-ep, .dv-inline input, .dv-form input {
-  border: 0 !important;
-  border-bottom: 1px solid var(--sa-line, #1f2221) !important;
-  border-radius: 0 !important;
-  background: transparent !important;
+  border: 1px solid var(--sa-line, #1f2221) !important;
+  border-radius: 12px !important;
+  background: var(--sa-bg, #090b0a) !important;
   color: var(--sa-text, #e8e7e1) !important;
+  transition: border-color .16s ease, background .16s ease !important;
+}
+.tv-input:hover:not(:disabled), .dv-ep:hover, .dv-form input:hover {
+  border-color: rgba(232, 231, 225, 0.18) !important;
 }
 .tv-input:focus, .dv-ep:focus, .dv-inline input:focus, .dv-form input:focus {
-  border-bottom-color: var(--sa-text, #e8e7e1) !important;
+  border-color: rgba(232, 231, 225, 0.34) !important;
+  background: var(--sa-bg-2, #0e1110) !important;
   outline: none !important;
 }
+.tv-input:disabled { opacity: .55; }
 
 /* ── glass docks: EnterpriseSidebar depth recipe ────────────────── */
 .tv-dock, .dv-dock {

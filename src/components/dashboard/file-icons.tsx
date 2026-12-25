@@ -216,10 +216,10 @@ const Stroke: React.FC<{
   color?: string; children: React.ReactNode; fill?: string; stroke?: string;
 }> = ({ color, children, fill = 'none', stroke }) => (
   <g
-    transform="translate(20 20)"
+    transform="translate(17 20) scale(1.3)"
     fill={fill}
     stroke={stroke ?? color}
-    strokeWidth="2"
+    strokeWidth="1.7"
     strokeLinecap="round"
     strokeLinejoin="round"
   >
@@ -399,8 +399,8 @@ const luminance = (hex: string): number => {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 };
 
-const SHEET = 'M19 5.5h16.5L49 18.5v36a4 4 0 0 1-4 4H19a4 4 0 0 1-4-4v-45a4 4 0 0 1 4-4z';
-const FOLD = 'M35.5 5.5L49 18.5H39.5a4 4 0 0 1-4-4z';
+const SHEET = 'M16 4h24l15 15v35a6 6 0 0 1-6 6H16a6 6 0 0 1-6-6V10a6 6 0 0 1 6-6z';
+const FOLD = 'M40 4l15 15H46a6 6 0 0 1-6-6z';
 
 /**
  * Documents are cut from the same stock as the folders: a glossy body with a
@@ -429,14 +429,12 @@ export const FileTypeIcon: React.FC<{ size: number; kind: FileKind; className?: 
           <stop offset="1" stopColor="rgba(0,0,0,.24)" />
         </linearGradient>
       </defs>
-      {/* the folder art fills its box more than a sheet does, so scale the whole
-          sheet about the centre to keep list rows optically balanced */}
-      <g transform="translate(32 32) scale(1.1) translate(-32 -32)">
+      <g>
         <path d={SHEET} fill={`url(#${gid})`} />
         <path d={SHEET} fill={`url(#${sid})`} />
         <path d={SHEET} fill="none" stroke={mix(base, '#000000', 0.22)} strokeWidth="1" />
         <path d={FOLD} fill={mix(base, '#000000', 0.34)} />
-        <path d="M17 6.6h16" stroke="rgba(255,255,255,.55)" strokeWidth="1.4" strokeLinecap="round" />
+        <path d="M18 7.2h16" stroke="rgba(255,255,255,.5)" strokeWidth="1.7" strokeLinecap="round" />
         {EMBLEMS[key]?.(ink)}
       </g>
     </svg>

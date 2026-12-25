@@ -1,4 +1,5 @@
 import { supabase } from '@/integrations/supabase/client';
+import { parseChunkMetadata } from '@/lib/file-metadata';
 import { fetchFileEncryptionKey } from '@/lib/secure-file-metadata';
 import { getV4Master } from '@/lib/e2e-v4-session';
 
@@ -116,14 +117,12 @@ export class StreamDecryptorService {
       const { data: file, error } = await supabase.from('files').select('*').eq('id', fileId).single();
       if (error || !file) throw new Error('File metadata not found');
 
-      const fileMeta = JSON.parse(file.tags[0]);
-      const chunks = fileMeta.chunks
-        .filter((c: any) => c.repo && c.path)
-        .sort((a: any, b: any) => a.index - b.index);
+      const fileMeta = parseChunkMetadata(file);
+      const chunks = (fileMeta?.chunks ?? []).filter((c: any) => c.path);
 
       if (chunks.length === 0) throw new Error('No downloadable chunks found');
 
-      let encryptionKey = fileMeta.encryptionKey;
+      let encryptionKey = fileMeta?.encryptionKey;
       if (encryptionKey === 'managed_key' || !encryptionKey) {
         try {
           const fetched = await fetchFileEncryptionKey(fileId);

@@ -72,3 +72,8 @@ coverage
 # Misc
 *.tgz
 *.tar.gz
+
+# Local screenshot harness (dev only, never part of the web build)
+harness.html
+vite.harness.config.mts
+src/dev

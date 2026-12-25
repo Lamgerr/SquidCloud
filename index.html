@@ -11,13 +11,86 @@
          failures (common in older Android System WebViews) surface instead of a blank page. -->
     <script>
       (function () {
+        /* A start failure must read as a product screen, never as a wall of text:
+           headline, one plain sentence, and the raw message folded away behind
+           "Details". It also removes itself the moment the app mounts, so a
+           late-but-successful boot never leaves it behind. */
         function showFatal(msg) {
           if (document.getElementById('fatal-error-overlay')) return;
           var overlay = document.createElement('div');
           overlay.id = 'fatal-error-overlay';
-          overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;background:#0f172a;color:#e2e8f0;font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;padding:24px;overflow:auto;white-space:pre-wrap;word-break:break-word;';
-          overlay.textContent = 'SquidCloud failed to start.\n\n' + msg + '\n\nPlease report this message to the developer.';
+          overlay.setAttribute('role', 'alert');
+          overlay.style.cssText = 'position:fixed;inset:0;z-index:2147483647;display:flex;align-items:center;justify-content:center;padding:24px;background:#0b0d0c;color:#e8e7e1;font:14px/1.55 ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,sans-serif;';
+          var card = document.createElement('div');
+          card.style.cssText = 'width:100%;max-width:520px;border:1px solid rgba(232,231,225,.12);border-radius:14px;background:#101312;padding:26px 26px 22px;box-shadow:0 30px 70px -30px rgba(0,0,0,.9);';
+
+          var label = document.createElement('p');
+          label.style.cssText = 'margin:0 0 10px;font:500 10px/1 ui-monospace,SFMono-Regular,Menlo,monospace;letter-spacing:.16em;text-transform:uppercase;color:#8d8f89;';
+          label.textContent = 'Startup error';
+
+          var title = document.createElement('h1');
+          title.style.cssText = 'margin:0 0 8px;font-size:21px;font-weight:600;letter-spacing:-.01em;';
+          title.textContent = 'SquidCloud didn\u2019t start.';
+
+          var body = document.createElement('p');
+          body.style.cssText = 'margin:0 0 18px;color:rgba(232,231,225,.66);font-size:13.5px;';
+          body.textContent = 'A file the app needs failed to load. Reloading usually fixes it.';
+
+          var row = document.createElement('div');
+          row.style.cssText = 'display:flex;gap:8px;flex-wrap:wrap;margin-bottom:16px;';
+
+          var reload = document.createElement('button');
+          reload.type = 'button';
+          reload.textContent = 'Reload';
+          reload.style.cssText = 'height:38px;padding:0 18px;border:0;border-radius:8px;background:#e8e7e1;color:#0b0d0c;font:600 13px/1 inherit;cursor:pointer;';
+          reload.onclick = function () { location.reload(); };
+
+          var copy = document.createElement('button');
+          copy.type = 'button';
+          copy.textContent = 'Copy details';
+          copy.style.cssText = 'height:38px;padding:0 16px;border:1px solid rgba(232,231,225,.16);border-radius:8px;background:transparent;color:#e8e7e1;font:600 13px/1 inherit;cursor:pointer;';
+          copy.onclick = function () {
+            var text = 'SquidCloud startup error\n\n' + msg + '\n\n' + location.href;
+            if (navigator.clipboard) navigator.clipboard.writeText(text);
+            copy.textContent = 'Copied';
+            setTimeout(function () { copy.textContent = 'Copy details'; }, 1600);
+          };
+
+          var details = document.createElement('details');
+          details.style.cssText = 'border-top:1px solid rgba(232,231,225,.09);padding-top:12px;';
+          var summary = document.createElement('summary');
+          summary.textContent = 'Details';
+          summary.style.cssText = 'cursor:pointer;font-size:12px;color:#8d8f89;list-style:none;';
+          var pre = document.createElement('pre');
+          pre.style.cssText = 'margin:10px 0 0;max-height:180px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:11.5px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;color:rgba(232,231,225,.55);';
+          pre.textContent = String(msg);
+          details.appendChild(summary);
+          details.appendChild(pre);
+
+          row.appendChild(reload);
+          row.appendChild(copy);
+          card.appendChild(label);
+          card.appendChild(title);
+          card.appendChild(body);
+          card.appendChild(row);
+          card.appendChild(details);
+          overlay.appendChild(card);
           (document.body || document.documentElement).appendChild(overlay);
+
+          try {
+            var root = document.getElementById('root');
+            if (root) {
+              var drop = function () {
+                if (root.children.length > 0) {
+                  overlay.remove();
+                  obs.disconnect();
+                }
+              };
+              var obs = new MutationObserver(drop);
+              obs.observe(root, { childList: true });
+              drop();
+            }
+          } catch (e) { /* observer is best-effort */ }
         }
         window.__showFatal = showFatal;
 

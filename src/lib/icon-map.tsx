@@ -9,6 +9,7 @@ export const AlertCircle = P.WarningCircle as Icon;
 export const AlertTriangle = P.Warning as Icon;
 export const AlignCenter = P.AlignCenterHorizontal as Icon;
 export const AlignLeft = P.AlignLeft as Icon;
+export const WrapText = P.TextAlignLeft as Icon;
 export const AlignRight = P.AlignRight as Icon;
 export const Archive = P.Archive as Icon;
 export const ArrowDown = P.ArrowDown as Icon;

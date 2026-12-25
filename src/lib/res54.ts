@@ -10,6 +10,11 @@ import { deriveFileKey, deriveChunkKey, generatePerFileKey, encryptChunkV3, decr
 import type { FileKeyMaterial } from '@/lib/encryption-v3';
 import { fetchFileEncryptionKey } from '@/lib/secure-file-metadata';
 import { SUPABASE_URL } from '@/lib/supabaseEnv';
+import {
+  parseChunkMetadata,
+  MetadataUnavailableError,
+  type ParsedFileMetadata,
+} from './file-metadata';
 
 const isProductionBuild = import.meta.env.PROD;
 const ACTIVE_WORKSPACE_STORAGE_KEY = 'squid_active_workspace_id';
@@ -875,6 +880,29 @@ export async function downloadRawStorageObject(file: any): Promise<Blob> {
   return data;
 }
 
+/**
+ * Resolve a row's chunk index, or null when the object at storage_path really
+ * is the file (plaintext migration / import rows). Rows that claim to be
+ * chunked but carry no usable locations fail loudly instead of handing back
+ * ciphertext as if it were the file.
+ */
+function resolveMetadataOrRaw(file: Record<string, any>): ParsedFileMetadata | null {
+  let meta: ParsedFileMetadata | null = null;
+  try {
+    meta = parseChunkMetadata(file);
+  } catch (err) {
+    if (isRawStorageRow(file)) return null;
+    throw err instanceof MetadataUnavailableError
+      ? err
+      : new MetadataUnavailableError("This file's chunk index is unreadable.", file?.id);
+  }
+  if (!meta) return null;
+  if (!meta.chunks.length && !isRawStorageRow(file)) {
+    throw new MetadataUnavailableError('This file has no downloadable chunks.', file?.id);
+  }
+  return meta;
+}
+
 function u32le(b: Uint8Array, off: number): number {
   return new DataView(b.buffer, b.byteOffset + off, 4).getUint32(0, true);
 }
@@ -914,7 +942,9 @@ function ensureBucketCorsOnce(): Promise<void> {
 }
 
 export const downloadChunk = async (chunk: ChunkMetadata, _attempt = 0, shareId?: string): Promise<any> => {
-  if (!chunk.repo || !chunk.path) throw new Error(`Invalid chunk metadata for chunk ${chunk.index}`);
+  if (!chunk.path) throw new Error(`Chunk ${chunk.index} has no storage location`);
+  // Older indexes omitted the repo for B2 objects; B2 is the default cluster.
+  const repo = chunk.repo || (chunk.providerId ? chunk.repo : 'b2');
 
   let lastError: Error | null = null;
   for (let attempt = _attempt; attempt <= MAX_RETRIES; attempt++) {
@@ -934,7 +964,7 @@ export const downloadChunk = async (chunk: ChunkMetadata, _attempt = 0, shareId?
       else if (chunk.repo && chunk.repo !== 'b2' && chunk.repo !== 'supabase') {
         const { data, error } = await supabase.functions.invoke('squidcloud-cluster', {
           body: {
-            action: 'download', path: chunk.path, repo: chunk.repo,
+            action: 'download', path: chunk.path, repo: repo!,
             ...(shareId ? { shareId } : { userId: session?.user?.id }),
             nodeId: chunk.accountId ? (chunk.accountId - 1) : undefined
           }
@@ -960,7 +990,7 @@ export const downloadChunk = async (chunk: ChunkMetadata, _attempt = 0, shareId?
       else {
         const { data, error } = await supabase.functions.invoke('squidcloud-cluster', {
           body: {
-            action: 'download', path: chunk.path, repo: chunk.repo,
+            action: 'download', path: chunk.path, repo: repo!,
             clusterId: chunk.clusterId,
             bucket: chunk.bucket,
             ...(shareId ? { shareId } : { userId: session?.user?.id }),
@@ -1043,36 +1073,12 @@ export const downloadFileWithRes54 = async (
   }
   
   progressCallback?.(10, 'preparing');
-  let metadata: Res54FileMetadata;
-  
-  try {
-    const parsedMetadata = Array.isArray(file.tags) && file.tags.length > 0 ? JSON.parse(file.tags[0]) : null;
-    if (parsedMetadata && parsedMetadata.chunks && Array.isArray(parsedMetadata.chunks)) {
-      metadata = parsedMetadata;
-    } else if (parsedMetadata && Array.isArray(parsedMetadata)) {
-      const chunkLocations = parsedMetadata;
-      metadata = {
-        fileName: file.name,
-        fileType: file.type,
-        fileSize: file.size,
-        chunks: chunkLocations.map((loc: any, index: number) => ({
-          index: typeof loc.index === 'number' ? loc.index : index,
-          totalChunks: chunkLocations.length,
-          size: Math.ceil(file.size / chunkLocations.length),
-          offset: index * Math.ceil(file.size / chunkLocations.length),
-          sha256: loc.sha || "",
-          repo: loc.repo || "",
-          path: loc.path || ""
-        })),
-        encryptionKey: file.encryption_key,
-        created: file.created_at,
-        previewAvailable: false
-      };
-    } else {
-      throw new Error("Invalid metadata structure");
-    }
-  } catch (e) {
-    throw new Error("Failed to parse chunk locations");
+  const metadata = resolveMetadataOrRaw(file);
+  if (!metadata) {
+    progressCallback?.(30, 'downloading');
+    const blob = await downloadRawStorageObject(file);
+    progressCallback?.(100, 'complete');
+    return blob;
   }
   
   progressCallback?.(20, 'downloading');
@@ -1317,28 +1323,10 @@ export const downloadFilePreview = async (fileId: string, maxChunks: number = 3,
     return { blob, totalChunks: 1, downloadedChunks: 1, isPartial: false };
   }
 
-  let metadata: Res54FileMetadata;
-  try {
-    const parsedMetadata = Array.isArray(file.tags) && file.tags.length > 0 ? JSON.parse(file.tags[0]) : null;
-    if (parsedMetadata && parsedMetadata.chunks) {
-      metadata = parsedMetadata;
-    } else if (parsedMetadata && Array.isArray(parsedMetadata)) {
-      metadata = {
-        fileName: file.name, fileType: file.type, fileSize: file.size,
-        chunks: parsedMetadata.map((loc: any, index: number) => ({
-          index: typeof loc.index === 'number' ? loc.index : index,
-          totalChunks: parsedMetadata.length,
-          size: Math.ceil(file.size / parsedMetadata.length),
-          offset: index * Math.ceil(file.size / parsedMetadata.length),
-          sha256: loc.sha || '', repo: loc.repo || '', path: loc.path || '',
-        })),
-        encryptionKey: file.encryption_key, created: file.created_at, previewAvailable: false,
-      };
-    } else {
-      throw new Error('Invalid metadata structure');
-    }
-  } catch {
-    throw new Error('Failed to parse chunk metadata');
+  const metadata = resolveMetadataOrRaw(file);
+  if (!metadata) {
+    const blob = await downloadRawStorageObject(file);
+    return { blob, totalChunks: 1, downloadedChunks: 1, isPartial: false };
   }
 
   const isPartial = metadata.chunks.length > maxChunks;
@@ -1379,14 +1367,8 @@ export const downloadV4Preview = async (
       return data as Record<string, any>;
     }))();
   const record = await file;
-  let metadata: Res54FileMetadata;
-  let v4: V4UploadMeta | undefined;
-  try {
-    const parsed = Array.isArray(record?.tags) && record.tags.length > 0
-      ? JSON.parse(record.tags[0]) : null;
-    metadata = parsed as Res54FileMetadata;
-    v4 = parsed?.v4 as V4UploadMeta | undefined;
-  } catch { throw new Error('Failed to parse chunk metadata'); }
+  const metadata = parseChunkMetadata(record);
+  let v4 = metadata?.v4 as V4UploadMeta | undefined;
   if (!metadata?.chunks?.length || !v4?.fileId) throw new Error('File has no v4 preview metadata');
   // Older v4 metadata predates the uploader-id field; the owner id is the
   // next best source for the AAD/HKDF binding.

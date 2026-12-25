@@ -7,7 +7,14 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { Cell } from './FileCells';
 import { useIconTheme } from './file-icons';
-import { ItemContextMenu, type MenuState } from '@/components/ItemContextMenu';
+import { ItemContextMenu, type MenuState, type MenuItem } from '@/components/ItemContextMenu';
+import {
+  FolderOpen, Code2, Download, Share2, FolderInput, Info,
+  MessageSquare, Code, CheckSquare, Square, Trash2, FolderPlus,
+  LayoutGrid, LayoutList, Eye,
+} from '@/lib/icon-map';
+
+const Ico = (Icon: React.FC<{ className?: string }>) => <Icon className="dfx-glyph" />;
 import { FILES_CSS } from './tokens';
 
 /**
@@ -154,17 +161,22 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
       id: file.id,
       title: when ? `${typeLabel(file)}, ${when}` : typeLabel(file),
       items: [
-        { label: 'Open', run: () => onFileClick(file) },
-        { label: 'Open in CbCode', run: () => onOpenFileInCbCode(file) },
-        { label: 'Download', run: () => onFileDownload(file), divider: true },
-        { label: 'Share…', run: () => onFileShare(file) },
-        { label: 'Move to…', run: () => onFileMoveToFolder(file) },
-        { label: 'Get Info', run: () => onViewInfo(file), divider: true },
-        ...(onNotes ? [{ label: 'Notes', run: () => onNotes(file) }] : []),
-        ...(onEmbed ? [{ label: 'Embed…', run: () => onEmbed(file) }] : []),
-        { label: selectedFiles.has(file.id) ? 'Deselect' : 'Select', run: () => onToggleSelect(file.id) },
-        { label: 'Move to Trash', run: () => onFileDelete(file), divider: true },
-      ],
+        { label: 'Open', icon: Ico(Eye), hint: '↵', run: () => onFileClick(file) },
+        { label: 'Open in CbCode', icon: Ico(Code2), run: () => onOpenFileInCbCode(file) },
+        { label: 'Download', icon: Ico(Download), hint: '⌘D', run: () => onFileDownload(file), divider: true },
+        { label: 'Share…', icon: Ico(Share2), run: () => onFileShare(file) },
+        { label: 'Move to…', icon: Ico(FolderInput), run: () => onFileMoveToFolder(file) },
+        { label: 'Get Info', icon: Ico(Info), hint: '⌘I', run: () => onViewInfo(file), divider: true },
+        ...(onNotes ? [{ label: 'Notes', icon: Ico(MessageSquare), run: () => onNotes(file) }] : []),
+        ...(onEmbed ? [{ label: 'Embed…', icon: Ico(Code), run: () => onEmbed(file) }] : []),
+        {
+          label: selectedFiles.has(file.id) ? 'Deselect' : 'Select',
+          icon: Ico(selectedFiles.has(file.id) ? CheckSquare : Square),
+          hint: '⌘click',
+          run: () => onToggleSelect(file.id),
+        },
+        { label: 'Move to Trash', icon: Ico(Trash2), hint: '⌫', tone: 'danger' as const, run: () => onFileDelete(file), divider: true },
+      ] as MenuItem[],
     });
   };
 
@@ -175,12 +187,12 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
       id: folder.id,
       title: when ? `Folder, ${when}` : 'Folder',
       items: [
-        { label: 'Open', run: () => onOpenFolder(folder) },
-        { label: 'Open in CbCode', run: () => onOpenFolderInCbCode(folder) },
-        { label: 'Share…', run: () => onFolderShare(folder), divider: true },
-        { label: 'Move to…', run: () => onFolderMove(folder) },
-        { label: 'Delete', run: () => onFolderDelete(folder), divider: true },
-      ],
+        { label: 'Open', icon: Ico(FolderOpen), hint: '↵', run: () => onOpenFolder(folder) },
+        { label: 'Open in CbCode', icon: Ico(Code2), run: () => onOpenFolderInCbCode(folder) },
+        { label: 'Share…', icon: Ico(Share2), run: () => onFolderShare(folder), divider: true },
+        { label: 'Move to…', icon: Ico(FolderInput), run: () => onFolderMove(folder) },
+        { label: 'Delete', icon: Ico(Trash2), tone: 'danger' as const, run: () => onFolderDelete(folder), divider: true },
+      ] as MenuItem[],
     });
   };
 
@@ -189,9 +201,14 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
       ...point,
       title: 'This folder',
       items: [
-        { label: 'New folder', run: () => onCreateFolder() },
-        { label: list ? 'View as grid' : 'View as list', run: () => setViewMode(list ? 'grid' : 'list') },
-      ],
+        { label: 'New folder', icon: Ico(FolderPlus), hint: '⌘⇧N', run: () => onCreateFolder() },
+        {
+          label: list ? 'View as grid' : 'View as list',
+          icon: Ico(list ? LayoutGrid : LayoutList),
+          hint: '⌘1',
+          run: () => setViewMode(list ? 'grid' : 'list'),
+        },
+      ] as MenuItem[],
     });
   };
 

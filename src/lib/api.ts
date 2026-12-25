@@ -221,19 +221,15 @@ async function uploadFileToS3Storage(
 }
 
 function parseTebiEncryptedMetadata(tags: unknown): TebiEncryptedFileMetadata | null {
-  if (!Array.isArray(tags) || tags.length === 0 || typeof tags[0] !== 'string') {
-    return null;
+  if (!Array.isArray(tags) || tags.length === 0) return null;
+  for (const tag of tags) {
+    if (typeof tag !== 'string') continue;
+    try {
+      const parsed = JSON.parse(tag) as TebiEncryptedFileMetadata;
+      if (parsed?.format === 'tebi_encrypted_v1' && Array.isArray(parsed.chunks)) return parsed;
+    } catch { /* not this tag */ }
   }
-
-  try {
-    const parsed = JSON.parse(tags[0]) as TebiEncryptedFileMetadata;
-    if (parsed?.format !== 'tebi_encrypted_v1' || !Array.isArray(parsed.chunks)) {
-      return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
+  return null;
 }
 
 export interface FileItem {
