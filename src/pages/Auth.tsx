@@ -15,7 +15,7 @@ import { setV4Master } from '@/lib/e2e-v4-session';
 import { getOAuthRedirectUrl, getPasswordRecoveryRedirectUrl } from '@/lib/appLinks';
 import { getClientIp } from '@/lib/clientIp';
 import { emitSignal } from '@/lib/api';
-import SquidLogo from '@/components/ui/SquidLogo';
+import { PixelMark } from '@/pages/Index';
 import { useShake } from '@/hooks/use-shake';
 import {
   AppShell, Ico, useDocTitle,
@@ -27,123 +27,141 @@ const THUMB = { type: 'spring' as const, stiffness: 380, damping: 21, mass: 0.8 
 const TAP = { type: 'spring' as const, stiffness: 600, damping: 16 };
 
 const AUTH_CSS = `
-/* One centred column on the dashboard's near-black. No aside, no marketing
-   column, no competing panels: brand, sheet, form, exit. */
-.ax-root{position:relative;min-height:100vh;background:var(--p-bg,#090b0a);display:flex;
-  flex-direction:column;overflow-x:hidden}
-.ax-root::before{content:"";position:absolute;inset:0;pointer-events:none;z-index:0;
-  background:radial-gradient(52% 38% at 50% -8%,rgba(232,231,225,.06),transparent 72%)}
+/* Auth speaks the landing page's language — black, hairlines, pixel mono,
+   square corners — instead of the dashboard's glass panels. Two columns: a
+   quiet brand rail, and the form on bare black. No card, no shadow, no glow. */
+/* The landing page is square-cornered; squircle.css forces 10px on every
+   input and button, so the auth surface opts out the same way / does. */
+.ax-root *{border-radius:0!important}
+.ax-root .ax-spin{border-radius:50%!important}
 
-.ax-top{position:relative;z-index:2;display:flex;align-items:center;justify-content:center;
-  padding:28px 20px 0}
-.ax-brand{display:inline-flex;align-items:center;gap:9px;color:var(--p-text);text-decoration:none;
-  font-size:13px;font-weight:550;letter-spacing:-.02em}
+.ax-root{min-height:100vh;background:#000;color:#fff;
+  font:400 15px/1.6 'Geist Sans',-apple-system,sans-serif;-webkit-font-smoothing:antialiased}
+.ax-shell{display:grid;grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);min-height:100vh}
 
-.ax-main{position:relative;z-index:1;flex:1;display:grid;place-items:center;padding:32px 20px 56px}
-.ax-card{width:100%;max-width:392px;min-width:0;text-align:center}
-.ax-card-head{display:flex;flex-direction:column;gap:7px;margin-bottom:24px}
-.ax-eyebrow{margin:0;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--p-dim)}
-.ax-h1{margin:0;font-size:24px;font-weight:450;letter-spacing:-.03em;color:var(--p-text);line-height:1.2}
-.ax-sub{margin:0 auto;max-width:34ch;font-size:12.5px;line-height:1.6;color:var(--p-mute)}
+.ax-aside{position:sticky;top:0;display:grid;grid-template-rows:auto 1fr auto;gap:20px;overflow:hidden;
+  max-height:100vh;padding:34px clamp(24px,4vw,54px) 30px;
+  border-inline-end:1px solid rgba(255,255,255,.09)}
+.ax-brand{display:inline-flex;align-items:center;gap:11px;color:#fff;text-decoration:none;
+  font-weight:600;font-size:16px;letter-spacing:-.01em}
+.ax-pitch{align-self:center;position:relative;z-index:1}
+.ax-tag{margin:0;font-family:'Geist Pixel','Geist Mono',monospace;color:#FF571A;font-size:14.5px}
+.ax-claim{margin:14px 0 0;font-family:'Geist Pixel','Geist Mono',monospace;font-weight:400;
+  font-size:clamp(30px,3.3vw,44px);line-height:1.2}
+.ax-line{margin:16px 0 0;max-width:30ch;color:#A6A6A6;font-size:14.5px;line-height:1.65}
+.ax-foot{display:flex;gap:20px;font-family:'Geist Mono',monospace;font-size:11px;
+  letter-spacing:.08em;text-transform:uppercase;color:#6E6E6E}
+.ax-foot a{color:#6E6E6E;text-decoration:none;transition:color .18s}
+.ax-foot a:hover{color:#fff}
 
-/* segmented switch */
-.ax-tabs{position:relative;display:grid;grid-template-columns:1fr 1fr;gap:2px;padding:3px;
-  margin:0 0 20px;border-radius:11px;background:rgba(232,231,225,.04);
-  border:1px solid rgba(232,231,225,.07)}
-.ax-tab{position:relative;min-height:34px;border:0;background:transparent;color:var(--p-mute);
-  font:inherit;font-size:12.5px;border-radius:8px;cursor:pointer;transition:color .16s}
-.ax-tab:hover{color:var(--p-text)}
-.ax-tab[aria-selected="true"]{color:var(--p-text)}
-.ax-tab-thumb{position:absolute;inset:0;border-radius:8px;background:rgba(232,231,225,.09);
-  border:1px solid rgba(232,231,225,.1)}
+.ax-main{display:grid;place-items:center;padding:clamp(34px,5vw,72px) clamp(20px,5vw,72px)}
+.ax-card{width:100%;max-width:392px;min-width:0;text-align:left}
+.ax-card-head{margin-bottom:26px}
+.ax-h1{margin:0;font-family:'Geist Pixel','Geist Mono',monospace;font-weight:400;
+  font-size:clamp(25px,2.5vw,32px);line-height:1.16;letter-spacing:-.01em}
+.ax-sub{margin:10px 0 0;max-width:38ch;color:#A6A6A6;font-size:14px;line-height:1.6}
+.ax-eyebrow{display:none}
 
-/* fields */
-.ax-form{display:flex;flex-direction:column;gap:12px;text-align:left}
-.ax-field{display:flex;flex-direction:column;gap:6px}
-.ax-label{font-size:11.5px;letter-spacing:.01em;color:var(--p-mute)}
-.ax-input{position:relative;display:flex;align-items:center;gap:9px;height:46px;padding:0 12px;
-  border-radius:11px;background:rgba(232,231,225,.035);border:1px solid rgba(232,231,225,.1);
-  transition:border-color .16s,background .16s,box-shadow .16s}
-.ax-input:hover{border-color:rgba(232,231,225,.18)}
-.ax-input:focus-within{border-color:rgba(232,231,225,.42);background:rgba(232,231,225,.06);
-  box-shadow:0 0 0 3px rgba(232,231,225,.07)}
-.ax-input > svg,.ax-input .ax-ico{flex:none;width:15px;height:15px;color:var(--p-dim)}
-.ax-input input{flex:1;min-width:0;height:100%;border:0;outline:none;background:transparent;
-  color:var(--p-text);font:inherit;font-size:13.5px;letter-spacing:-.005em}
-.ax-input input::placeholder{color:var(--p-dim)}
-.ax-input input:-webkit-autofill{-webkit-text-fill-color:var(--p-text);
-  -webkit-box-shadow:0 0 0 1000px #16181a inset;caret-color:var(--p-text)}
+/* tabs — a hairline segment, not a pill */
+.ax-tabs{display:grid;grid-template-columns:1fr 1fr;margin:0 0 26px;
+  border:1px solid rgba(255,255,255,.13)}
+.ax-tab{position:relative;min-height:42px;border:0;background:transparent;color:#A6A6A6;
+  font:inherit;font-size:13.5px;cursor:pointer;transition:color .2s}
+.ax-tab+.ax-tab{border-inline-start:1px solid rgba(255,255,255,.13)}
+.ax-tab:hover{color:#fff}
+.ax-tab[aria-selected="true"]{color:#0A0A0A!important}
+.ax-tab-thumb{position:absolute;inset:0;background:#fff;z-index:0}
+.ax-tab > span:not(.ax-tab-thumb){position:relative;z-index:2}
+
+/* fields — one hairline, one focus ring, nothing nested */
+.ax-form{display:flex;flex-direction:column;gap:18px}
+.ax-field{display:flex;flex-direction:column;gap:8px}
+.ax-label{font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.16em;
+  text-transform:uppercase;color:#8A8A86}
+.ax-input{position:relative;display:flex;align-items:center;gap:10px;height:50px;padding:0 14px;
+  border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.02);
+  transition:border-color .18s,background .18s}
+.ax-input:hover{border-color:rgba(255,255,255,.26)}
+.ax-input:focus-within{border-color:rgba(255,255,255,.55);background:rgba(255,255,255,.045)}
+.ax-input > svg,.ax-input .ax-ico{flex:none;width:15px;height:15px;color:#6E6E6E}
+.ax-input input{flex:1;min-width:0;height:100%;border:0;background:transparent;color:#fff;
+  font:inherit;font-size:14px;letter-spacing:-.005em;
+  outline:none!important;box-shadow:none!important;border-radius:0!important}
+.ax-input input:focus,.ax-input input:focus-visible{outline:none!important;box-shadow:none!important}
+.ax-input input::placeholder{color:#5C5C58}
+.ax-input input:-webkit-autofill{-webkit-text-fill-color:#fff;caret-color:#fff;
+  -webkit-box-shadow:0 0 0 1000px #0A0A0A inset}
 .ax-input.ax-mono input{font-family:'Geist Mono',ui-monospace,monospace;font-size:12.5px;letter-spacing:.01em}
-.ax-hint{margin:1px 0 0;font-size:11px;line-height:1.5;color:var(--p-dim)}
-.ax-eye{display:grid;place-items:center;flex:none;width:26px;height:26px;border:0;border-radius:7px;
-  background:transparent;color:var(--p-dim);cursor:pointer;transition:color .16s,background .16s}
-.ax-eye:hover{color:var(--p-text);background:rgba(232,231,225,.07)}
+.ax-hint{margin:2px 0 0;font-size:11.5px;line-height:1.5;color:#6E6E6E}
+.ax-eye{display:grid;place-items:center;flex:none;width:26px;height:26px;border:0;
+  background:transparent;color:#6E6E6E;cursor:pointer;transition:color .18s}
+.ax-eye:hover{color:#fff}
 
-/* primary + secondary buttons */
-.ax-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;height:46px;
-  margin-top:4px;border:1px solid transparent;border-radius:11px;background:var(--p-text,#f5f4ef);
-  color:#0b0d0c;font:inherit;font-size:13px;font-weight:520;letter-spacing:-.005em;cursor:pointer;
-  transition:opacity .16s,transform .12s,background .16s}
-.ax-btn:hover:not(:disabled){opacity:.9}
+/* primary + secondary */
+.ax-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;width:100%;height:50px;
+  margin-top:6px;border:1px solid transparent;background:#fff;color:#000;font:inherit;
+  font-size:14px;font-weight:500;cursor:pointer;transition:background .18s,border-color .18s,color .18s}
+.ax-btn:hover:not(:disabled){background:#E8E8E8}
 .ax-btn:active:not(:disabled){transform:translateY(1px)}
-.ax-btn:disabled{opacity:.5;cursor:default}
-.ax-btn-ghost{background:rgba(232,231,225,.035);color:var(--p-text);border-color:rgba(232,231,225,.12)}
-.ax-btn-ghost:hover:not(:disabled){background:rgba(232,231,225,.08);opacity:1}
-.ax-spin{width:13px;height:13px;border-radius:50%;border:1.5px solid rgba(0,0,0,.25);
-  border-top-color:#0b0d0c;animation:ax-spin .7s linear infinite}
-.ax-btn-ghost .ax-spin{border-color:rgba(232,231,225,.25);border-top-color:var(--p-text)}
+.ax-btn:disabled{opacity:.45;cursor:default}
+.ax-btn-ghost{background:transparent;color:#fff;border-color:rgba(255,255,255,.14)}
+.ax-btn-ghost:hover:not(:disabled){background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.32)}
+.ax-spin{width:13px;height:13px;border-radius:50%;border:1.5px solid rgba(0,0,0,.22);
+  border-top-color:#000;animation:ax-spin .7s linear infinite}
+.ax-btn-ghost .ax-spin{border-color:rgba(255,255,255,.25);border-top-color:#fff}
 @keyframes ax-spin{to{transform:rotate(360deg)}}
 
-/* oauth */
-.ax-divider{display:flex;align-items:center;gap:12px;margin:20px 0 14px;color:var(--p-dim);
-  font-size:10.5px;letter-spacing:.1em;text-transform:uppercase}
-.ax-divider::before,.ax-divider::after{content:"";flex:1;height:1px;background:rgba(232,231,225,.09)}
+/* provider row */
+.ax-divider{display:flex;align-items:center;gap:12px;margin:26px 0 14px;
+  font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.16em;
+  text-transform:uppercase;color:#6E6E6E}
+.ax-divider::before,.ax-divider::after{content:"";flex:1;height:1px;background:rgba(255,255,255,.1)}
 .ax-oauth{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
-.ax-oauth-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:40px;
-  border-radius:10px;border:1px solid rgba(232,231,225,.1);background:rgba(232,231,225,.03);
-  color:var(--p-text-2,#c9c8c2);font:inherit;font-size:12px;cursor:pointer;
-  transition:background .16s,border-color .16s,color .16s}
-.ax-oauth-btn:hover{background:rgba(232,231,225,.07);border-color:rgba(232,231,225,.2);color:var(--p-text)}
+.ax-oauth-btn{display:inline-flex;align-items:center;justify-content:center;gap:7px;height:44px;
+  border:1px solid rgba(255,255,255,.14);background:transparent;color:#C9C8C2;font:inherit;
+  font-size:12.5px;cursor:pointer;transition:border-color .18s,color .18s,background .18s}
+.ax-oauth-btn:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04);color:#fff}
 .ax-oauth-btn svg{width:15px;height:15px;flex:none}
 
-/* small text actions */
 .ax-link{display:inline-flex;align-items:center;gap:6px;padding:0;border:0;background:none;
-  color:var(--p-mute);font:inherit;font-size:12px;cursor:pointer;transition:color .16s}
-.ax-link:hover{color:var(--p-text)}
-.ax-row-end{display:flex;justify-content:flex-end;margin-top:-2px}
-.ax-passkey{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:40px;
-  margin:0 0 14px;border-radius:10px;border:1px solid rgba(232,231,225,.1);
-  background:rgba(232,231,225,.03);color:var(--p-text-2,#c9c8c2);font:inherit;font-size:12px;
-  cursor:pointer;transition:background .16s,border-color .16s,color .16s}
-.ax-passkey:hover:not(:disabled){background:rgba(232,231,225,.07);border-color:rgba(232,231,225,.2);color:var(--p-text)}
-.ax-passkey:disabled{cursor:default;color:var(--p-dim)}
+  color:#A6A6A6;font:inherit;font-size:12.5px;cursor:pointer;transition:color .18s}
+.ax-link:hover{color:#fff}
+.ax-row-end{display:flex;justify-content:flex-end;margin-top:-4px}
+.ax-passkey{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;height:44px;
+  margin:0 0 16px;border:1px solid rgba(255,255,255,.14);background:transparent;color:#C9C8C2;
+  font:inherit;font-size:12.5px;cursor:pointer;transition:border-color .18s,color .18s,background .18s}
+.ax-passkey:hover:not(:disabled){border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04);color:#fff}
+.ax-passkey:disabled{cursor:default;color:#6E6E6E}
 .ax-breathe{animation:ax-breathe 1.7s ease-in-out infinite}
 @keyframes ax-breathe{0%,100%{opacity:.35}50%{opacity:1}}
 
-.ax-strength{display:flex;align-items:center;gap:8px;margin-top:2px}
+.ax-strength{display:flex;align-items:center;gap:8px;margin-top:4px}
 .ax-strength-bars{display:flex;gap:3px;flex:1}
-.ax-strength-bars i{flex:1;height:3px;border-radius:2px;background:rgba(232,231,225,.12)}
-.ax-strength-bars i.on{background:rgba(232,231,225,.55)}
-.ax-strength-label{font-size:10.5px;color:var(--p-dim);letter-spacing:.04em;text-transform:uppercase}
+.ax-strength-bars i{flex:1;height:2px;background:rgba(255,255,255,.12)}
+.ax-strength-bars i.on{background:rgba(255,255,255,.6)}
+.ax-strength-label{font-family:'Geist Mono',monospace;font-size:10px;color:#6E6E6E;
+  letter-spacing:.1em;text-transform:uppercase}
 
-.ax-banner{display:flex;align-items:flex-start;gap:9px;padding:12px 13px;border-radius:11px;
-  background:rgba(134,195,161,.08);border:1px solid rgba(134,195,161,.22);color:var(--p-text-2,#c9c8c2);
-  font-size:12px;line-height:1.55;text-align:left}
-.ax-banner svg{flex:none;margin-top:1px;color:#86c3a1}
+.ax-banner{display:flex;align-items:flex-start;gap:9px;padding:13px 14px;
+  border:1px solid rgba(255,87,26,.35);background:rgba(255,87,26,.07);color:#E8E7E1;
+  font-size:12.5px;line-height:1.55;text-align:left}
+.ax-banner svg{flex:none;margin-top:1px;color:#FF571A}
 
-.ax-legal{margin:20px 0 0;text-align:center;font-size:11px;color:var(--p-dim);line-height:1.6}
-.ax-legal a{color:var(--p-mute);text-decoration:none;transition:color .16s}
-.ax-legal a:hover{color:var(--p-text)}
+.ax-legal{margin:22px 0 0;font-size:11.5px;color:#6E6E6E;line-height:1.6}
+.ax-legal a{color:#A6A6A6;text-decoration:none;transition:color .18s}
+.ax-legal a:hover{color:#fff}
 
-.ax-foot{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;
-  gap:14px;padding:0 20px 26px;font-size:11px;color:var(--p-dim)}
-.ax-foot a{color:var(--p-dim);text-decoration:none;transition:color .16s}
-.ax-foot a:hover{color:var(--p-text)}
-
-@media(max-width:480px){
-  .ax-top{padding-top:22px}
-  .ax-main{padding:24px 16px 40px}
-  .ax-oauth{grid-template-columns:1fr}
+@media(max-width:900px){
+  .ax-shell{grid-template-columns:1fr}
+  .ax-aside{border-inline-end:0;border-bottom:1px solid rgba(255,255,255,.09);
+    padding:22px 20px 24px;gap:16px}
+  .ax-pitch{margin-top:2px}
+  .ax-claim{font-size:26px}
+  .ax-claim br{display:none}
+  .ax-tree{display:none}
+  .ax-tag,.ax-line{display:none}
+  .ax-foot{margin-top:6px}
+  .ax-main{padding:28px 20px 54px}
 }
 `;
 
@@ -469,16 +487,30 @@ const Auth = () => {
       <style>{AUTH_CSS}</style>
       <INKModal isOpen={isINKOpen} onClose={closeINK} />
 
-      <div className="prem ax-root">
-        <header className="ax-top">
-          <Link to="/" className="ax-brand" aria-label="SquidCloud home">
-            <SquidLogo size={18} mono />
-            <span>SquidCloud</span>
-          </Link>
-        </header>
+      <div className="ax-root">
+        <div className="ax-shell">
+          <aside className="ax-aside">
+            <Link to="/" className="ax-brand" aria-label="SquidCloud home">
+              <PixelMark size={26} />
+              <b>SquidCloud</b>
+            </Link>
 
-        <main className="ax-main">
-          <section className="ax-card">
+            <div className="ax-pitch">
+              <p className="ax-tag">// zero-knowledge vault //</p>
+              <h2 className="ax-claim">Your files,<br />only yours.</h2>
+              <p className="ax-line">Sealed on your device before anything moves. We never hold the key.</p>
+            </div>
+
+
+            <footer className="ax-foot">
+              <Link to="/pricing">Pricing</Link>
+              <Link to="/help/docs">Docs</Link>
+              <Link to="/support">Support</Link>
+            </footer>
+          </aside>
+
+          <main className="ax-main">
+            <section className="ax-card">
             <AnimatePresence mode="wait" initial={false}>
               {view === 'reset' && (
                 <motion.div key="reset" {...viewAnim} transition={{ duration: reduce ? 0.01 : 0.18 }}>
@@ -703,14 +735,9 @@ const Auth = () => {
                 </motion.div>
               )}
             </AnimatePresence>
-          </section>
-        </main>
-
-        <footer className="ax-foot">
-          <Link to="/pricing">Pricing</Link>
-          <Link to="/help/docs">Docs</Link>
-          <Link to="/support">Support</Link>
-        </footer>
+            </section>
+          </main>
+        </div>
       </div>
     </AppShell>
   );

@@ -7,7 +7,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useBYOK } from '@/hooks/use-byok';
 import { useToast } from '@/hooks/use-toast';
 import { registerPasskey, isPasskeyAvailable } from '@/lib/webauthn';
-import SquidLogo from '@/components/ui/SquidLogo';
+import { PixelMark } from '@/pages/Index';
 import {
   User, Mail, Key, Shield, Check, ChevronRight, Upload,
   Fingerprint, Lock,
@@ -268,6 +268,60 @@ const OB_CSS = `
   .ob-pulse { animation: none !important; }
   .ob-draw-check { stroke-dashoffset: 0; animation: none; }
 }
+
+/* ── Landing vocabulary ─────────────────────────────────────────────────────
+   Same surface as /, /pricing and /auth: pure black, hairlines, square
+   corners, pixel-mono headings. Rounded app-shell controls are squared off so
+   the wizard reads as part of the public site rather than the dashboard. */
+.ob-root{background:#000;color:#fff;min-height:100vh;
+  --ob-bg:#000;--ob-surface:#0A0A0A;--ob-surface-2:#0A0A0A;--ob-ink:#fff;
+  --ob-ash:#A6A6A6;--ob-dim:#6E6E6E;--ob-line:rgba(255,255,255,.12);
+  --ob-line-strong:rgba(255,255,255,.2)}
+.ob-root *{border-radius:0!important}
+.ob-root em,.ob-root i{font-style:normal;color:#FF571A}
+.ob-serif{font-family:'Geist Pixel','Geist Mono',monospace!important;font-weight:400!important;letter-spacing:0!important}
+.ob-mono{font-family:'Geist Mono',ui-monospace,monospace!important;letter-spacing:.14em!important}
+.ob-field{background:rgba(255,255,255,.02)!important;border-color:rgba(255,255,255,.14)!important}
+.ob-field:focus{border-color:rgba(255,255,255,.55)!important;box-shadow:none!important;
+  background:rgba(255,255,255,.045)!important}
+
+.ob-top{position:sticky;top:0;z-index:30;display:flex;align-items:center;gap:20px;height:64px;
+  padding:0 clamp(16px,4vw,40px);background:rgba(0,0,0,.88);
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);
+  border-bottom:1px solid rgba(255,255,255,.09)}
+.ob-brand{display:inline-flex;align-items:center;gap:10px;font-weight:600;font-size:15.5px;letter-spacing:-.01em}
+.ob-rail{display:flex;gap:2px;margin-inline:auto}
+.ob-step{display:inline-flex;align-items:center;gap:8px;height:34px;padding:0 12px;
+  border:1px solid transparent;background:transparent;color:#A6A6A6;font:inherit;font-size:12.5px;
+  cursor:pointer;transition:color .18s,border-color .18s,background .18s}
+.ob-step:hover:not(:disabled){color:#fff;border-color:rgba(255,255,255,.16)}
+.ob-step:disabled{color:#4E4E4A;cursor:default}
+.ob-step.on{background:#fff;color:#000!important}
+.ob-step.on .ob-step-code,.ob-step.on .ob-step-name{color:#000!important}
+.ob-step.done{color:#C9C8C2}
+.ob-step-code{font-family:'Geist Mono',monospace;font-size:10px;letter-spacing:.1em;opacity:.75}
+.ob-count{font-family:'Geist Mono',monospace;font-size:11.5px;letter-spacing:.1em;color:#6E6E6E}
+.ob-count b{color:#fff;font-weight:400}
+.ob-beam{height:1px;background:rgba(255,255,255,.08)}
+.ob-beam-fill{height:100%;background:#FF571A}
+
+.ob-main{display:flex;justify-content:center;padding:clamp(28px,5vw,60px) clamp(18px,5vw,40px) 80px}
+.ob-col{width:100%;max-width:620px}
+.ob-actions{display:flex;align-items:center;justify-content:space-between;gap:14px;
+  margin-top:40px;padding-top:22px;border-top:1px solid rgba(255,255,255,.09)}
+.ob-actions-l{display:flex;align-items:center;gap:14px}
+.ob-actions-r{margin-inline-start:auto}
+.ob-btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;height:46px;padding:0 20px;
+  border:1px solid transparent;font:inherit;font-size:13.5px;font-weight:500;cursor:pointer;
+  transition:background .18s,border-color .18s,color .18s}
+.ob-btn-w{background:#fff;color:#000}
+.ob-btn-w:hover:not(:disabled){background:#E8E8E8}
+.ob-btn-w:disabled{opacity:.32;cursor:not-allowed}
+.ob-btn-g{background:transparent;color:#fff;border-color:rgba(255,255,255,.14)}
+.ob-btn-g:hover{background:rgba(255,255,255,.06);border-color:rgba(255,255,255,.32)}
+.ob-skip{border:0;background:none;padding:0;color:#6E6E6E;font:inherit;font-size:12.5px;cursor:pointer}
+.ob-skip:hover{color:#fff}
+@media(max-width:820px){.ob-rail{display:none}}
 `;
 
 /* ── Loading Sequence ──────────────────────────────────────────────── */
@@ -291,7 +345,7 @@ function LoadingScreen() {
         <div className="relative z-10 flex flex-col items-center gap-6">
           <div className="relative flex items-center justify-center w-16 h-16 border border-[rgba(232,231,225,0.14)] rounded-full bg-[#121514]">
             <div className="ob-pulse">
-              <SquidLogo size={30} />
+              <PixelMark size={30} />
             </div>
             <span className="absolute -top-1 -right-1 w-2 h-2 rounded-full bg-[#e8e7e1]" aria-hidden="true" />
           </div>
@@ -1457,256 +1511,157 @@ export default function OnboardingSetup() {
 
   return (
     <MotionConfig reducedMotion="user">
-      <div className="ob-root min-h-screen w-full relative overflow-x-hidden flex flex-col">
+      <div className="ob-root">
         <style>{OB_CSS}</style>
         <style>{PREMIUM_SURFACE}</style>
-        <div className="ob-grid-bg fixed inset-0 pointer-events-none opacity-65" aria-hidden="true" />
-        <div className="ob-lamp fixed inset-0 pointer-events-none" aria-hidden="true" />
 
-        {/* Persistent Top Architectural Header */}
-        <header className="relative z-20 border-b border-[rgba(232,231,225,0.09)] bg-[#050506]/85 backdrop-blur-md">
-          <div className="max-w-[1220px] mx-auto px-5 sm:px-8 h-16 flex items-center justify-between gap-4">
-            <div className="flex items-center gap-3">
-              <SquidLogo size={24} mono />
-              <span className="font-semibold text-[15px] tracking-tight text-[#e8e7e1]">
-                SquidCloud
-              </span>
-              <span className="hidden sm:inline-block h-3.5 w-px bg-[rgba(232,231,225,0.16)]" aria-hidden="true" />
-              <span className="hidden sm:inline-block ob-mono text-[11px] uppercase tracking-[0.16em] text-[#8d8f89]">
-                Vault Initialization
-              </span>
-            </div>
+        <header className="ob-top">
+          <span className="ob-brand">
+            <PixelMark size={22} />
+            <b>SquidCloud</b>
+          </span>
 
-            {/* Interactive Chapter Rail */}
-            <nav aria-label="Onboarding chapters" className="hidden md:flex items-center gap-1">
-              {STEPS.map(item => {
-                const isActive = step === item.id;
-                const isDone = step > item.id;
-                const canJump = item.id <= highestAllowedStep && !celebrating;
-                return (
-                  <button
-                    key={item.id}
-                    type="button"
-                    disabled={!canJump}
-                    onClick={() => canJump && goStep(item.id)}
-                    aria-current={isActive ? 'step' : undefined}
-                    className={cn(
-                      'flex items-center gap-2 px-3 py-1.5 rounded-full text-xs transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#e8e7e1]',
-                      isActive
-                        ? 'bg-[rgba(232,231,225,0.08)] text-[#e8e7e1]'
-                        : isDone
-                          ? 'text-[#b6b7b0] hover:text-[#e8e7e1]'
-                          : 'text-[#8d8f89]/70 cursor-not-allowed'
-                    )}
-                  >
-                    <span
-                      className={cn(
-                        'ob-mono text-[10px]',
-                        isActive ? 'text-[#e8e7e1]' : isDone ? 'text-[#4ADE80]' : 'text-[#8d8f89]'
-                      )}
-                    >
-                      {isDone ? '✓' : item.code}
-                    </span>
-                    <span className="font-medium">{item.name}</span>
-                  </button>
-                );
-              })}
-            </nav>
+          <nav aria-label="Onboarding steps" className="ob-rail">
+            {STEPS.map((item) => {
+              const isActive = step === item.id;
+              const isDone = step > item.id;
+              const canJump = item.id <= highestAllowedStep && !celebrating;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  disabled={!canJump}
+                  onClick={() => canJump && goStep(item.id)}
+                  aria-current={isActive ? 'step' : undefined}
+                  className={cn('ob-step', isActive && 'on', isDone && 'done')}
+                >
+                  <span className="ob-step-code">{isDone ? '✓' : item.code}</span>
+                  <span className="ob-step-name">{item.name}</span>
+                </button>
+              );
+            })}
+          </nav>
 
-            <div className="ob-mono text-[11px] text-[#8d8f89]" aria-live="polite">
-              <span className="text-[#e8e7e1]">0{step}</span> / 04
-            </div>
-          </div>
-
-          {/* Crisp Hairline Progress Beam */}
-          <div className="h-[2px] w-full bg-[rgba(232,231,225,0.06)]">
-            <motion.div
-              className="h-full bg-[#e8e7e1]"
-              initial={false}
-              animate={{ width: `${(step / 4) * 100}%` }}
-              transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
-            />
-          </div>
+          <span className="ob-count"><b>0{step}</b> / 04</span>
         </header>
 
-        {/* Main Asymmetric Two-Column Stage */}
-        <main className="relative z-10 flex-1 flex items-center">
-          <div className="w-full max-w-[1220px] mx-auto px-5 sm:px-8 py-8 sm:py-12 lg:py-14">
-            {/* Compact Mobile/Tablet Live Status Strip */}
-            <div className="lg:hidden mb-7 flex items-center justify-between gap-3 px-4 py-3 rounded-md border border-[rgba(232,231,225,0.1)] bg-[#121514]/90">
-              <div className="flex items-center gap-3 min-w-0">
-                <div className="w-8 h-8 rounded-full overflow-hidden border border-[rgba(232,231,225,0.18)] bg-[#141418] flex items-center justify-center shrink-0">
-                  {profileForm.photo ? (
-                    <img src={profileForm.photo} alt="" className="w-full h-full object-cover" />
-                  ) : (
-                    <Shield className="w-3.5 h-3.5 text-[#e8e7e1]" />
-                  )}
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-medium text-[#e8e7e1] truncate">
-                    {workspaceName.trim() || profileForm.username.trim() || 'New SquidCloud Vault'}
-                  </p>
-                  <p className="ob-mono text-[10px] text-[#8d8f89] truncate">
-                    AES-256-GCM · {1 + (hasPasskey ? 1 : 0) + (byokEnabled ? 1 : 0)}/3 defense layers
-                  </p>
-                </div>
+        <div className="ob-beam">
+          <motion.div
+            className="ob-beam-fill"
+            initial={false}
+            animate={{ width: `${(step / 4) * 100}%` }}
+            transition={{ duration: 0.45, ease: [0.16, 1, 0.3, 1] }}
+          />
+        </div>
+
+        <main className="ob-main">
+          <div className="ob-col">
+            <AnimatePresence mode="wait" initial={false} custom={dir}>
+              <motion.div
+                key={step}
+                custom={dir}
+                initial={{ opacity: 0, y: 14 * dir }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -12 * dir }}
+                transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
+              >
+                {step === 1 && (
+                  <ProfileStep
+                    form={profileForm}
+                    onChange={setProfileForm}
+                    onPhotoChange={b64 => setProfileForm(p => ({ ...p, photo: b64 }))}
+                  />
+                )}
+
+                {step === 2 && (
+                  <WorkspaceStep
+                    workspaceName={workspaceName}
+                    setWorkspaceName={setWorkspaceName}
+                    provider={provider}
+                    setProvider={setProvider}
+                  />
+                )}
+
+                {step === 3 && (
+                  <SecurityStep
+                    passkeyAvailable={passkeyAvailable}
+                    hasPasskey={hasPasskey}
+                    isCheckingPasskey={isCheckingPasskey}
+                    onPasskeySetup={handleRegisterPasskey}
+                    byokEnabled={byokEnabled}
+                    onOpenBYOK={() => setShowBYOKDialog(true)}
+                    passkeyLoading={passkeyLoading}
+                    byokLoading={byokLoading}
+                  />
+                )}
+
+                {isSummary && (
+                  <SummarySection
+                    form={profileForm}
+                    workspaceName={workspaceName}
+                    provider={provider}
+                    hasPasskey={hasPasskey}
+                    byokEnabled={byokEnabled}
+                    onJumpStep={goStep}
+                  />
+                )}
+              </motion.div>
+            </AnimatePresence>
+
+            <div className="ob-actions">
+              <div className="ob-actions-l">
+                {step > 1 && !celebrating && (
+                  <button type="button" className="ob-btn ob-btn-g" onClick={() => goStep(step - 1)}>
+                    <ArrowLeftIcon className="w-4 h-4" />
+                    Back
+                  </button>
+                )}
+                {step === 3 && (
+                  <button type="button" className="ob-skip" onClick={() => goStep(4)}>
+                    Skip for now
+                  </button>
+                )}
               </div>
-              <span className="ob-mono text-[10px] uppercase tracking-wider text-[#e8e7e1] shrink-0">
-                {STEPS[step - 1].name}
-              </span>
-            </div>
 
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 xl:gap-14 items-start">
-              {/* Left Stage: Active Ritual Form */}
-              <div className="lg:col-span-7 flex flex-col justify-between min-h-[480px]">
-                <div>
-                  <AnimatePresence mode="wait" initial={false} custom={dir}>
-                    <motion.div
-                      key={step}
-                      custom={dir}
-                      initial={{ opacity: 0, y: 14 * dir }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -12 * dir }}
-                      transition={{ duration: 0.34, ease: [0.16, 1, 0.3, 1] }}
-                    >
-                      {step === 1 && (
-                        <ProfileStep
-                          form={profileForm}
-                          onChange={setProfileForm}
-                          onPhotoChange={b64 => setProfileForm(p => ({ ...p, photo: b64 }))}
-                        />
-                      )}
-
-                      {step === 2 && (
-                        <WorkspaceStep
-                          workspaceName={workspaceName}
-                          setWorkspaceName={setWorkspaceName}
-                          provider={provider}
-                          setProvider={setProvider}
-                        />
-                      )}
-
-                      {step === 3 && (
-                        <SecurityStep
-                          passkeyAvailable={passkeyAvailable}
-                          hasPasskey={hasPasskey}
-                          isCheckingPasskey={isCheckingPasskey}
-                          onPasskeySetup={handleRegisterPasskey}
-                          byokEnabled={byokEnabled}
-                          onOpenBYOK={() => setShowBYOKDialog(true)}
-                          passkeyLoading={passkeyLoading}
-                          byokLoading={byokLoading}
-                        />
-                      )}
-
-                      {isSummary && (
-                        <SummarySection
-                          form={profileForm}
-                          workspaceName={workspaceName}
-                          provider={provider}
-                          hasPasskey={hasPasskey}
-                          byokEnabled={byokEnabled}
-                          onJumpStep={goStep}
-                        />
-                      )}
-                    </motion.div>
-                  </AnimatePresence>
-                </div>
-
-                {/* Action Dock */}
-                <div className="mt-10 pt-6 border-t border-[rgba(232,231,225,0.09)] flex flex-wrap items-center justify-between gap-4">
-                  <div className="flex items-center gap-3">
-                    {step > 1 && !celebrating && (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        onClick={() => goStep(step - 1)}
-                        className="ob-btn-ghost h-11 px-5 text-sm"
-                      >
-                        <ArrowLeftIcon className="w-4 h-4 mr-1.5" />
-                        Back
-                      </Button>
-                    )}
-
-                    {step === 3 && (
-                      <button
-                        type="button"
-                        onClick={() => goStep(4)}
-                        className="text-xs text-[#8d8f89] hover:text-[#e8e7e1] transition-colors px-2 py-1 focus-visible:outline-none focus-visible:underline"
-                      >
-                        Skip for now
-                      </button>
-                    )}
-                  </div>
-
-                  <div className="flex items-center gap-4 ml-auto">
-                    {step < 4 && (
-                      <span className="hidden sm:inline-flex items-center gap-1.5 text-[11px] text-[#8d8f89]">
-                        Press <kbd className="ob-kbd ob-kbd-gold">↵</kbd>
-                      </span>
-                    )}
-
-                    {step < 4 ? (
-                      <Button
-                        type="button"
-                        onClick={() => goStep(step + 1)}
-                        disabled={!canContinueStep()}
-                        className="ob-btn-primary h-11 px-7 text-sm disabled:opacity-30 disabled:cursor-not-allowed"
-                      >
-                        Continue
-                        <ChevronRight className="w-4 h-4 ml-1" />
-                      </Button>
+              <div className="ob-actions-r">
+                {step < 4 ? (
+                  <button
+                    type="button"
+                    className="ob-btn ob-btn-w"
+                    onClick={() => goStep(step + 1)}
+                    disabled={!canContinueStep()}
+                  >
+                    Continue
+                    <ChevronRight className="w-4 h-4" />
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="ob-btn ob-btn-w"
+                    onClick={handleComplete}
+                    disabled={saving || celebrating}
+                  >
+                    {saving ? (
+                      <>
+                        <Loader2 className="w-4 h-4 animate-spin" />
+                        Sealing vault…
+                      </>
+                    ) : celebrating ? (
+                      <>
+                        <svg viewBox="0 0 24 24" className="w-4 h-4" fill="none" stroke="currentColor"
+                          strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <polyline points="4 12.5 9.5 18 20 6.5" className="ob-draw-check" />
+                        </svg>
+                        Vault ready
+                      </>
                     ) : (
-                      <Button
-                        type="button"
-                        onClick={handleComplete}
-                        disabled={saving || celebrating}
-                        className="ob-btn-primary h-11 px-8 text-sm disabled:opacity-85"
-                      >
-                        {saving ? (
-                          <>
-                            <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                            Sealing vault…
-                          </>
-                        ) : celebrating ? (
-                          <span className="inline-flex items-center">
-                            <svg
-                              viewBox="0 0 24 24"
-                              className="w-4 h-4 mr-2"
-                              fill="none"
-                              stroke="currentColor"
-                              strokeWidth="2.5"
-                              strokeLinecap="round"
-                              strokeLinejoin="round"
-                              aria-hidden="true"
-                            >
-                              <polyline points="4 12.5 9.5 18 20 6.5" className="ob-draw-check" />
-                            </svg>
-                            Vault Ready
-                          </span>
-                        ) : (
-                          <>
-                            Enter Your Vault
-                            <ChevronRight className="w-4 h-4 ml-1" />
-                          </>
-                        )}
-                      </Button>
+                      <>
+                        Enter your vault
+                        <ChevronRight className="w-4 h-4" />
+                      </>
                     )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Right Stage: Live Cryptographic Specimen */}
-              <div className="hidden lg:block lg:col-span-5 sticky top-24">
-                <VaultSpecimen
-                  step={step}
-                  form={profileForm}
-                  workspaceName={workspaceName}
-                  provider={provider}
-                  hasPasskey={hasPasskey}
-                  byokEnabled={byokEnabled}
-                  celebrating={celebrating}
-                />
+                  </button>
+                )}
               </div>
             </div>
           </div>

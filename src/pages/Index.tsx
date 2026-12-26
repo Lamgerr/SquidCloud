@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import '@fontsource/geist-pixel/400.css';
 import { useAuth } from '@/contexts/AuthContext';
@@ -277,7 +277,7 @@ const CSS = `
 .jp footer ul{list-style:none;display:grid;gap:12px}
 .jp footer a{color:var(--mute);text-decoration:none;font-size:14.5px}
 .jp footer a:hover{color:var(--ink)}
-.jp .foot-tree{border:1px solid var(--line2);padding:16px;position:relative}
+.jp .foot-tree{padding:0;position:relative}
 .jp .foot-tree .ft-top{display:flex;justify-content:flex-end;gap:18px;font-family:'Geist Mono',monospace;font-size:11px;color:var(--mute);margin-bottom:8px}
 .jp .foot-tree .ft-cap{font-family:'Geist Mono',monospace;font-size:11px;color:var(--faint);margin-top:8px;text-align:right}
 .jp .foot-base{display:flex;flex-wrap:wrap;gap:16px;align-items:baseline;font-family:'Geist Mono',monospace;font-size:12px;color:var(--faint);border-top:1px solid var(--line2);padding:24px 0 30px;margin-top:8px}
@@ -298,8 +298,59 @@ const CSS = `
 .jp .srow .no{font-family:'Geist Mono',monospace;font-size:13px;color:var(--brand)}
 .jp .srow .t{font-weight:600;font-size:19px;letter-spacing:-.01em}
 .jp .srow .d{color:var(--mute);font-size:15.5px;line-height:1.7}
+/* ── hero stage ────────────────────────────────────────────────────────────
+   The tree sits in a shallow 3D room: a floor grid gives it a ground plane,
+   a heat glow reads as depth behind it, chips float in front at different z,
+   and the pointer tilts the whole box a few degrees. One rAF writes two CSS
+   variables; nothing re-renders. */
+.jp .hero{padding:40px 0 0}
+.jp .hero-grid{grid-template-columns:1fr 1.08fr;gap:24px;align-items:center}
+.jp .stage{position:relative;--mx:0;--my:0;--sc:0;display:grid;place-items:center;
+  min-height:clamp(340px,40vw,510px);perspective:1500px;perspective-origin:50% 42%}
+.jp .stage-3d{position:relative;width:116%;margin-inline-end:-8%;transform-style:preserve-3d;
+  transform:rotateX(calc(var(--my) * -4.5deg + var(--sc) * 6deg)) rotateY(calc(var(--mx) * 7deg)) translateY(calc(var(--sc) * 18px));
+  transition:transform .55s cubic-bezier(.22,1,.36,1);will-change:transform}
+.jp .stage-tree{position:relative;z-index:2;transform:translate3d(0,0,70px)}
+.jp .stage-glow{position:absolute;inset:10% 6% 22%;z-index:0;
+  background:radial-gradient(closest-side,rgba(255,87,26,.22),rgba(255,87,26,.06) 58%,transparent 78%);
+  transform:translate3d(calc(var(--mx) * -20px),calc(var(--my) * -14px),-70px);pointer-events:none}
+.jp .stage-floor{position:absolute;left:-8%;right:-8%;bottom:-2%;height:46%;z-index:1;pointer-events:none;
+  background-image:linear-gradient(rgba(255,255,255,.1) 1px,transparent 1px),linear-gradient(90deg,rgba(255,255,255,.07) 1px,transparent 1px);
+  background-size:74px 37px;transform:perspective(420px) rotateX(66deg);transform-origin:50% 100%;
+  -webkit-mask-image:linear-gradient(transparent,#000 58%);mask-image:linear-gradient(transparent,#000 58%);opacity:.5}
+.jp .stage-chip{position:absolute;z-index:3;display:inline-flex;align-items:center;gap:7px;padding:7px 10px;
+  border:1px solid var(--line);background:rgba(9,9,9,.74);color:var(--mute);
+  font-family:'Geist Mono',monospace;font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;
+  animation:stage-float 9s ease-in-out infinite;will-change:margin-top}
+.jp .stage-chip::before{content:'';width:6px;height:6px;background:var(--brand);flex:none}
+.jp .stage-chip.c1{left:2%;top:18%;transform:translate3d(calc(var(--mx) * 26px),calc(var(--my) * 18px),120px);animation-delay:-1s}
+.jp .stage-chip.c2{right:1%;top:36%;transform:translate3d(calc(var(--mx) * 42px),calc(var(--my) * 26px),170px);animation-delay:-3.5s}
+.jp .stage-chip.c3{right:4%;bottom:14%;transform:translate3d(calc(var(--mx) * 16px),calc(var(--my) * 11px),90px);animation-delay:-6s}
+@keyframes stage-float{0%,100%{margin-top:0}50%{margin-top:-9px}}
+
+/* one hairline row instead of six boxed cells */
+.jp .facts{display:flex;flex-wrap:wrap;margin-top:clamp(40px,6vw,72px);border-block:1px solid var(--line2)}
+.jp .facts span{flex:1 1 190px;display:flex;align-items:baseline;gap:9px;padding:20px 2px;font-size:13.5px;color:var(--mute)}
+.jp .facts span+span{border-inline-start:1px solid var(--line2);padding-inline-start:22px}
+.jp .facts b{font-family:'Geist Pixel','Geist Mono',monospace;font-weight:400;font-size:21px;color:var(--ink)}
+
+/* section rhythm: one number, applied everywhere */
+.jp .secwrap{padding:clamp(72px,9vw,120px) 0 0}
+.jp .sectitle{max-width:22ch}
+.jp .lede{max-width:52ch}
+.jp .steps{grid-template-columns:repeat(3,1fr);gap:0;margin-top:56px;border-top:1px solid var(--line)}
+.jp .step{border:0;background:none;padding:28px 32px 0 0}
+.jp .step+.step{border-inline-start:1px solid var(--line2);padding-inline-start:32px}
+.jp .step h3{font-size:20px;margin:12px 0 8px}
+.jp .step p{max-width:34ch}
+.jp .srow{grid-template-columns:52px 1fr 1.35fr;gap:20px;padding:22px 0}
+.jp .slab{margin-top:clamp(72px,9vw,112px);padding:clamp(56px,7vw,88px) 0}
+
 @media (max-width:980px){
-  .jp .steps{grid-template-columns:1fr}
+  .jp .steps{grid-template-columns:1fr;border-top:0}
+  .jp .step{padding:24px 0 0;border-top:1px solid var(--line)}
+  .jp .step+.step{border-inline-start:0;padding-inline-start:0}
+  .jp .facts span+span{border-inline-start:0}
   .jp .srow{grid-template-columns:44px 1fr}
   .jp .srow .d{grid-column:2}
   .jp .feat-grid,.jp .uc-grid,.jp .decay,.jp .whyrag{grid-template-columns:1fr}
@@ -312,7 +363,11 @@ const CSS = `
   .jp .bench-row{grid-template-columns:1.2fr 1fr 1fr}
   .jp .bench-row>div:last-child{display:none}
   .jp .foot-grid{grid-template-columns:1fr 1fr}
-  .jp .hero-grid{grid-template-columns:1fr;gap:34px}
+  .jp .hero-grid{grid-template-columns:1fr;gap:20px}
+  .jp .stage{min-height:300px}
+  .jp .stage-chip{display:none}
+  .jp .stage-3d{width:104%;margin-inline-end:-2%}
+  .jp .stage-chip.c2{right:0}
   .jp .tree-bg{width:100%;margin-inline-end:0}
   .jp .nlinks a{display:none}
   .jp .tree-tag{display:none}
@@ -362,46 +417,7 @@ const CMP_ROWS: [string, string][] = [
   ['You rent access; they keep the keys', 'Your key, your storage, your rules (BYOK)'],
 ];
 
-const USE_CASES: { name: string; withIt: string; withoutIt: string }[] = [
-  {
-    name: 'Privacy-First Teams',
-    withIt: 'Builds a sealed archive of files, threads, and decisions so you always know exactly what exists — and who can open it.',
-    withoutIt: 'Files sit readable across drives and inboxes, copy by copy — missing the thread, the key, and the whole picture.',
-  },
-  {
-    name: 'Regulated Teams',
-    withIt: 'Client files stay sealed under your own key, so retention and access rules are enforced by cryptography instead of a policy page.',
-    withoutIt: 'Compliance rests on promises. One support export or legal request reaches every file you hold.',
-  },
-  {
-    name: 'Creators & Studios',
-    withIt: 'Master files stay encrypted until your device opens them; clients receive links that expire instead of permanent copies.',
-    withoutIt: 'Unreleased work sits in shared folders — one screenshot or forwarded link away from leaking early.',
-  },
-  {
-    name: 'Families & Estates',
-    withIt: 'One sealed vault for documents, photos, and passwords, shared with the people you choose and revocable when circumstances change.',
-    withoutIt: 'Records scatter across old drives and dead accounts. The people left behind cannot find them, let alone open them.',
-  },
-  {
-    name: 'Developers',
-    withIt: 'The same vault from CLI, API, and SDK: encrypt on the client, store ciphertext, rotate keys without re-uploading a byte.',
-    withoutIt: 'Plaintext in a bucket means writing your own crypto — or accepting that somebody else can read every object.',
-  },
-];
 
-const BENCH_ROWS: [string, string, string, string][] = [
-  ['Files readable by provider', '0%', '100%', '100%'],
-  ['Keys held by provider', '0%', '100%', '100%'],
-  ['Breach exposes your files', '0%', '100%', '100%'],
-  ['Revocation stops access', '100%', 'Partial', 'None'],
-];
-const BENCH_BARS: [string, string, string][] = [
-  ['1%', '100%', '100%'],
-  ['1%', '100%', '100%'],
-  ['1%', '100%', '100%'],
-  ['100%', '45%', '5%'],
-];
 
 const FAQS = [
   {
@@ -421,8 +437,6 @@ const FAQS = [
     a: 'Yes. SquidCloud is free and open source, with unlimited storage. Paid plans only raise limits — bigger files, more uploads a day, more API tokens, faster queues. Privacy is never paywalled.',
   },
 ];
-
-const HEXMARK = ['.XXX.', 'XXXXX', 'XX.XX', 'X.X.X', 'XX.XX', 'XXXXX', '.XXX.'];
 
 export function PixelMark({ size = 26, color = '#fff' }: { size?: number; color?: string }) {
   return (
@@ -775,7 +789,7 @@ export function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: numb
 export default function Index() {
   const { user } = useAuth();
   const [billing, setBilling] = useState<Billing>('monthly');
-  const [useCase, setUseCase] = useState(0);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const to = user ? '/dashboard' : '/auth?tab=signup';
 
   useEffect(() => {
@@ -792,6 +806,46 @@ export default function Index() {
     );
     els.forEach((el) => io.observe(el));
     return () => io.disconnect();
+  }, []);
+
+  // Pointer drives the hero stage: two CSS vars, one rAF, no React renders.
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    let frame = 0;
+    let x = 0;
+    let y = 0;
+    const paint = () => {
+      frame = 0;
+      el.style.setProperty('--mx', x.toFixed(3));
+      el.style.setProperty('--my', y.toFixed(3));
+    };
+    const queue = () => {
+      if (!frame) frame = requestAnimationFrame(paint);
+    };
+    const onMove = (e: PointerEvent) => {
+      const r = el.getBoundingClientRect();
+      x = ((e.clientX - r.left) / r.width - 0.5) * 2;
+      y = ((e.clientY - r.top) / r.height - 0.5) * 2;
+      queue();
+    };
+    const onScroll = () => {
+      el.style.setProperty('--sc', Math.min(1, window.scrollY / 560).toFixed(3));
+    };
+    const onLeave = () => {
+      x = 0;
+      y = 0;
+      queue();
+    };
+    el.addEventListener('pointermove', onMove);
+    el.addEventListener('pointerleave', onLeave);
+    window.addEventListener('scroll', onScroll, { passive: true });
+    return () => {
+      el.removeEventListener('pointermove', onMove);
+      el.removeEventListener('pointerleave', onLeave);
+      window.removeEventListener('scroll', onScroll);
+      if (frame) cancelAnimationFrame(frame);
+    };
   }, []);
 
   return (
@@ -820,57 +874,39 @@ export default function Index() {
         <section className="hero">
           <div className="wrap hero-grid">
             <div className="hero-copy">
-              <p className="announce rv">
-                Zero-knowledge cloud storage — free &amp; open source.
-                <br />
-                Pay only for speed. Your files stay yours →
-              </p>
-              <h1 className="rv rv-d1">The Vault Behind Your Company&rsquo;s Files</h1>
+              <p className="announce rv">Zero-knowledge storage — free &amp; open source.</p>
+              <h1 className="rv rv-d1">The vault behind your company&rsquo;s files</h1>
               <p className="sub rv rv-d2">
-                SquidCloud is cloud storage that keeps your files private. They are encrypted on
-                your device first, so only you can open them — on the web, phone, and desktop.
+                Sealed on your device before anything moves, so only you can open it —
+                web, phone and desktop.
               </p>
               <div className="acts rv rv-d2">
-                <span className="split">
-                  <a className="btn btn-w" href={REPO} target="_blank" rel="noreferrer noopener">Self-host free</a>
-                  <Link className="btn btn-b" to={to}>Sign Up</Link>
-                </span>
+                <Link className="btn btn-b" to={to}>{user ? 'Open dashboard' : 'Create your vault'}</Link>
+                <a className="btn btn-g" href={REPO} target="_blank" rel="noreferrer noopener">Self-host free</a>
               </div>
-              <p className="note rv rv-d2">
-                <b>Free forever.</b> Unlimited storage. No card required.
-              </p>
+              <p className="note rv rv-d2"><b>Free forever.</b> Unlimited storage. No card.</p>
             </div>
-            <div className="tree-bg" aria-hidden="true">
-              <PixelTree w={720} h={460} seed={11} />
-              <span className="tree-tag tv">vault</span>
-              <span className="tree-tag tc">chunks</span>
-              <span className="tree-tag tk">your key</span>
+
+            <div className="stage" ref={stageRef} aria-hidden="true">
+              <div className="stage-3d">
+                <div className="stage-glow" />
+                <div className="stage-floor" />
+                <div className="stage-tree">
+                  <PixelTree w={720} h={460} seed={11} />
+                </div>
+                <span className="stage-chip c1">vault</span>
+                <span className="stage-chip c2">chunks</span>
+                <span className="stage-chip c3">your key</span>
+              </div>
             </div>
           </div>
 
           <div className="wrap">
-            <div className="cells" aria-hidden="true">
-              <div className="px">SEALED</div>
-              <div className="s">zero-knowledge</div>
-              <div>VAULT</div>
-              <div className="m">ciphertext</div>
-              <div>THREADS</div>
-              <div className="px">OPEN SRC</div>
-            </div>
-            <div className="raised rv">
-              <p className="big">Open Source, Forever</p>
-              <p className="names">
-                <span>Free to self-host</span>
-                <span>No lock-in</span>
-                <span>Audit every line</span>
-                <span>and more</span>
-              </p>
-            </div>
-            <div className="bstats">
-              <div className="bstat"><div className="num">0</div><p className="lab">Passwords stored</p></div>
-              <div className="bstat"><div className="num">256-bit</div><p className="lab">AES-GCM encryption</p></div>
-              <div className="bstat"><div className="num">1</div><p className="lab">Key — only yours</p></div>
-              <div className="bstat"><div className="num">100%</div><p className="lab">Open source to audit</p></div>
+            <div className="facts rv">
+              <span><b>256-bit</b> AES-GCM</span>
+              <span><b>0</b> keys we hold</span>
+              <span><b>100%</b> open source</span>
+              <span><b>∞</b> storage, free</span>
             </div>
           </div>
         </section>
@@ -930,282 +966,6 @@ export default function Index() {
                   <p className="d">{r.d}</p>
                 </div>
               ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="secwrap vlines" style={{ paddingTop: 96 }}>
-          <div className="wrap">
-            <p className="sectag rv" style={{ textAlign: 'center' }}>// Features //</p>
-            <h2 className="sectitle rv" style={{ textAlign: 'center', marginInline: 'auto' }}>Everything You Need To Store Files Only You Can Open</h2>
-
-            <div className="feat-grid rv">
-              <div className="feat">
-                <h3>Sealed By<br />Default</h3>
-                <p>Encryption happens before upload, not after. There is no readable copy to breach, subpoena, or misuse.</p>
-                <div className="visual"><div className="pct"><div className="n">100%</div><div className="l">sealed on device</div></div></div>
-              </div>
-              <div className="feat">
-                <h3>Scattered<br />Like Magic</h3>
-                <p>Pieces rest apart across SquidCloud clusters, S3-compatible buckets, or B2 — resumable on the way up, parallel on the way down.</p>
-                <div className="visual">
-                  <svg viewBox="0 0 520 170" fill="none" aria-hidden="true" style={{ width: '100%', height: 'auto' }}>
-                    <g stroke="#F2F2F0" strokeWidth="1.8">
-                      <path d="M180 40 L260 75 L180 110 L100 75 Z" />
-                      <path d="M360 40 L440 75 L360 110 L280 75 Z" />
-                      <path d="M270 95 L350 130 L270 165 L190 130 Z" />
-                      <path d="M180 110 L180 150 M360 110 L360 150 M270 165 L270 200" stroke="#62625E" />
-                    </g>
-                    <g fill="#F2F2F0" fontFamily="'Geist Mono',monospace" fontSize="13" textAnchor="middle">
-                      <text x="180" y="82">chunk</text>
-                      <text x="360" y="82">sealed</text>
-                      <text x="270" y="138">vault</text>
-                    </g>
-                    <path d="M260 75 L280 75" stroke="#FF571A" strokeWidth="2" strokeDasharray="0.1 8" strokeLinecap="round" />
-                  </svg>
-                </div>
-              </div>
-              <div className="feat">
-                <h3>Recall<br />Everything</h3>
-                <p>Reassemble any archive from its pieces — unlocked by passkey or biometrics, opened only on your device, nowhere else.</p>
-                <div className="visual">
-                  <svg viewBox="0 0 520 190" fill="none" aria-hidden="true" style={{ width: '100%', height: 'auto' }}>
-                    <g stroke="#FF571A" strokeWidth="5" strokeLinecap="square">
-                      <path d="M260 190 C 265 140 255 110 235 85 C 220 66 198 54 175 44" />
-                    </g>
-                    <g stroke="#FF8A3D" strokeWidth="5" strokeLinecap="square">
-                      <path d="M260 190 C 275 135 290 105 320 82 C 345 64 375 56 405 52" />
-                    </g>
-                    <g stroke="#FFC423" strokeWidth="4" strokeLinecap="square">
-                      <path d="M235 85 C 215 95 195 95 175 88" />
-                    </g>
-                    <g stroke="#F2F2F0" strokeWidth="4" strokeLinecap="square">
-                      <path d="M320 82 C 345 92 370 92 395 84" />
-                    </g>
-                    <g fill="#fff">
-                      <rect x="168" y="37" width="12" height="12" />
-                      <rect x="398" y="45" width="12" height="12" />
-                      <rect x="254" y="178" width="12" height="12" />
-                    </g>
-                    <g fill="#9D9D99" fontFamily="'Geist Mono',monospace" fontSize="12">
-                      <text x="118" y="48">data</text>
-                      <text x="420" y="52">preference</text>
-                      <text x="205" y="172">chat</text>
-                    </g>
-                  </svg>
-                </div>
-              </div>
-              <div className="feat">
-                <h3>Instant<br />Revoke</h3>
-                <p style={{ color: 'var(--brand)', fontFamily: "'Geist Pixel',monospace", fontSize: 17 }}>Always &lt; 1s</p>
-                <div className="visual bars">
-                  <div className="bar-track"><div className="bar-fill" style={{ width: '22%' }} /></div>
-                  <div className="bar-track"><div className="bar-fill w" style={{ width: '64%' }} /></div>
-                  <div className="bar-track"><div className="bar-fill y" style={{ width: '38%' }} /></div>
-                  <div className="bar-track"><div className="bar-fill" style={{ width: '81%' }} /></div>
-                </div>
-              </div>
-              <div className="feat">
-                <h3>Parallel<br />Seal Pipelines</h3>
-                <p>No chained waits. Every chunk seals the moment it lands, so large archives stay fast under load.</p>
-                <div className="visual">
-                  <svg viewBox="0 0 520 140" fill="none" aria-hidden="true" style={{ width: '100%', height: 'auto' }}>
-                    <path d="M260 20 L400 70 L260 120 L120 70 Z" stroke="#F2F2F0" strokeWidth="1.8" />
-                    <path d="M150 78 L260 128 L370 78" stroke="#FF571A" strokeWidth="5" />
-                    <path d="M235 62 L285 62 L275 76 L245 76 Z" fill="#FF571A" />
-                  </svg>
-                </div>
-              </div>
-              <div className="feat">
-                <h3>Archive<br />Assembly</h3>
-                <p>Assembles pieces, keys, and threads into your original archive — deterministically, on your device.</p>
-                <div className="visual">
-                  <div style={{ border: '1px solid var(--line)', padding: 18, background: 'var(--panel)' }}>
-                    <div style={{ fontSize: 14, color: 'var(--mute)', marginBottom: 14 }}>Seal Pipeline</div>
-                    <div className="pipe"><span className="y">Encryption</span><span className="w">Scattering</span><span className="o">Ownership</span></div>
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 40 }}>
-              <span className="split rv">
-                <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Get started free</Link>
-                <Link className="btn btn-b" to={!user ? '/auth?tab=signup' : '/dashboard'}>Sign Up</Link>
-              </span>
-            </div>
-          </div>
-        </section>
-
-        <section className="secwrap vlines">
-          <div className="wrap decay">
-            <div className="rv">
-              <p className="sectag" style={{ marginBottom: 20 }}>// Exposure Decay //</p>
-              <h2 style={{ fontFamily: "'Geist Pixel',monospace", fontWeight: 400, fontSize: 'clamp(32px,4.2vw,52px)', lineHeight: 1.3, marginBottom: 26, maxWidth: '16ch' }}>
-                Readable Storage Is The Real Bottleneck
-              </h2>
-              <ul>
-                <li>Plaintext at rest is a liability you never chose</li>
-                <li>Growing archives widen every breach&rsquo;s blast radius</li>
-                <li>Escrowed keys turn one breach into every file</li>
-                <li>Result: your archive is only as safe as their worst day</li>
-              </ul>
-            </div>
-            <div className="chart rv rv-d1">
-              <div className="ct">Exposure vs Archive size</div>
-              <svg viewBox="0 0 560 280" fill="none" aria-hidden="true" style={{ width: '100%', height: 'auto' }}>
-                <path d="M60 20 V240 M60 240 H540" stroke="rgba(255,255,255,.18)" strokeWidth="1" />
-                <path d="M60 180 C 220 140 400 200 540 225 L540 240 L60 240 Z" fill="rgba(255,255,255,.07)" />
-                <path d="M60 225 L540 225" stroke="#FF571A" strokeWidth="2.5" />
-                <path d="M60 180 C 220 140 400 200 540 225" stroke="#F2F2F0" strokeWidth="2" />
-                <path d="M60 150 C 240 120 420 110 540 105" stroke="#FFC423" strokeWidth="2" />
-                <g fill="#9D9D99" fontFamily="'Geist Mono',monospace" fontSize="11">
-                  <text x="70" y="258">1 GB</text><text x="260" y="258">100 GB</text><text x="480" y="258">10 TB</text>
-                  <text x="498" y="218" fill="#FF571A">0%</text><text x="488" y="198" fill="#F2F2F0">100%</text>
-                </g>
-              </svg>
-              <div className="legend">
-                <span><i style={{ background: '#FF571A' }} />SquidCloud</span>
-                <span><i style={{ background: '#F2F2F0' }} />Ordinary cloud</span>
-                <span><i style={{ background: '#FFC423' }} />Plain upload</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="wrap hex-sec" style={{ marginTop: 88 }}>
-            <div className="hex-stage rv">
-              <svg width="520" height="480" viewBox="0 0 520 480" fill="none" aria-hidden="true" style={{ maxWidth: '92vw' }}>
-                <g stroke="#FF571A" fill="none">
-                  <polygon points="260,20 460,130 460,350 260,460 60,350 60,130" opacity=".9" />
-                  <polygon points="260,55 425,148 425,332 260,425 95,332 95,148" opacity=".65" />
-                  <polygon points="260,90 390,165 390,315 260,390 130,315 130,165" opacity=".45" />
-                  <polygon points="260,125 355,182 355,298 260,355 165,298 165,182" opacity=".3" />
-                </g>
-                <g>
-                  {HEXMARK.map((row, ry) =>
-                    row.split('').map((ch, rx) =>
-                      ch === 'X' ? <rect key={`${rx}-${ry}`} x={220 + rx * 16} y={184 + ry * 16} width="16" height="16" fill="#FFFFFF" /> : null,
-                    ),
-                  )}
-                  <rect x="252" y="232" width="16" height="16" fill="#0B0B0B" />
-                </g>
-              </svg>
-              <div className="hex-chip tl"><div className="cl">Chunks sealed</div><div className="cv">100%</div></div>
-              <div className="hex-chip tr"><div className="cl">Keys uploaded</div><div className="cv">0</div></div>
-              <div className="hex-chip bl"><div className="cl">Passwords stored</div><div className="cv">0</div></div>
-              <div className="hex-chip br"><div className="cl">Readable by us</div><div className="cv">Never</div></div>
-            </div>
-          </div>
-
-          <div className="wrap whyrag">
-            <div className="rv">
-              <p className="sectag" style={{ marginBottom: 20 }}>// Why ordinary cloud breaks //</p>
-              <h2>
-                Cloud Storage Was Built For Sharing. Stateless By Design.
-                <span className="hl">Your Files Need Sealed Context &amp; Control.</span>
-              </h2>
-              <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Get started free</Link>
-            </div>
-            <div className="rv rv-d1" aria-hidden="true">
-              <PixelTree w={520} h={340} seed={31} />
-            </div>
-          </div>
-        </section>
-
-        <section className="secwrap vlines">
-          <div className="wrap">
-            <h2 className="sectitle rv" style={{ textAlign: 'center', marginInline: 'auto' }}>Core Architecture</h2>
-            <div className="arch-flow rv">
-              <div className="a-box hot">Seal Input</div>
-              <div className="a-arrow">↓</div>
-              <div className="a-box">Chunking + Encryption <span className="sub">(AES-GCM, AAD-bound — raw key never uploaded)</span></div>
-              <div className="a-arrow">↓</div>
-              <div className="a-box">Names + Metadata, Sealed Too<span className="sub">(manifest encrypted with the vault key)</span></div>
-              <div className="a-arrow">↓</div>
-              <div className="a-row3">
-                <div className="a-box">Vault Resolution<span className="sub">(passkey · biometric · master password)</span></div>
-                <div className="a-box">Seal Unit Creation<span className="sub">( per-file salt · HKDF key · chunk manifest )</span></div>
-                <div className="a-box">Share Routing<span className="sub">(wrapped keys · revocable threads)</span></div>
-              </div>
-              <div className="a-arrow">↓</div>
-              <div className="a-row4">
-                <div>Device</div><div>Transit</div><div>Cloud</div><div>Archive</div>
-              </div>
-              <div className="a-arrow">↓</div>
-              <div className="a-box orange">Storage — Res54 chunks on B2 / S3, ciphertext only</div>
-            </div>
-          </div>
-        </section>
-
-        <section className="secwrap vlines" id="benchmarks">
-          <div className="wrap">
-            <div className="bench-head">
-              <div className="rv">
-                <h2 style={{ fontFamily: "'Geist Pixel',monospace", fontWeight: 400, fontSize: 'clamp(34px,4.6vw,56px)', lineHeight: 1.25, maxWidth: '15ch' }}>State Of The Art On Private Storage</h2>
-                <p style={{ color: 'var(--mute)', maxWidth: '44ch', marginTop: 18, fontSize: 16, lineHeight: 1.7 }}>
-                  SquidCloud seals before upload, so exposure stays at zero at every archive size —
-                  while readable storage scales its risk with every file added.
-                </p>
-              </div>
-              <div className="bench-side rv rv-d1">
-                <div className="bs"><span>Provider-readable</span><b>0%</b></div>
-                <div className="bs"><span>Ordinary cloud</span><b>100%</b></div>
-                <div className="bs"><span>Plain upload</span><b>100%</b></div>
-              </div>
-            </div>
-
-            <div className="bench-table rv">
-              <div className="bench-row head"><div>Category</div><div>SquidCloud</div><div>Ordinary cloud</div><div>Plain upload</div></div>
-              {BENCH_ROWS.map((row, i) => (
-                <div className="bench-row" key={row[0]}>
-                  <div>{row[0]}</div>
-                  <div><span className="v">{row[1]}</span><div className="bar"><i className="o" style={{ width: BENCH_BARS[i][0] }} /></div></div>
-                  <div><span className="v">{row[2]}</span><div className="bar"><i style={{ width: BENCH_BARS[i][1] }} /></div></div>
-                  <div><span className="v">{row[3]}</span><div className="bar"><i style={{ width: BENCH_BARS[i][2] }} /></div></div>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
-
-        <section className="secwrap vlines" id="usecases">
-          <div className="wrap">
-            <p className="sectag rv" style={{ textAlign: 'center' }}>// Use Cases //</p>
-            <h2 className="sectitle rv" style={{ textAlign: 'center', marginInline: 'auto' }}>Built For People Who Need A Real Private Archive</h2>
-            <div className="uc-grid rv">
-              <div className="uc-list" role="tablist" aria-label="Use cases">
-                {USE_CASES.map((c, i) => (
-                  <button
-                    key={c.name}
-                    type="button"
-                    role="tab"
-                    aria-selected={useCase === i}
-                    onClick={() => setUseCase(i)}
-                  >
-                    {c.name}
-                  </button>
-                ))}
-              </div>
-              <div className="uc-side" aria-live="polite">
-                <div>
-                  <h3>With SquidCloud
-                    <svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><g fill="#fff"><rect x="15" y="2" width="10" height="10"/><rect x="2" y="15" width="10" height="10"/><rect x="15" y="15" width="10" height="10"/><rect x="28" y="15" width="10" height="10"/><rect x="15" y="28" width="10" height="10"/></g></svg>
-                  </h3>
-                  <p>{USE_CASES[useCase].withIt}</p>
-                </div>
-                <div>
-                  <h3>Without SquidCloud
-                    <svg width="20" height="20" viewBox="0 0 40 40" aria-hidden="true"><g fill="#9D9D99"><rect x="4" y="4" width="12" height="12"/><rect x="24" y="4" width="12" height="12"/><rect x="4" y="24" width="12" height="12"/><rect x="24" y="24" width="12" height="12"/></g></svg>
-                  </h3>
-                  <p>{USE_CASES[useCase].withoutIt}</p>
-                </div>
-              </div>
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'center', marginTop: 36 }}>
-              <span className="split rv">
-                <Link className="btn btn-w" to={!user ? '/auth?tab=signup' : '/dashboard'}>Get started free</Link>
-                <Link className="btn btn-b" to={!user ? '/auth?tab=signup' : '/dashboard'}>Sign Up</Link>
-              </span>
             </div>
           </div>
         </section>
