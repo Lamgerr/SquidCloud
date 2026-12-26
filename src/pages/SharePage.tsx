@@ -294,6 +294,11 @@ const SharePage: React.FC = () => {
       }, {
         decryptionKey: decryptionKey || (folderFile?.shared_encryption_key) || undefined,
         shareId: actualShareId,
+        shareCredentials: {
+          password: passwordInput || undefined,
+          country: userCountry || undefined,
+          deviceFingerprint: getDeviceFingerprint(),
+        },
         ...(isSingleFile ? {
           fileRecord: { name: fd.file_name, type: fd.file_type, size: fd.file_size, tags: fd.file_tags, encryption_key: fd.file_encryption_key, storage_path: fd.storage_path, created_at: fd.file_created_at, user_id: fd.owner_id },
         } : folderFile ? {

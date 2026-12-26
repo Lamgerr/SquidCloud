@@ -63,6 +63,8 @@ export interface Res54DownloadOptions {
   decryptionKey?: string;
   fileRecord?: Record<string, any>;
   shareId?: string;
+  /** Password / country / device fingerprint, for gated share index requests. */
+  shareCredentials?: { password?: string; country?: string; deviceFingerprint?: string };
 }
 
 interface BYOKRuntimePolicy {
@@ -952,9 +954,9 @@ export async function downloadRawStorageObject(file: any): Promise<Blob> {
  * ciphertext as if it were the file.
  */
 function resolveMetadataOrRaw(file: Record<string, any>): ParsedFileMetadata | null {
-  const mismatch = describeRoutingMismatch(file);
+  const mismatch = describeRoutingMismatch(file as any);
   if (mismatch) throw new Error(mismatch);
-  if (isV5Row(file)) {
+  if (isV5Row(file as any)) {
     throw new Error('This file lives in the v5 vault. Use downloadV5Object() to open it.');
   }
   let meta: ParsedFileMetadata | null = null;
@@ -1116,7 +1118,7 @@ export const downloadFileWithRes54 = async (
   progressCallback?.(0, 'initializing');
   const { data: { session } } = await supabase.auth.getSession();
   
-  const file = options.fileRecord || await (async () => {
+  let file = options.fileRecord || await (async () => {
     const { data, error } = await supabase.from('files').select('*').eq('id', fileId).single();
     if (error) {
       if (options.shareId) {
@@ -1128,6 +1130,29 @@ export const downloadFileWithRes54 = async (
     return data;
   })();
 
+  // Share pages receive a path-free record by design: get_shared_file_info releases
+  // neither storage_path nor file_tags. Without them the chunk index is unknown and
+  // the download would fall through to "file has no storage location". Ask the BFF for
+  // the index — it re-runs the same access checks and refuses view-only shares.
+  const hasChunkIndex = Array.isArray((file as any)?.tags) && (file as any).tags.length > 0;
+  if (options.shareId && !hasChunkIndex) {
+    try {
+      const { getShareDownloadIndex } = await import('./api');
+      const index = await getShareDownloadIndex(options.shareId, fileId, options.shareCredentials);
+      if (index) {
+        file = {
+          ...file,
+          storage_path: index.storage_path ?? (file as any)?.storage_path ?? null,
+          tags: index.tags ?? (file as any)?.tags ?? [],
+          encryption_key: (file as any)?.encryption_key ?? index.encryption_key ?? null,
+          size: (file as any)?.size ?? index.size ?? 0,
+        };
+      }
+    } catch (err) {
+      devLog('share index unavailable, continuing with the record as received', err);
+    }
+  }
+
   if ((file as any)?.storage_path?.startsWith('tebi_external')) {
     const { downloadFile } = await import('./api');
     return await downloadFile(fileId, progressCallback);
@@ -1135,6 +1160,13 @@ export const downloadFileWithRes54 = async (
 
   // Raw object rows (migration / cloud-import / direct storage uploads):
   // no chunk metadata — the object at storage_path IS the file.
+  if (isV5Row(file as any)) {
+    progressCallback?.(30, 'downloading');
+    const blob = await downloadV5Object(file);
+    progressCallback?.(100, 'complete');
+    return blob;
+  }
+
   if (isRawStorageRow(file)) {
     progressCallback?.(30, 'downloading');
     const blob = await downloadRawStorageObject(file);

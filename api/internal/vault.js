@@ -5,6 +5,7 @@
  */
 import { createClient } from '@supabase/supabase-js';
 import { releaseShareMeta } from './share-meta-policy.js';
+import { downloadIndexPayload, resolveDownloadIndexAccess } from './share-download-policy.js';
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
 const SERVICE = process.env.SUPABASE_SERVICE_ROLE_KEY;
@@ -86,6 +87,54 @@ export default async function handler(req, res) {
     });
     if (rowError) return send(res, { error: rowError.message }, 500);
     return send(res, { allowed: true, files: rows || [] });
+  }
+
+  // Chunk locations for an authorised share download. Browsing stays path-free
+  // (get_shared_file_info returns neither storage_path nor file_tags), but a
+  // recipient who is allowed to download needs them to reach the bytes.
+  if (body.op === 'share-download-index') {
+    const shareId = String(body.shareId || '');
+    const fileId = String(body.fileId || '');
+    if (!shareId || !fileId) return send(res, { error: 'shareId and fileId required' }, 400);
+
+    const { data: access, error: accessError } = await admin.rpc('check_share_access', {
+      p_share_id: shareId,
+      p_password: body.password || null,
+      p_country: body.country || null,
+      p_device_fingerprint: body.deviceFingerprint || null,
+    });
+    if (accessError) return send(res, { error: accessError.message }, 500);
+
+    const { data: share, error: shareError } = await admin
+      .from('shares')
+      .select('file_id, folder_id, is_active, expires_at')
+      .eq('share_id', shareId)
+      .maybeSingle();
+    if (shareError) return send(res, { error: shareError.message }, 500);
+
+    const { data: file, error: fileError } = await admin
+      .from('files')
+      .select('id, name, type, size, storage_path, tags, encryption_key, user_id, parent_folder, is_deleted')
+      .eq('id', fileId)
+      .maybeSingle();
+    if (fileError) return send(res, { error: fileError.message }, 500);
+
+    let folder = null;
+    if (share?.folder_id) {
+      const { data: folderRow } = await admin
+        .from('folders')
+        .select('id, path, user_id')
+        .eq('id', share.folder_id)
+        .maybeSingle();
+      folder = folderRow || null;
+    }
+
+    const decision = resolveDownloadIndexAccess({ access, share, file, folder });
+    if (!decision.allowed) {
+      return send(res, { allowed: false, reason: decision.reason }, decision.reason === 'file_not_found' ? 404 : 403);
+    }
+
+    return send(res, { allowed: true, file: downloadIndexPayload(file) });
   }
 
   // Public share decrypt logging. Uses the live table's ip_address column;

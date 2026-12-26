@@ -1492,6 +1492,28 @@ export async function getSharedFileInfo(shareId: string, credentials?: {
   }
 }
 
+// Chunk locations for a share download. The share page never sees storage paths
+// while browsing; this gated call releases them only to a caller allowed to download.
+export async function getShareDownloadIndex(
+  shareId: string,
+  fileId: string,
+  credentials?: { password?: string; country?: string; deviceFingerprint?: string },
+): Promise<any | null> {
+  const resp = await fetch('/api/internal/vault', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ op: 'share-download-index', shareId, fileId, ...credentials }),
+  });
+  const payload = await resp.json().catch(() => ({}));
+  if (payload?.allowed === false) {
+    const err: any = new Error(payload.reason || 'Access denied');
+    err.code = payload.reason;
+    throw err;
+  }
+  if (!resp.ok || payload?.error) throw new Error(payload?.error || `Share index failed (${resp.status})`);
+  return payload?.file || null;
+}
+
 // Get folder share contents (list files in a shared folder)
 export async function getFolderShareContents(
   shareId: string,
