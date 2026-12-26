@@ -1,350 +1,296 @@
 ================================================================================
 COPY EVERYTHING BELOW THIS LINE INTO THE MOST ADVANCED AI MODEL YOU HAVE.
-This prompt is self-contained. It needs no repo access.
+The model has NO access to any files or code. Everything it needs is below.
 ================================================================================
 
 ROLE
 ====
-You are a principal security architect and distributed-systems designer at the
-level of the designers of WireGuard, Signal, IPFS, Tahoe-LAFS, Restic, and
-Age — simultaneously a cryptographer, a storage-systems engineer, and an
-adversary. I am the CTO of SquidCloud, a privacy-first encrypted cloud storage
-product (web + Capacitor mobile + CLI), currently serving ~2,900 files for
-real users on: Supabase (Postgres + Edge Functions), Backblaze B2 / S3-
-compatible object storage for ciphertext chunks, Vercel hosting, browser-first
-cryptography (WebCrypto + WASM).
-
-I have just completed a brutal internal audit. Your design must not repeat any
-of its failures, which I list as hard constraints in §2.
+You are a principal backend security architect and distributed-storage
+designer at the level of the designers of WireGuard, Signal, Tahoe-LAFS,
+IPFS, and Restic — simultaneously a cryptographer, a storage-systems
+engineer, and an adversary. I am the CTO of SquidCloud, a privacy-first
+encrypted cloud storage product. I need you to design ONLY the backend
+system (server side). Clients (web/mobile/CLI) are out of scope except as
+protocol counterparts whose behavior the backend must assume and verify.
 
 TASK
 ====
-Design, from first principles, the successor architecture to SquidCloud's file
-pipeline. Deliver ONE coherent system covering ALL of:
+Design, from first principles, the successor BACKEND architecture for
+SquidCloud: the database schema, the API/BFF layer, the chunk-storage
+subsystem, and the background workers — under a strict zero-knowledge rule:
+the backend must be incapable of decrypting user content even if the
+operator is compelled, breached, or malicious.
 
-  A. Security architecture (zero-knowledge, end-to-end encrypted)
-  B. A new distributed file system (chunking, erasure coding, dedup, versions)
-  C. A world-class compression subsystem
-  D. A "noising" subsystem: traffic-analysis resistance via padding, decoy
-     chunks, cover traffic, request shuffling, and metadata obfuscation
-
-Design for a decade of adversarial pressure, not for a demo. Assume the
-server, the storage provider, and the network are all hostile. Assume some
-client devices will be lost, some users will forget passwords, and some
-server operators (including us, under legal compulsion) will be forced to try
-to read user data. The design must make that impossible, and make tampering
-detectable.
+Deliver ONE coherent backend design covering:
+  A. Zero-knowledge backend (DB schema + API)       — no plaintext, no keys
+  B. Distributed chunk store backend (erasure coding, dedup, repair, GC)
+  C. Compression-aware storage backend (opaque compressed chunks, size
+     classes, delta/dedup interplay — the backend never sees plaintext)
+  D. Noising backend (padding enforcement, cover-traffic scheduler,
+     request batching/shaping, metadata minimization in logs/telemetry)
 
 --------------------------------------------------------------------------------
-1. NON-NEGOTIABLE PRINCIPLES
+CONTEXT — HOW SQUIDCLOUD WORKS TODAY (small, complete picture)
 --------------------------------------------------------------------------------
-1. The server NEVER possesses plaintext, plaintext-equivalent keys, or
-   plaintext-derived hashes that enable dictionary attacks. No escrow. Ever.
-   (Our current system violates this for legacy files — your design must
-   include their migration path, §9.)
-2. Every secret the server stores is safe to leak: wrapped keys, salts,
-   verifiers with asymmetric/one-way construction, ciphertext. A full server
-   dump (DB + buckets + logs) must yield no user content and no usable
-   credentials.
-3. Metadata is plaintext's accomplice. Filenames, sizes, folder structure,
-   timestamps, access patterns, and social graph are encrypted or padded —
-   by default, not by flag.
-4. Cryptography is boring and exact: named algorithms, exact parameters,
-   exact byte layouts, nonce/AAD construction spelled out. No invented
-   primitives. Every choice justified against a named attack.
-5. The system must run in a browser (WebCrypto + WASM), on low-end ARM
-   phones (4 GB RAM), and in a CLI — with stated performance and memory
-   budgets per device class. WASM-only crypto must be justified (e.g. ML-KEM,
-   Argon2) with measured-cost estimates.
-6. Graceful degradation, never silent corruption: every failure mode is
-   either detectable-and-recoverable or loud. Fail closed on crypto errors.
+Stack: React web app + Capacitor mobile + CLI (clients). Backend today:
+Supabase (Postgres DB, Auth, Deno Edge Functions), Backblaze B2 over its
+S3-compatible API for ciphertext chunk storage (multiple buckets/clusters),
+Vercel-hosted API routes + static frontend. ~2,900 files today; design for
+1M users / PB-scale ciphertext storage.
+
+Current upload flow (simplified):
+  1. Client encrypts file in the browser, splitting into ~2–8 MiB chunks.
+  2. Client asks an Edge Function (`squidcloud-cluster` / `s3-storage`) for
+     presigned PUT URLs. The request carries a screening verdict token and
+     a hash of a client-built file manifest (S-Hawk).
+  3. Client PUTs encrypted chunks DIRECTLY browser → B2 (server never sees
+     chunk bytes in the hot path).
+  4. Client inserts a `files` row whose `tags` JSON contains chunk metadata
+     (paths, bucket assignments, file name/type/size) in PLAINTEXT.
+Download mirrors this: server signs GET URLs, client fetches + decrypts.
+
+Auth today: Supabase user JWTs; a "PREL" gateway wraps most Edge Functions
+and issues short-lived capability tokens via a per-function registry
+(auth levels: jwt / hmac / api_key / any / none). Developer API + CLI +
+MCP access use `cb_…` API keys, stored SHA-256-hashed. Passkeys exist.
+
+Current flaws found by internal audit (your design must eliminate these):
+  F1. Legacy uploads escrow RAW file keys to the server (`file_key_vault`,
+      2,457 keys), wrapped under a key derived from the service-role key —
+      i.e. the server CAN decrypt those files. New uploads are gated to
+      client-held keys, but the vault and code paths remain live.
+  F2. Filenames/sizes/types sit in plaintext DB JSON for ~87% of files;
+      storage object keys embed user/workspace/file IDs; imported files
+      embed original filesystem paths.
+  F3. Pre-encryption screening sends filename + full plaintext SHA-256 to
+      the server. The server can dictionary-match known content hashes.
+  F4. 96 deployed functions, 67 with platform JWT verification off; trust
+      depends on an inconsistently populated gateway registry. Several
+      deployed functions had no source in the repo at all (now deleted).
+  F5. 142 SECURITY DEFINER Postgres functions are callable by any signed-in
+      user; several trust a caller-supplied user_id parameter (internal
+      checks mostly present, pattern is fragile). One RPC returned wrapped
+      share keys to any authenticated caller (now fixed).
+  F6. Migration history drift: 100+ applied DB migrations remotely vs 6
+      files in the repo. Production schema is not reproducible from source.
+  F7. An anonymous server-side URL fetcher existed (open proxy/SSRF) —
+      since gated + SSRF-validated. Any future server-side fetcher must be
+      designed as hostile-input handling from line one.
+
+Hard constraints for your design:
+  C1. The backend NEVER possesses plaintext, plaintext-equivalent keys, or
+      plaintext-derived hashes usable for dictionary attacks. No escrow.
+  C2. A full backend compromise (DB dump + bucket listing + logs + source)
+      yields ciphertext and public metadata only — no content, no usable
+      credentials, no per-user key material.
+  C3. Clients are untrusted input generators: every byte/field from a client
+      is validated server-side; the server must remain safe under a fully
+      malicious client (protocol-level, not just authenticated-but-honest).
+  C4. The backend runs on: managed Postgres (Supabase), Deno Edge Functions
+      (short-lived, stateless, ~seconds CPU budget per invocation class),
+      object storage (B2/S3-compatible) across multiple providers/regions.
+      Background work must fit cron/queue workers with bounded runtime.
+  C5. Scale envelope: chunk PUT/GET is client↔object-storage direct
+      (presigned), so the backend's hot paths are metadata ops. Design for
+      50k rps metadata bursts at peak (media previews), and PBs at rest.
+  C6. Every server-side fetcher, webhook, import, or proxy feature is an
+      SSRF surface by default: DNS-resolution + IP-range validation and
+      redirect re-validation are mandatory design elements, not afterthoughts.
 
 --------------------------------------------------------------------------------
-2. HARD CONSTRAINTS FROM OUR AUDIT (do not repeat these)
+THREAT MODEL (backend must hold under EACH)
 --------------------------------------------------------------------------------
-- No deterministic salts. KDF salt is random per vault, stored, versioned.
-- No PBKDF2 below current OWASP guidance (600k, SHA-256); prefer Argon2id
-  (state memory/time/parallelism params per device class) or prove why not.
-- No raw keys in database rows, tags JSON, logs, or error responses. Ever.
-- No key material reachable by unauthenticated or merely-authenticated RPCs.
-  Wrapping keys are released only to the owning device, after device proof.
-- No plaintext filenames/metadata server-side (see §1.3).
-- No plaintext content hashes sent to the server for "screening" — if abuse
-  screening is required, design it to work on ciphertext-side signals only,
-  and state explicitly what screening capability is lost and why that is the
-  correct trade.
-- No deterministic IVs derived from keys alone unless you prove nonce
-  uniqueness under every retry/resume/re-encrypt path; prefer misuse-
-  resistant AEAD or random nonces with collision analysis at our scale.
-- No truncated keys dressed as 256-bit (e.g. hex-string slicing). Full-entropy
-  keys, exact encodings.
-- Session/account auth (JWTs, RPCs) must never be able to mint key access
-  for a different user, a different device, or a different workspace.
-- Passwordless/passkey flows must enforce user-verification flags, challenge
-  binding, and proof-of-possession at registration — no legacy unverified
-  fallback paths.
+T1 Curious/compelled operator: full read of DB/buckets/logs; legal order to
+   surrender data or modify behavior. Must yield ciphertext only.
+T2 Malicious server: serves wrong ciphertext, forks views per user, rolls
+   back DB rows, withholds chunks, lies about possession/receipts.
+T3 Network observer: ISP/state traffic analysis on client↔backend/storage
+   links (sizes, timing, endpoints, frequency), active delay/blocking.
+T4 Malicious account holder: legitimate user attacking the backend and
+   other users — quota/credit exhaustion, dedup oracles, chunk poisoning,
+   SSRF via import/webhook/automation features, oracle probing of shares.
+T5 Breached backend: attacker gains DB write + function-code deploy rights
+   for a window. Design must limit what persistent access alone can steal,
+   and make unauthorized data access detectable after the fact.
+T6 Harvest-now-decrypt-later: ciphertext archived now, decrypted when
+   quantum cryptanalysis matures. State your PQ posture for stored wraps.
 
---------------------------------------------------------------------------------
-3. THREAT MODEL — design against EACH tier explicitly
---------------------------------------------------------------------------------
-T1 Curious operator: honest-but-curious SquidCloud server + B2/S3 operator
-   with full read access to DB, buckets, logs, and network metadata.
-T2 Malicious server: active attacker who can serve wrong ciphertext, fork
-   views per user, roll back state, withhold chunks, and lie about receipts.
-T3 Network observer: ISP/state-level passive observer doing traffic analysis
-   (sizes, timing, endpoints, frequency) — optionally active (blocking,
-   watermarking, selective delay).
-T4 Compromised or lost device: one device seized/stolen, unlocked vault or
-   not; the system must limit blast radius and support surgical revocation.
-T5 Coerced operator / legal compulsion: we are ordered to hand over data or
-   to modify the client. Design must make compliance yield ciphertext only,
-   and make covert client modification detectable (reproducible builds,
-   transparency log for releases, key-transparency for device keys).
-T6 Malicious insider user: a legitimate account attacking other users,
-   workspaces, shared folders, or the storage substrate (dedup oracles,
-   poisoning another user's chunks, quota/credit exhaustion, SSRF via
-   server-side fetchers).
-T7 Future cryptanalysis: harvest-now-decrypt-later. Address post-quantum
-   readiness for wrapped keys and shares (hybrid ML-KEM-768 + X25519 or
-   successor) without breaking today's performance budgets.
+For each subsystem: tier → attack → backend control → residual risk.
 
-For each subsystem you design, add a short "attacks considered" list mapping
-tier → attack → control → residual risk.
-
---------------------------------------------------------------------------------
-4. DELIVERABLE A — SECURITY ARCHITECTURE & KEY HIERARCHY
---------------------------------------------------------------------------------
-Specify, with byte-exact layouts and parameters:
-- Root secret generation: 256-bit master key (MK). Human recovery: 24-word
-  mnemonic (entropy, checksum, wordlist choice, passphrase option, brute-
-  force cost analysis) AND/OR threshold recovery (Shamir 3-of-5 with
-  verifiable shares — scheme, share format, proactive refresh). Choose one
-  primary + one fallback; justify.
-- Password path: Argon2id parameters per device class (desktop/mobile/
-  low-end), salt storage, versioned KDF records, upgrade-on-unlock rewrap
-  flow. Include online-guessing resistance (server-held verifier must be
-  useless offline: use an asymmetric PAKE (OPAQUE) or state precisely why
-  the chosen verifier construction resists offline attack given a DB leak).
-- Device keys: per-device keypairs (Ed25519 identity + X25519/ML-KEM
-  encryption subkeys), device enrollment ceremony, device revocation that
-  actually cuts access (what must be re-wrapped, what cannot be clawed back
-  if the device already synced plaintext — say so honestly), multi-device
-  sync of MK (wrapped per device), WebAuthn PRF as an optional unwrap
-  factor (threat analysis: phishing resistance, authenticator attestation
-  policy).
-- Per-file keys: FK = HKDF(MK, fileSalt ‖ context) with a specified info
-  string grammar (domain separation per purpose: file, share, search,
-  dedup). Per-chunk keys/nonces: derive or randomize — prove uniqueness.
-- Key transparency log: append-only Merkle log of device-key enrollments
-  and revocations, gossip/consistency proofs, fork detection by clients.
-  (Adapt Certificate Transparency / CONIKS ideas to device keys.)
-- Password change, recovery, and compromise flows as state machines:
-  what is re-wrapped, what is re-encrypted, what is unrecoverable by design,
-  and what the UI must honestly tell the user at each step.
-
-AEAD & streaming format — specify completely:
-- Primitive choice: XChaCha20-Poly1305 vs AES-256-GCM vs AES-GCM-SIV.
-  Justify on: browser/WASM speed, nonce-misuse tolerance (retries!),
-  post-quantum adjacency, implementation risk. (I expect a serious argument;
-  AES-GCM with random 96-bit nonces + retry-safe chunk addressing is fine if
-  you prove the nonce budget.)
-- Chunked-object format ("STREAM"-style): header bytes, per-chunk nonce
-  derivation, AAD binding (userID? — decide deliberately: bind to workspace
-  ID + file ID + chunk index + total chunks + final-chunk flag; discuss
-  transplant attacks between users/workspaces), last-chunk truncation
-  protection, total-length commitment, version byte and algorithm agility.
-- Header IV/key-commitment: include a key-commitment value (e.g. HMAC under
-  FK truncated) to prevent multi-key decryption attacks on shared files.
-
---------------------------------------------------------------------------------
-5. DELIVERABLE B — THE FILE SYSTEM
---------------------------------------------------------------------------------
-Design a content-addressed, versioned, deduplicating chunk store:
-
-- Chunking: content-defined chunking (FastCDC or successor) — parameters
-  (min/avg/max per device class), boundary robustness under insertions,
-  minimum-chunk vs dedup-ratio tradeoff curves. Byte-range alignment so
-  previews can decrypt partial ranges without reading whole files.
-- Addressing: chunk IDs as keyed hashes under a per-workspace dedup key
-  (convergent encryption with user-held keys). Analyze the dedup-oracle
-  problem (confirmation-of-file attacks) and cross-user dedup leakage;
-  choose: no cross-user dedup / proof-of-ownership protocol / per-workspace
-  dedup only — justify. Show the ID derivation byte-exactly.
-- Erasure coding: Reed-Solomon (or chosen code) parameters (k+n per size
-  class), placement across B2/S3/R2 providers and regions, repair protocol,
-  scrubbing cadence, durability math (annual loss probability per file size),
-  and cost model vs straight replication at 1 TB / 100 TB scales.
-- Manifests as a Merkle DAG: file manifest (chunk list + inner hashes),
-  folder manifest, signed root updates, version graph (branches from
-  concurrent offline edits), tombstones, garbage collection roots, and
-  crypto-shredding (destroy manifest keys = destroy data — analyze GC
-  interaction: shared chunks with other files must survive).
-- Sync protocol: Merkle-tree reconciliation (like rsync delta + Tahoe
-  style), bandwidth bounds per change type (rename vs edit vs append),
-  resumable uploads with server receipts for stored chunks (receipt =
-  signed statement; client verifies on resume; malicious server lying about
-  possession must be detected at read-repair time), offline LAN peer sync
-  (mDNS discovery, device-to-device encrypted transfer, no server involved).
-- File-tree collaboration: CRDT or LWW per entry — choose and justify;
-  rename/move cycle handling, permission changes vs in-flight sync,
-  workspace roles with encrypted ACL manifests (per-entry caps wrapped per
-  role key), invitation flow with no server-visible social graph enrichment.
-- Integrity & audit: every read verifies hash chain to a signed manifest;
-  server-side withholding/rollback detection via monotonic version clocks
-  in the key transparency log; user-verifiable storage proofs (spot-check
-  protocol or PoR sketch — state costs honestly).
-
---------------------------------------------------------------------------------
-6. DELIVERABLE C — COMPRESSION SUBSYSTEM (world-class, honest)
---------------------------------------------------------------------------------
-- Pipeline order and why: dedup-chunk → per-chunk transform detection →
-  compress → encrypt → (pad, §7). Address compress-then-encrypt oracle
-  leakage (CRIME/BREACH analogs for chunked files): when is per-chunk
-  compression safe here, when must it be disabled (small secrets, shared
-  files with attacker-known prefixes)?
-- Codecs: zstd as default — levels per device class, long-distance matching
-  window sizes vs RAM (state MB), dictionary strategy (per-workspace trained
-  dictionaries shipped how? bootstrap problem for new workspaces),
-  multi-threaded framing for browser WASM (workers?), fallback raw store
-  for incompressible chunks with a fast entropy pre-test budget.
-- Cross-version delta: reuse of unchanged CDC chunks is free dedup — go
-  further: delta encoding between versions of the same file when CDC
-  boundaries shift (algorithm, ratio expectations, CPU budget on low-end
-  ARM), and delta vs a per-folder "reference dictionary" chunk set.
-- Benchmarks you must define (not fabricate numbers — specify the harness):
-  corpora (text/code/images/audio/video/VM images/office), ratio + MB/s
-  targets per device class, battery budget per 100 MB, and the ratio
-  regression suite that gates releases.
-- Interaction with erasure coding and dedup: compress before or after
-  erasure coding (answer: before — justify), chunk-size class interplay
-  with CDC parameters above.
-
---------------------------------------------------------------------------------
-7. DELIVERABLE D — THE NOISING SUBSYSTEM (traffic-analysis resistance)
---------------------------------------------------------------------------------
-"The server and the network must learn as little as possible from HOW the
-system is used." Design:
-
-- Size hiding: padding of ciphertext objects to size classes — compare
-  (a) power-of-two buckets, (b) Padmé-style bucketing, (c) fixed-size chunk
-  slab allocation (e.g. all USE-chunks padded to 4 MiB classes) on overhead
-  % vs leakage (bits of length revealed per object). Pick per object type
-  (chunk, manifest, preview derivative) with overhead budget ≤15% at p50.
-- Cover traffic: optional constant-rate mode (fixed-size cells at fixed
-  intervals, indistinguishable real/dummy), decoy chunk uploads/downloads
-  with realistic inter-arrival distributions, and an "off/idle" cost model.
-  Specify cell format at the transport layer (uniform size, encrypted,
-  replay-resistant) so dummy and real cells are cryptographically
-  indistinguishable to the observer AND to the storage server.
-- Request privacy: batching + shuffling of chunk fetches (batch window
-  parameters, latency cost), prefetching neighboring chunks under cover,
-  and — if feasible — a PIR-lite mode for manifest/chunk lookups via
-  bucketed keyspaces (state honestly what full PIR would cost; sketch the
-  pragmatic 80/20).
-- Metadata noising: randomized object keys (no user/file IDs in paths —
-  keyed-hash addressing from §5 handles this; extend to logs/analytics:
-  zero-knowledge telemetry design — what aggregate stats may be collected
-  via secure aggregation / differential privacy, with epsilon budgets).
-- Timing: jitter/delay distributions for uploads/downloads/shares; lease
-  and heartbeat traffic shaping so "user is active at 03:00 uploading
-  something" is not an observable.
-- Transport option: Tor/onion-friendly endpoint design (same protocol over
-  SOCKS) and what breaks if the storage provider bans Tor exits (fallback
-  bridges at the protocol level, not marketing level).
-
-Quantify: for each mechanism — overhead (% bandwidth, % latency), adversary
-tier it defeats or weakens, and what it explicitly does NOT hide.
-
---------------------------------------------------------------------------------
-8. DELIVERABLE E — SHARING, SEARCH, PREVIEWS
---------------------------------------------------------------------------------
-- Sharing: capability links where the decryption secret lives ONLY in the
-  URL fragment; password-protected shares via PAKE (OPAQUE or SPAKE2) so
-  the server never sees password or verifier usable offline; wrapped
-  per-file keys (hybrid PQ KEM for recipient keys), expiry, view/download
-  counters that don't become oracles, burn-after-reading with real deletion
-  semantics (crypto-shredding the shared copy while originals persist),
-  recipient notifications without leaking link contents to the server.
-- Encrypted search: blind indexes (HMAC-based token indexes under a search
-  subkey, per-field padding, update/delete protocol) vs local-index-only —
-  pick per corpus size, state leakage (access pattern, result size) honestly.
-- Sealed previews: decrypted rendering must never touch the main app origin
-  (XSS = key exfiltration). Specify the isolated-origin iframe/sandbox
-  design: capabilities, postMessage schema with origin validation, CSP/
-  COEP policy, media range requests against encrypted chunks, print/screenshot
-  deterrence limits stated honestly.
-
---------------------------------------------------------------------------------
-9. MIGRATION — FROM TODAY TO THIS DESIGN
---------------------------------------------------------------------------------
-Current estate you must migrate (no flag-day, no data loss):
-- res54 v2 files (server-escrowed wrapping for some; 2,457 keys in a
-  server vault wrapped under a service-derived KEK),
-- v3 HKDF files, v4 client-sealed files, BYOK files, plaintext migration
-  imports, Developer-API uploads (server-side keys in DB columns/tags).
-Specify: per-class detection, opportunistic re-encryption on access
-(client online, keys present), bulk background migration constraints
-(who pays bandwidth, Wi-Fi-only, resumability), dual-read window, the exact
-moment server vault rows are destroyed and how destruction is attested,
-and user communication for files that can NEVER be migrated (legacy
-keyless) — honest dead-end UX.
-
---------------------------------------------------------------------------------
-10. SERVER (UN)TRUST ARCHITECTURE
---------------------------------------------------------------------------------
-- API surface redesign: every endpoint listed with (a) what the server
-  learns, (b) what it cannot learn, (c) abuse controls that work without
-  content access (rate limits on blind tokens, proof-of-work or credit
-  debits for storage operations, capability-scoped tokens).
-- Database schema sketch: tables with columns, RLS intent per table in one
-  line each. Burn into the design: no table stores filenames, plaintext
-  hashes, or key material — reviewers should be able to grep the schema.
-- Abuse handling without content access: spam/illegal-content posture —
-  what hash-sharing (e.g. PhotoDNA-style) is deliberately NOT done and the
-  legal/product consequence statement the CTO must sign.
-
---------------------------------------------------------------------------------
-11. OUTPUT REQUIREMENTS
---------------------------------------------------------------------------------
-1. Architecture overview + text diagrams (mermaid acceptable).
-2. For every cryptographic construct: algorithm, parameters, byte layout
-   (offsets/lengths), AAD contents, versioning/agility plan.
-3. Key hierarchy tree diagram with every derived key and its info string.
-4. Threat → control traceability matrix covering tiers T1–T7.
-5. Performance budget table per device class (low-end ARM / desktop /
-   browser-worker) for: unlock, 100 MB upload, preview open, search.
-6. Adversarial self-review (§12) — a full section attacking your own design.
-7. Explicit non-goals and known limitations. No hand-waving: where you chose
-   a tradeoff, state the price paid.
-8. Phased implementation roadmap (Phase 0 stop-the-bleeding → Phase 3
-   hardening) with invariants testable in CI for each phase (lint rules,
-   property tests, protocol test vectors you define).
-9. Benchmark harness specification for the compression/noising claims.
-
-      Length: as long as rigor requires. Precision over brevity.
-
---------------------------------------------------------------------------------
-12. ADVERSARIAL SELF-REVIEW (mandatory final section)
---------------------------------------------------------------------------------
-Attack your own design as each tier in §3. At minimum:
-- Nonce reuse under retries, resumes, and VM snapshot rollback of the client
-- Dedup confirmation oracles and cross-workspace transplant attacks
-- Compression oracles via chosen-prefix files in shared folders
-- Malicious server fork/rollback and eclipsing one user from another
-- Traffic analysis despite noising (which signals remain, at what cost to fix)
-- Lost-device window: what a thief with an unlocked vault gets, and the
-  revocation race
-- Recovery-flow attacks (social engineering Shamir trustees, mnemonic
-  phishing, malicious "recovery assistant" UX)
-- Rollback of the key transparency log and client fork-detection limits
-For each successful attack, either patch the design inline or carry it as a
-declared residual risk with a price tag.
-
-Begin. I will judge this on cryptographic exactness, systems realism, and
-whether a hostile reviewer — me — can break it with the material you give me.
 ================================================================================
-END OF PROMPT — SquidCloud NextGen Design Brief, 2026-12-26
-Audit-informed constraints (§2) derive from the internal assessment in
-docs/SECURITY-AUDIT-2026-12-26.md. Do not ask clarifying questions; state
-assumptions explicitly and proceed.
+DELIVERABLES
+================================================================================
+
+A. ZERO-KNOWLEDGE BACKEND & SCHEMA
+--------------------------------------------------------------------------------
+- Postgres schema sketch: every table, columns, indexes, RLS intent in one
+  line each. Design rule to enforce and demonstrate: NO table stores
+  filenames, plaintext hashes, key material, or free-form client JSON that
+  can smuggle them (consider locking `tags`-style columns out of existence).
+- Encrypted-manifest storage: manifests are opaque versioned blobs keyed by
+  (workspace, file); server enforces size caps, version monotonicity hints,
+  and ownership — but cannot read topology. Specify blob envelope format
+  the SERVER sees (version byte, length, checksum — no plaintext fields).
+- API/BFF design: endpoint-by-endpoint table — method/path, auth required
+  (user JWT / device key / capability token / api key), request/response
+  fields, and per endpoint: "what the server learns / cannot learn".
+  Presigned URL minting must be capability-scoped (single object, single
+  operation, short expiry, bound to a manifest version) and rate-limited.
+- RPC/function audit rules codified as schema policy: SECURITY DEFINER
+  functions may never trust a caller-supplied user_id (derive from auth
+  context), must pin search_path, and are enumerated in-repo as code.
+  Provide the lint/CI checks that enforce this (queries).
+- Auth backend: session/device-token model, revocation semantics, passkey
+  assertion verification server-side responsibilities (challenge storage
+  with TTL + single-use + cleanup worker), API-key lifecycle (hashed at
+  rest, scopes, rotation, last-used tracking without leaking usage graphs).
+
+B. CHUNK STORE BACKEND
+--------------------------------------------------------------------------------
+- Addressing: objects addressed by client-computed keyed hashes (server
+  never learns plaintext hashes). Specify the server-side keyspace layout
+  (prefix sharding for B2/S3 listing limits), naming rules (no IDs, no
+  timestamps in keys), and how the server indexes objects ↔ manifests
+  without learning file structure.
+- Dedup service: blind dedup lookup API (client presents chunk ID; server
+  answers exists/not — analyze the confirmation-oracle leakage and rate-
+  limit it; per-workspace dedup scopes only; proof-of-chunk-possession
+  challenge on dedup hit if you adopt it — fully specify; else argue why
+  dedup hits require the client to UPLOAD anyway and what that costs).
+- Erasure coding backend: placement service assigning (k+n) fragments
+  across providers/regions with failure-domain rules; fragment addressing
+  (derived from chunk ID + index, deterministic so repair needs no DB);
+  write quorum + read repair protocol; scrubber worker (sampling cadence,
+  bit-rot detection via fragment hashes, repair bandwidth budgets);
+  durability math + cost model at 1 TB / 100 TB / 1 PB vs replication.
+- Receipts & possession: server-issued signed storage receipts per chunk
+  (what's signed, replay protection), client challenge protocol for
+  malicious-server lying (spot-check / PoR sketch with server costs stated).
+- Garbage collection: mark-sweep from manifest roots the server cannot
+  read — design GC that works on opaque references (reference counts held
+  by server per chunk ID, increment on manifest commit, decrement on
+  supersede; analyze count-leakage: refcount reveals sharing degree —
+  mitigate with padded counts / batching, or accept and state it).
+  Crypto-shredding interaction: when a manifest is destroyed, its unique
+  chunks become collectable; shared chunks survive via refcounts.
+- Versioning/rollback defense: server-side monotonic version vectors per
+  file are client-signed; server stores but cannot forge; fork detection
+  via the transparency log (§E) and client gossip — backend's part:
+  append-only version log with consistency proofs served to clients.
+
+C. COMPRESSION-AWARE BACKEND
+--------------------------------------------------------------------------------
+The backend never compresses plaintext (it has none). Your job:
+- Chunk size-class enforcement: server validates object sizes belong to
+  declared classes (needed by §D padding), rejects oversize/undersize
+  smuggling, and meters storage by padded size.
+- Interaction rules: dedup operates on compressed-then-encrypted chunk IDs
+  (client-defined); erasure coding applied after client compression —
+  specify fragment sizing when compressed chunk sizes vary wildly.
+- Delta/dedup hints: may the server store "related chunk" hints (same
+  file lineage) without learning content? Design a lineage-group ID that is
+  opaque but lets the server schedule repair/GC locality — and state what
+  the grouping leaks.
+- Version-delta storage: if clients upload delta chunks, specify server
+  validation (delta base must reference existing chunk IDs; poisoned-delta
+  containment so a bad delta corrupts only its own file version).
+
+D. NOISING BACKEND (traffic-analysis resistance the server provides)
+--------------------------------------------------------------------------------
+Clients do padding/cover traffic, but the backend must not defeat it:
+- Padding enforcement: server rejects unpadded objects outside declared
+  size classes; manifests padded to class sizes; presigned URL patterns
+  that don't leak real sizes via Content-Length requirements or range
+  behavior (range requests on padded objects leak offsets — resolve).
+- Cover-traffic accommodation: dummy chunk PUT/GET endpoints that are
+  cryptographically indistinguishable from real ones (same presign flow,
+  same sizes/timing envelope); a server-side cover scheduler option where
+  the server INJECTS dummy operations on a client's behalf (threat: server
+  knows which are dummy — state exactly who learns what in each mode:
+  client-generated cover vs server-generated cover).
+- Request shaping: batch endpoints (one call → many presigned URLs for a
+  shuffled chunk set), fetch bundling so single-chunk lookups don't stand
+  out; jitter injection points at the gateway (adds delay distributions
+  server-side without breaking timeouts).
+- Metadata minimization in operations: log schema design (what is NEVER
+  logged: object keys beyond HMAC'd ids, filenames, IPs beyond truncated/
+  hashed forms, user agents), log retention limits, and a telemetry
+  pipeline based on secure aggregation/differential privacy with epsilon
+  budgets — specify which counters may exist at all.
+- Quantify per mechanism: overhead (% storage, % requests, latency added),
+  adversary tier defeated/weakened, residual leakage stated numerically.
+
+E. TRUST-PRIMITIVE BACKEND SERVICES
+--------------------------------------------------------------------------------
+- Key transparency log service: append-only Merkle tree over device-key
+  enrollments/revocations and manifest-version commitments; inclusion +
+  consistency proof APIs; signed tree heads; fork-evidence export format
+  for clients/auditors. Storage layout + proof sizes.
+- Blind search index service: server stores HMAC'd tokens per file
+  (client-computed); query protocol (tokens in, candidate IDs out);
+  update/delete compounding rules; leakage statement (access/result-size).
+- Share service: capability-token shares where the server stores only
+  wrapped keys + policy (expiry, max downloads, password-verifier for PAKE
+  handoff); password verification via PAKE (OPAQUE) server responsibilities
+  (OPRF server state, rate limiting, no offline-verifier DB); burn-after-
+  reading deletion semantics server-side (what is destroyed, attestation);
+  share-download counting without a per-download oracle for third parties.
+- Abuse & quota backend: storage metering by padded bytes, operation
+  credits (check-and-deduct atomicity under concurrency), upload-session
+  state machine (init → presign → client PUTs → commit/abort) with expiry
+  sweeps; screening verdict tokens (client-computed manifest hash checked
+  against a server verdict — specify exactly what leaves the device, after
+  F3, and defend the tradeoff); SSRF-safe fetchers for URL-import and
+  webhooks (validation pipeline: parse → resolve → IP-range check →
+  pinned fetch with redirect re-validation → size/time caps).
+- Billing-adjacent metadata: plan enforcement points (size caps checked
+  where, given sizes are padded/client-declared? — design so a lying client
+  cannot exceed plan: server meters actual stored bytes).
+
+F. WORKERS & BACKGROUND JOBS
+--------------------------------------------------------------------------------
+- Job inventory: scrubber, repair, GC, share-expiry sweeper, challenge
+  cleanup, upload-session sweeper, transparency-log checkpoint signer,
+  migration runner. For each: trigger, idempotency, concurrency limits,
+  failure behavior, and what it may NEVER do (e.g. GC must never delete
+  objects referenced by unexpired manifests — define the safety argument).
+- Migration runner for legacy escrowed files (F1): server's orchestration
+  role ONLY (queue, verification that new client-held wraps exist,
+  attested destruction of old vault rows after client confirmation) —
+  the server can never perform the re-encryption itself; design the
+  protocol so a malicious server cannot fake migration completion.
+
+G. MIGRATION PLAN (backend side)
+--------------------------------------------------------------------------------
+Phased plan from today's estate (quota: 2,457 escrowed-key files, plaintext
+tags metadata, drifted migration history). Include: schema evolution steps
+that are backward-compatible per phase, dual-read windows, the exact
+cutover that deletes `file_key_vault`, how migration files become the
+single source of truth again (export + squash strategy), and rollback
+criteria per phase. No flag days; every phase leaves the system operable.
+
+--------------------------------------------------------------------------------
+OUTPUT REQUIREMENTS
+--------------------------------------------------------------------------------
+1. Schema DDL sketch (Postgres) + per-table RLS intent line.
+2. Endpoint table: path, auth, inputs, outputs, learns/cannot-learn.
+3. Protocol specs with byte layouts for: chunk ID derivation (server-visible
+   parts), storage receipts, transparency-log proofs, share capability
+   tokens, dedup challenges, PAKE server flow.
+4. Threat → control traceability matrix for tiers T1–T6 (and PQ note, T7).
+5. Performance/cost budgets: metadata rps per component, presign latency,
+   scrub/repair bandwidth at 100 TB, GC pause behavior, cost per TB-month
+   across providers used.
+6. Adversarial self-review (mandatory final section): attack your own
+   backend as T2/T4/T5 — malicious server fork/rollback, dedup oracle
+   harvesting, refcount leakage, presign-capability theft, worker
+   privilege abuse, log-based re-identification. Patch inline or price
+   each residual risk.
+7. Explicit non-goals and open problems. State assumptions; ask nothing.
+
+Precision over brevity. Backend only — I do not need client/UI design.
+Begin.
+================================================================================
+END OF PROMPT — SquidCloud backend design brief, 2026-12-26.
+Derived from the internal assessment in docs/SECURITY-AUDIT-2026-12-26.md.
 ================================================================================
