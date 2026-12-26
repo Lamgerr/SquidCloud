@@ -224,6 +224,18 @@ if (strayCrypto.length) {
   notes.push('v5 pipeline: single crypto seam')
 }
 
+// 11 ─ vault index vectors ------------------------------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'src/lib/vault-index.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('vault index: 9/9 vectors green')
+} catch (error) {
+  failures.push(`vault index vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
 // report -------------------------------------------------------------------
 for (const note of notes) console.log(`ok   ${note}`)
 if (failures.length) {

@@ -11,6 +11,9 @@ import React, {
 } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
+import { resolveEntries, leakReport } from '@/lib/vault-index';
+import { sharedManifestStore } from '@/lib/squid-v5/manifest-store.ts';
+import { getV4Master } from '@/lib/e2e-v4-session';
 import { zkDecryptDownload, requireVaultUnlocked } from '@/lib/zk-mode';
 import VaultUnlockFor from '@/components/VaultUnlockFor';
 import VaultUnlockDialog from '@/components/VaultUnlockDialog';
@@ -804,12 +807,29 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
       const { data: filesData, error: filesError } = await query.order('created_at', { ascending: false });
       if (filesError) throw filesError;
 
-      const unified = (filesData || []).map(f => ({
+      // Names come from the vault index, not straight from the row: a sealed
+      // manifest wins when this device can open one, and `nameSource` records
+      // where the displayed name came from so the leak ratio is measurable.
+      const [entries, store] = await Promise.all([
+        resolveEntries(filesData || [], { store: await sharedManifestStore(), vaultRoot: getV4Master() }),
+        sharedManifestStore(),
+      ]);
+      void store;
+      const report = leakReport(entries);
+      if (report.namedByServer > 0) {
+        console.info(
+          `[vault-index] ${report.namedByServer}/${report.total} names in this folder are still readable by the server`,
+          report.bySource,
+        );
+      }
+      const unified = entries.map(f => ({
         ...f,
         content_type: f.type,
         file_path: f.storage_path,
       }));
-      setFiles(unified);
+      // Rows come from a `select *`, so the index preserves their shape; the cast
+      // only papers over VaultEntry's open index signature, not missing data.
+      setFiles(unified as unknown as FileItemType[]);
       setTotalSize(unified.reduce((a, f) => a + (f.size || 0), 0));
 
       let folderQuery: any = supabase

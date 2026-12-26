@@ -990,3 +990,38 @@ and `POST /uploads/commit` with manifest compare-and-swap. Until those endpoints
 exist, res54 stays the live path and v5 runs only in tests. That ordering is
 deliberate: shipping the client first would produce files no server can read.
 
+---
+
+## 19. The Dashboard no longer reads names from the server first
+
+`src/lib/vault-index.ts` resolves a file's display name from the best available
+source and records which one it used:
+
+| Rank | Source | `nameSource` | Server can read the name |
+|---|---|---|---|
+| 1 | sealed manifest (v5), decrypted on unlock | `manifest` | no |
+| 2 | v4 upload metadata inside `files.tags[0]` | `v4-tag` | yes — it is a plaintext column |
+| 3 | the `files` row itself | `row` | yes |
+
+The Dashboard now renders through this index, so every entry is either
+device-named or flagged as server-readable. `leakReport()` turns that into a
+number per folder — currently close to 1.0, and the point is to watch it fall
+rather than to claim it is already low.
+
+Three properties are deliberate:
+
+- **Never throws.** A corrupt manifest, a store quota error or a locked vault
+  degrades to the row and reports `serverKnowsName: true`. A UI that cannot verify
+  a name locally must assume the server has it.
+- **Local cache holds ciphertext only.** `manifest-store.ts` persists sealed
+  manifests in IndexedDB with a memory fallback, so a device compromise still
+  needs the vault password.
+- **The original row is preserved** as `entry.row`, so the 91 existing call sites
+  keep working while screens migrate one at a time.
+
+What this does **not** yet do, and cannot without the v5 transport: new uploads
+still write the name into `files.tags[0]`, because that same tag carries the chunk
+list that the download path parses. Until uploads write a sealed manifest and stop
+populating that tag, the index is plumbing with the payoff pending — the right
+order, and the reason the leak ratio is a metric rather than a claim.
+
