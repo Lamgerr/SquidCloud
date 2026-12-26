@@ -1,11 +1,7 @@
 <div align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./public/brand/mark.svg" />
-    <img src="./public/brand/mark-dark.svg" alt="SquidCloud" width="110" />
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./public/brand/wordmark.svg" />
-    <img src="./public/brand/wordmark-dark.svg" alt="SquidCloud" width="320" />
+    <source media="(prefers-color-scheme: dark)" srcset="./public/brand/lockup.svg" />
+    <img src="./public/brand/lockup-dark.svg" alt="SquidCloud" width="360" />
   </picture>
   <p><strong>Privacy-first cloud storage. Your files, your keys, your infrastructure.</strong></p>
 
