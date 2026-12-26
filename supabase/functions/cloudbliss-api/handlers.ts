@@ -263,8 +263,7 @@ export async function handleFilesAPI(
       file_type: type,
       chunk_buckets: bucketAssignments,
       // S-Hawk provenance for the complete step (manifest already screened).
-      ...(swkInit.manifest && swkInit.swkManifestHash ? {
-        swk_manifest: swkInit.manifest,
+      ...(swkInit.swkManifestHash ? {
         swk_manifest_hash: swkInit.swkManifestHash,
       } : {}),
     });
@@ -387,9 +386,8 @@ export async function handleFilesAPI(
         tags: [JSON.stringify(metadata)],
         is_deleted: false,
         // S-Hawk provenance carried from the screened init step.
-        ...((session as any).swk_manifest_hash && (session as any).swk_manifest ? {
+        ...((session as any).swk_manifest_hash ? {
           swk_manifest_hash: (session as any).swk_manifest_hash,
-          swk_manifest: (session as any).swk_manifest,
           swk_decision: 'allow',
           swk_scanned_at: new Date().toISOString(),
         } : {}),
@@ -684,7 +682,6 @@ export async function handleFilesAPI(
         is_deleted: false,
         ...(encSwkManifest && body.swkManifestHash ? {
           swk_manifest_hash: String(body.swkManifestHash),
-          swk_manifest: encSwkManifest,
           swk_decision: 'allow',
           swk_scanned_at: new Date().toISOString(),
         } : {}),
@@ -916,7 +913,6 @@ export async function handleFilesAPI(
         tags: [JSON.stringify(metadata)],
         is_deleted: false,
         swk_manifest_hash: swkManifestHash,
-        swk_manifest: swkManifest,
         swk_decision: 'allow',
         swk_scanned_at: new Date().toISOString(),
       })

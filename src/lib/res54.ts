@@ -815,7 +815,6 @@ export const uploadFileWithRes54 = async (
     tags: [metadataString] as string[],
     processor: "res54",
     swk_manifest_hash: swkVerdict.manifestHash,
-    swk_manifest: swkManifest,
     swk_decision: swkVerdict.decision,
     swk_scanned_at: new Date().toISOString(),
     ...(activeWorkspaceId ? { workspace_id: activeWorkspaceId } : {}),

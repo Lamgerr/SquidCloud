@@ -32,9 +32,15 @@ serve(async (req) => {
     return new Response("Not found", { status: 404, headers: CORS_HEADERS });
   }
 
-  const ownerId = segments[0];
-  const siteSlug = segments[1];
-  const filePath = segments.slice(2).join("/") || "index.html";
+  const decodeSeg = (s: string): string => { try { return decodeURIComponent(s); } catch { return s; } };
+  const isBadSeg = (s: string): boolean => s === ".." || s === "." || s.includes("/") || s.includes("\\") || s.includes("\0");
+  const ownerId = decodeSeg(segments[0]);
+  const siteSlug = decodeSeg(segments[1]);
+  const fileSegs = segments.slice(2).map(decodeSeg);
+  if (isBadSeg(ownerId) || isBadSeg(siteSlug) || fileSegs.some(isBadSeg)) {
+    return new Response("Not found", { status: 404, headers: CORS_HEADERS });
+  }
+  const filePath = fileSegs.join("/") || "index.html";
 
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 

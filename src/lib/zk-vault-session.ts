@@ -7,8 +7,10 @@ import { appendKtl } from './zk/ktl';
 
 const enc = new TextEncoder();
 const ITER = 310_000;
+const ITER_V2 = 600_000;
 let key: CryptoKey | null = null;
 let keyRaw: Uint8Array | null = null;   // retained only while unlocked, so a passkey can wrap it
+let fallbackKey: CryptoKey | null = null; // legacy-derivation key, decrypt-only
 let owner: string | null = null;
 
 const toB64 = (b: Uint8Array): string => {
@@ -28,20 +30,49 @@ async function importVaultKey(raw: Uint8Array, userId: string): Promise<void> {
   owner = userId;
 }
 
-/** Derive the vault key from the user's vault password after successful verification. */
-export async function unlockVault(password: string, userId: string): Promise<void> {
+async function deriveVaultKey(password: string, saltBytes: Uint8Array, iterations: number): Promise<Uint8Array> {
   const material = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
-  const salt = enc.encode(`squidcloud-vault|${userId}`);
   const bits = await crypto.subtle.deriveBits(
-    { name: 'PBKDF2', salt: salt as any, iterations: ITER, hash: 'SHA-256' },
+    { name: 'PBKDF2', salt: saltBytes as any, iterations, hash: 'SHA-256' },
     material, 256,
   );
-  await importVaultKey(new Uint8Array(bits), userId);
+  return new Uint8Array(bits);
+}
+
+/** Derive the vault key from the user's vault password after successful verification.
+ *  New derivations use a random per-user salt stored in encryption settings
+ *  @600k (v2, provisioned on first unlock); the legacy deterministic-salt
+ *  key is retained decrypt-only so existing vault files stay readable. */
+export async function unlockVault(password: string, userId: string): Promise<void> {
+  const legacyBits = await deriveVaultKey(password, enc.encode(`squidcloud-vault|${userId}`), ITER);
+  let settings: Record<string, any> = {};
+  try {
+    const { data } = await supabase.from('user_encryption_settings').select('settings').eq('user_id', userId).maybeSingle();
+    settings = (data?.settings as Record<string, any>) || {};
+  } catch { /* settings unreadable: legacy-only unlock */ }
+  let primaryBits = legacyBits;
+  const storedSalt = typeof settings.vault_kdf_salt === 'string' && settings.vault_kdf_salt ? settings.vault_kdf_salt : null;
+  if (storedSalt) {
+    primaryBits = await deriveVaultKey(password, fromB64(storedSalt), ITER_V2);
+  } else {
+    try {
+      const saltB64 = toB64(crypto.getRandomValues(new Uint8Array(16)));
+      const upgraded = { ...settings, vault_kdf_salt: saltB64, vault_kdf_iterations: ITER_V2, vault_kdf_version: 2 };
+      const { error } = await supabase.from('user_encryption_settings')
+        .upsert({ user_id: userId, settings: upgraded }, { onConflict: 'user_id' });
+      if (!error) primaryBits = await deriveVaultKey(password, fromB64(saltB64), ITER_V2);
+    } catch { /* keep legacy primary */ }
+  }
+  await importVaultKey(primaryBits, userId);
+  fallbackKey = primaryBits === legacyBits
+    ? null
+    : await crypto.subtle.importKey('raw', legacyBits as any, { name: 'AES-GCM', length: 256 }, false, ['decrypt']);
 }
 
 /** Restore a vault key that was unwrapped from a passkey. */
 export async function unlockVaultWithRaw(raw: Uint8Array, userId: string): Promise<void> {
   if (raw.length !== 32) throw new Error('Invalid vault key');
+  fallbackKey = null;
   await importVaultKey(raw, userId);
 }
 
@@ -52,6 +83,7 @@ export function getVaultKeyRaw(): Uint8Array | null {
 
 export function lockVault(): void {
   key = null;
+  fallbackKey = null;
   if (keyRaw) keyRaw.fill(0);
   keyRaw = null;
   owner = null;
@@ -78,10 +110,18 @@ export async function decryptVaultBytes(
   ciphertext: ArrayBuffer, userId: string, saltB64: string, ivB64: string,
 ): Promise<ArrayBuffer> {
   if (!key) throw new Error('Vault is locked');
-  return crypto.subtle.decrypt(
-    { name: 'AES-GCM', iv: fromB64(ivB64) as any, additionalData: aad(userId, saltB64) as any },
-    key, ciphertext,
-  );
+  try {
+    return await crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromB64(ivB64) as any, additionalData: aad(userId, saltB64) as any },
+      key, ciphertext,
+    );
+  } catch (err) {
+    if (!fallbackKey) throw err;
+    return crypto.subtle.decrypt(
+      { name: 'AES-GCM', iv: fromB64(ivB64) as any, additionalData: aad(userId, saltB64) as any },
+      fallbackKey, ciphertext,
+    );
+  }
 }
 
 /** Persist the metadata needed to decrypt a vault file later. */

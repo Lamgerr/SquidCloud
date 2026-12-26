@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { crypto } from "https://deno.land/std@0.168.0/crypto/mod.ts";
-import { verifyAssertion, resolvePublicKeyJwk } from "./verify.ts";
+import { verifyAssertion, verifyRegistration, resolvePublicKeyJwk } from "./verify.ts";
 import { resolveRegistrationEmail } from "./identity.ts";
 import { isBoundAuthenticationChallenge } from "./challenge-binding.ts";
 
@@ -137,6 +137,16 @@ async function handleRegisterVerify(req: Request, supabase: any, params: any) {
   if (!cd) return jsonResponse({ error: 'Invalid or expired challenge' }, 400);
 
   await supabase.from('passkey_challenges').delete().eq('id', cd.id);
+  const rpId = new URL(SUPABASE_URL).hostname === 'localhost' ? 'localhost' : 'squidcloud.vercel.app';
+  const regVerified = await verifyRegistration({
+    credential,
+    challenge: cd.challenge,
+    origin: expectedOrigin(),
+    rpIdHash: await rpIdHash(rpId),
+    publicKeyJwk,
+  });
+  if (!regVerified) { console.error('[passkey] registration proof failed', credential?.id); return jsonResponse({ error: 'Registration verification failed' }, 401); }
+
   await supabase.from('user_passkeys').upsert({
     user_id, email, credential_id: credential.id,
     public_key: JSON.stringify(publicKeyJwk),
@@ -210,7 +220,7 @@ async function handleAuthVerify(supabase: any, params: any) {
         expectedEmail = owner?.user?.email || '';
       }
     }
-    const bound = isBoundAuthenticationChallenge(cd, passkey.email || '', expectedEmail, Date.now(), true);
+    const bound = isBoundAuthenticationChallenge(cd, passkey.email || '', expectedEmail, Date.now(), false);
     if (!bound) { console.error('[passkey] legacy challenge binding failed'); return jsonResponse({ error: 'Passkey verification failed' }, 401); }
   }
   if (publicKeyJwk) {

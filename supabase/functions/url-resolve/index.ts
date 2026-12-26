@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withPrelGateway, jsonResponse, getCorsHeaders, PrelContext } from '../_shared/kza-prel.ts';
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 const MEDIA_TYPES = new Set([
   "video/mp4", "video/webm", "video/ogg", "video/quicktime", "video/x-msvideo",
@@ -134,11 +135,72 @@ function extractVideoSources(html: string, pageUrl: string): Array<{
   return sources;
 }
 
+
+function isPrivateIp(ip: string): boolean {
+  const v4 = ip.match(/^(\d+)\.(\d+)\.(\d+)\.(\d+)$/);
+  if (v4) {
+    const [a, b] = v4.slice(1).map(Number);
+    if (a === 10 || a === 127 || a === 0) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  const lower = ip.toLowerCase();
+  return lower === "::1" || lower === "::" || lower.startsWith("fc") || lower.startsWith("fd") ||
+    lower.startsWith("fe8") || lower.startsWith("fe9") || lower.startsWith("fea") || lower.startsWith("feb");
+}
+
+async function assertPublicHttpUrl(raw: string): Promise<URL> {
+  const u = new URL(raw);
+  if (!["http:", "https:"].includes(u.protocol)) throw new Error("Only http/https URLs are allowed");
+  const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
+  if (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") ||
+      host.endsWith(".lan") || host.endsWith(".home") || host.endsWith(".intranet") || host.endsWith(".corp")) {
+    throw new Error("Private hostnames are not allowed");
+  }
+  if (/^[0-9.]+$/.test(host) || host.includes(":")) {
+    if (isPrivateIp(host)) throw new Error("Private IP targets are not allowed");
+    return u;
+  }
+  try {
+    const addrs = [...await Deno.resolveDns(host, "A"), ...await Deno.resolveDns(host, "AAAA").catch(() => [] as string[])];
+    for (const addr of addrs) {
+      if (isPrivateIp(addr)) throw new Error("Private IP targets are not allowed");
+    }
+  } catch (e: any) {
+    if (e?.message?.includes("Private")) throw e;
+  }
+  return u;
+}
+
+async function fetchValidated(urlStr: string, init: RequestInit): Promise<Response> {
+  let current = urlStr;
+  for (let hop = 0; hop <= 5; hop++) {
+    const u = await assertPublicHttpUrl(current);
+    const resp = await fetch(u.href, { ...init, redirect: "manual" });
+    if (![301, 302, 303, 307, 308].includes(resp.status)) return resp;
+    const loc = resp.headers.get("location");
+    if (!loc) return resp;
+    current = new URL(loc, u).href;
+  }
+  throw new Error("Too many redirects");
+}
+
 serve(async (req) => {
   return withPrelGateway(req, { functionId: 'url-resolve', operation: 'default' }, async (ctx: PrelContext) => {
     if (req.method === "OPTIONS") {
       return new Response(null, { status: 204, headers: getCorsHeaders() });
     }
+
+    // Require a signed-in user: this function fetches arbitrary URLs server-side.
+    const authClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const bearer = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
+    if (!bearer) return jsonResponse({ error: "Authorization required" }, 401);
+    const { data: { user } } = await authClient.auth.getUser(bearer);
+    if (!user) return jsonResponse({ error: "Invalid token" }, 401);
 
     // ?url=<remote>&action=download — server-side proxy streaming that bypasses CORS
     if (req.method === "GET") {
@@ -150,8 +212,7 @@ serve(async (req) => {
       if (!remote) return jsonResponse({ error: "url is required" }, 400);
       let downloadResp: Response;
       try {
-        downloadResp = await fetch(remote, {
-          redirect: "follow",
+        downloadResp = await fetchValidated(remote, {
           signal: AbortSignal.timeout(120000),
         });
       } catch (e: any) {
@@ -194,9 +255,8 @@ serve(async (req) => {
     // Fetch headers to detect content type
     let headResp: Response;
     try {
-      headResp = await fetch(targetUrl.href, {
+      headResp = await fetchValidated(targetUrl.href, {
         method: "HEAD",
-        redirect: "follow",
         signal: AbortSignal.timeout(10000),
       });
     } catch (e: any) {
@@ -231,8 +291,7 @@ serve(async (req) => {
     // Fetch the page to extract video sources
     let html: string;
     try {
-      const getResp = await fetch(targetUrl.href, {
-        redirect: "follow",
+      const getResp = await fetchValidated(targetUrl.href, {
         signal: AbortSignal.timeout(15000),
       });
       const ct = getResp.headers.get("content-type") || "";

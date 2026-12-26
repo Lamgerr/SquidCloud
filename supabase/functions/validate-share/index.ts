@@ -37,6 +37,8 @@ serve(async (req) => {
 
       const requiredCode = shareRow?.access_code?.trim();
       if (requiredCode && requiredCode !== password) {
+        // Slow down online guessing against anonymous share passwords.
+        await new Promise((r) => setTimeout(r, 600));
         return jsonResponse({
           success: false,
           message: "Password required",

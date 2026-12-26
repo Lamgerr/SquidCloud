@@ -5,7 +5,7 @@
  */
 
 // Constants for PBKDF2
-const PBKDF2_ITERATIONS = 100000; // 100k iterations (NIST recommendation)
+const PBKDF2_ITERATIONS = 600000; // 600k iterations (OWASP PBKDF2-HMAC-SHA256 guidance)
 const KEY_LENGTH = 256; // 256 bits
 const SALT_LENGTH = 32; // 32 bytes = 256 bits
 

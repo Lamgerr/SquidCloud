@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { withPrelGateway, jsonResponse, getCorsHeaders, PrelContext } from '../_shared/kza-prel.ts';
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 
 serve(async (req) => {
   return withPrelGateway(req, { functionId: 'ink-ai', operation: 'default' }, async (ctx: PrelContext) => {
@@ -99,6 +100,20 @@ When users ask you to perform operations, use the appropriate tools. Be conversa
 - Type: ${fileContext.fileType || 'N/A'}
 - In Preview: ${fileContext.inPreview ? 'Yes' : 'No'}`;
     }
+
+    // Credit gate: any signed-in user could otherwise spend the owner's key.
+    const adminClient = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!);
+    const { data: creditCheck } = await adminClient.rpc('check_api_credits', {
+      p_user_id: ctx.userId, p_operation: 'ink_ai', p_file_size: 0,
+    });
+    if (creditCheck && creditCheck.available === false) {
+      return jsonResponse({ error: 'AI credits exhausted', credits: creditCheck }, 402);
+    }
+    try {
+      await adminClient.rpc('deduct_api_credits', {
+        p_user_id: ctx.userId, p_api_key_id: null, p_operation: 'ink_ai', p_file_size: 0,
+      });
+    } catch { /* the check above is the gate; deduct is best-effort */ }
 
     // Call Lovable AI with tool calling
     const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {

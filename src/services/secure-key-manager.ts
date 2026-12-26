@@ -53,7 +53,7 @@ export const initializeMasterKey = async (password: string): Promise<void> => {
         user_id: user.id,
         encrypted_master_key: `${wrappedKey}:${iv}`,
         kdf_salt: saltBase64,
-        kdf_iterations: 100000,
+        kdf_iterations: 600000,
         key_version: 1
       });
     
@@ -292,6 +292,17 @@ export const rotateMasterKey = async (
       p_new_salt: saltBase64
     });
     
+    // Keep stored KDF parameters in sync with the derivation above
+    // (rotate_master_key does not write kdf_iterations itself).
+    const { data: latestKey } = await supabase.from('master_keys')
+      .select('key_version').eq('user_id', user.id)
+      .order('key_version', { ascending: false }).limit(1).maybeSingle();
+    if (latestKey) {
+      await supabase.from('master_keys')
+        .update({ kdf_iterations: 600000 })
+        .eq('user_id', user.id).eq('key_version', latestKey.key_version);
+    }
+
     // Get all file keys
     const { data: fileKeys, error } = await supabase
       .from('encrypted_keys')
