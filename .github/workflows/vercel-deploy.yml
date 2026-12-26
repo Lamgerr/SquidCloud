@@ -44,6 +44,9 @@ jobs:
     timeout-minutes: 30
     env:
       VERCEL_TOKEN: ${{ secrets.VCL_TOKEN }}
+      # Only used to fetch the project's anon/publishable key for the Vite
+      # build when VITE_SUPABASE_ANON_KEY is not set as a repo secret.
+      SBP_TOKEN: ${{ secrets.SBP_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -93,6 +96,76 @@ jobs:
           PYEOF
           echo "Target=$target (org/project ids from .vercel/project.json)"
 
+      - name: Resolve Vite Supabase env
+        env:
+          VITE_SUPABASE_URL_VAR: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY_SECRET: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
+        run: |
+          set -euo pipefail
+          # vercel pull does not deliver every production env var (sensitive
+          # vars are not pullable), and Vite inlines VITE_* at build time -
+          # a missing URL ships a bundle that crashes in createClient.
+          # Supply both explicitly. URL: repo var wins, else derive from the
+          # committed project ref. Key: repo secret wins, else fetch the
+          # project's publishable/anon key from the Management API.
+          ref="$(grep -E '^[[:space:]]*project_id[[:space:]]*=' supabase/config.toml | head -1 | sed -E 's/.*=[[:space:]]*"([^"]+)".*/\1/')"
+          if [ -z "$ref" ]; then
+            echo "::error::Could not read project_id from supabase/config.toml."
+            exit 1
+          fi
+          url="$VITE_SUPABASE_URL_VAR"
+          if [ -z "$url" ]; then
+            url="https://${ref}.supabase.co"
+          fi
+          key="$VITE_SUPABASE_ANON_KEY_SECRET"
+          if [ -z "$key" ]; then
+            if [ -z "${SBP_TOKEN:-}" ]; then
+              echo "::error::No anon key available: set repo secret VITE_SUPABASE_ANON_KEY or SBP_TOKEN."
+              exit 1
+            fi
+            if ! curl -fsS -H "Authorization: Bearer $SBP_TOKEN" "https://api.supabase.com/v1/projects/$ref/api-keys" -o "$RUNNER_TEMP/api-keys.json"; then
+              echo "::error::Management API api-keys request failed. Set repo secret VITE_SUPABASE_ANON_KEY instead."
+              exit 1
+            fi
+            key="$(python3 - <<'PYEOF'
+          import json, os, base64
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "api-keys.json")) as f:
+              keys = json.load(f)
+          def role_of(k):
+              parts = k.split(".")
+              if len(parts) != 3:
+                  return ""
+              try:
+                  pad = parts[1] + "=" * (-len(parts[1]) % 4)
+                  return json.loads(base64.urlsafe_b64decode(pad)).get("role", "")
+              except Exception:
+                  return ""
+          pick = ""
+          for wanted in ("publishable", "anon"):
+              for entry in keys:
+                  if str(entry.get("name", "")).lower() == wanted and entry.get("api_key"):
+                      pick = entry["api_key"]
+                      break
+              if pick:
+                  break
+          if not pick:
+              for entry in keys:
+                  candidate = entry.get("api_key", "")
+                  if candidate.startswith("sb_publishable_") or role_of(candidate) == "anon":
+                      pick = candidate
+                      break
+          print(pick)
+          PYEOF
+          )"
+          fi
+          if [ -z "$key" ]; then
+            echo "::error::Could not obtain the project anon/publishable key. Set repo secret VITE_SUPABASE_ANON_KEY."
+            exit 1
+          fi
+          echo "VITE_SUPABASE_URL=$url" >> "$GITHUB_ENV"
+          echo "VITE_SUPABASE_ANON_KEY=$key" >> "$GITHUB_ENV"
+          echo "Vite Supabase env resolved for project $ref."
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -108,6 +181,15 @@ jobs:
       - name: Build project artifacts
         # Runs the buildCommand from vercel.json (npm run build).
         run: vercel build $PROD_FLAG
+
+      - name: Assert Supabase env reached the bundle
+        run: |
+          set -euo pipefail
+          if ! grep -rq "supabase.co" .vercel/output/static; then
+            echo "::error::Built bundle contains no Supabase URL - VITE_SUPABASE_* missing at build time. Refusing to deploy a broken bundle."
+            exit 1
+          fi
+          echo "Bundle contains the Supabase URL."
 
       - name: Deploy project artifacts to Vercel
         id: deploy
