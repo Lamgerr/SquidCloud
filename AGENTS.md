@@ -385,3 +385,25 @@ genuine circles (e.g. `.ax-spin`) explicitly.
 Vercel deploys need `VERCEL_TOKEN` in the environment — the CLI is not logged in. Project is
 `cloudbliss-storage` (`prj_blLkYgijQ2IK1UwesNnzDAcvXocK`, team `aHowIY2wXendVJjpYVwXqphN`)
 and prod aliases `https://squidcloud.vercel.app`.
+
+## Next-generation backend (docs/NEXTGEN-BACKEND-BLUEPRINT.md)
+
+The blueprint is the source of truth for backend security decisions; the code that
+enforces it today is small and tested:
+
+- `supabase/functions/_shared/squidcap.ts` — SquidCap v1 capability tokens
+  (HMAC chain, attenuable by holders, `dev=`/`nonce=`/`path<=` caveats).
+  Vectors: `npm run test:squidcap` (13 tests).
+- `npm run check:nextgen` — invariants: SquidCap vectors, no content-bearing
+  columns in `docs/sql/nextgen-schema.sql`, definer registry rows pinned to
+  `auth.uid()` + `search_path`, no secret literals in workflows, and a fetch
+  ratchet that fails on any new `fetch(` in `supabase/functions/**` that does not
+  route through the SSRF pipeline (`scripts/fetch-baseline.txt` records the
+  existing 94 sites).
+
+Supabase MCP: the server config lives in `.vscode/mcp.json` (project
+`aouqcwbdoyrccjcrhzzi`). Calling it over HTTP works — `initialize` and
+`tools/list` succeed — but tool calls need a personal access token from an
+account that is a member of that project's org. A token from another org
+authenticates and then fails every call with "You do not have permission to
+perform this action".

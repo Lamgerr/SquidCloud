@@ -17,6 +17,8 @@ jobs:
           version: latest
       - name: E2E source invariants
         run: node scripts/check-e2e-invariants.mjs
+      - name: Next-gen backend invariants
+        run: node scripts/check-nextgen-invariants.mjs
       - name: Dependency audit
         run: npm audit --omit=dev --audit-level=high || true
       - name: License check

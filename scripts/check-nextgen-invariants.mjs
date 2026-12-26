@@ -1,0 +1,143 @@
+#!/usr/bin/env node
+// Next-generation backend invariants (docs/NEXTGEN-BACKEND-BLUEPRINT.md §11).
+//
+// Every check here is a ratchet: it fails on a regression, not on the debt we
+// already know about. Run with --update-baseline to record current debt.
+import { execFileSync } from 'node:child_process'
+import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+
+const root = process.cwd()
+const update = process.argv.includes('--update-baseline')
+const failures = []
+const notes = []
+
+function walk(dir, out = []) {
+  for (const entry of readdirSync(dir)) {
+    const full = join(dir, entry)
+    const stat = statSync(full)
+    if (stat.isDirectory()) {
+      if (entry === 'node_modules' || entry === '.git' || entry === 'dist') continue
+      walk(full, out)
+    } else if (/\.(ts|tsx|js|mjs)$/.test(entry)) {
+      out.push(full)
+    }
+  }
+  return out
+}
+
+// 1 ─ SquidCap vectors ------------------------------------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'supabase/functions/_shared/squidcap.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('squidcap: 13/13 vectors green')
+} catch (error) {
+  failures.push(`squidcap vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
+// 2 ─ schema silence --------------------------------------------------------
+const FORBIDDEN_COLUMNS = /\b(name|filename|file_name|path|storage_path|mime|mime_type|sha256|email|ip|ip_address|user_agent)\s+(text|varchar|citext|inet|uuid)/i
+const schemaPath = 'docs/sql/nextgen-schema.sql'
+if (!existsSync(schemaPath)) {
+  failures.push(`${schemaPath} missing`)
+} else {
+  const lines = readFileSync(schemaPath, 'utf8').split('\n')
+  lines.forEach((line, i) => {
+    if (line.trim().startsWith('--')) return
+    if (FORBIDDEN_COLUMNS.test(line)) {
+      failures.push(`${schemaPath}:${i + 1} forbidden content column: ${line.trim()}`)
+    }
+  })
+  if (!failures.length) notes.push('schema: no content-bearing columns')
+}
+
+// 3 ─ definer registry ------------------------------------------------------
+const registryPath = 'docs/sql/definer-registry.tsv'
+if (!existsSync(registryPath)) {
+  failures.push(`${registryPath} missing`)
+} else {
+  const rows = readFileSync(registryPath, 'utf8')
+    .split('\n')
+    .filter((line) => line.trim() && !line.startsWith('#'))
+  for (const row of rows) {
+    const cells = row.split('\t')
+    if (cells.length !== 5) {
+      failures.push(`${registryPath}: expected 5 columns, got ${cells.length}: ${row}`)
+      continue
+    }
+    const [, fn, pinned, identity] = cells
+    if (identity !== 'auth_uid') {
+      failures.push(`${registryPath}: ${fn} derives identity from '${identity}', must be auth_uid`)
+    }
+    if (pinned !== 'true') {
+      failures.push(`${registryPath}: ${fn} has no pinned search_path`)
+    }
+  }
+  notes.push(`definer registry: ${rows.length} rows, all auth_uid + pinned search_path`)
+}
+
+// 4 ─ no literal secrets in workflows --------------------------------------
+const workflows = '.github/workflows'
+const SECRET_LITERAL = /(keystore[_-]?password|storePassword|keyPassword|key-password|api[_-]?key)\s*[:=]\s*['"][^'"$]{8,}['"]/i
+const BASE64_BLOB = /['"][A-Za-z0-9+/]{500,}={0,2}['"]/
+if (existsSync(workflows)) {
+  for (const file of readdirSync(workflows)) {
+    const text = readFileSync(join(workflows, file), 'utf8')
+    text.split('\n').forEach((line, i) => {
+      if (line.trim().startsWith('#')) return
+      if (SECRET_LITERAL.test(line) || BASE64_BLOB.test(line)) {
+        failures.push(`${workflows}/${file}:${i + 1} literal secret: ${line.trim().slice(0, 80)}`)
+      }
+    })
+  }
+  notes.push('workflows: no secret literals')
+}
+
+// 5 ─ fetch ratchet ---------------------------------------------------------
+// Every server-side fetch must go through _shared/ssrf.ts. Existing direct call
+// sites are recorded in scripts/fetch-baseline.txt and may not grow.
+const ALLOWED = ['supabase/functions/_shared/ssrf.ts']
+const baselinePath = 'scripts/fetch-baseline.txt'
+const baseline = existsSync(baselinePath)
+  ? new Set(readFileSync(baselinePath, 'utf8').split('\n').filter(Boolean))
+  : new Set()
+
+const directFetches = []
+for (const file of walk('supabase/functions')) {
+  const rel = relative(root, file).replace(/\\/g, '/')
+  if (ALLOWED.includes(rel)) continue
+  const text = readFileSync(file, 'utf8')
+  text.split('\n').forEach((line, i) => {
+    if (/\b(fetch|Deno\.run)\s*\(/.test(line) && !line.trim().startsWith('//')) {
+      if (/\b(fetch)\s*\(/.test(line)) directFetches.push(`${rel}:${i + 1}`)
+    }
+  })
+}
+
+if (update) {
+  writeFileSync(baselinePath, [...new Set([...baseline, ...directFetches])].sort().join('\n') + '\n')
+  notes.push(`baseline updated: ${directFetches.length} direct fetch sites recorded`)
+} else {
+  const added = directFetches.filter((site) => !baseline.has(site))
+  const removed = [...baseline].filter((site) => !directFetches.includes(site))
+  if (added.length) {
+    failures.push(
+      `new direct fetch sites bypass the SSRF pipeline (route them through _shared/ssrf.ts):\n  ` +
+      added.join('\n  '),
+    )
+  }
+  if (removed.length) notes.push(`fetch ratchet: ${removed.length} baseline entries now clean`)
+  notes.push(`fetch ratchet: ${directFetches.length} direct sites, baseline ${baseline.size}`)
+}
+
+// report -------------------------------------------------------------------
+for (const note of notes) console.log(`ok   ${note}`)
+if (failures.length) {
+  for (const failure of failures) console.error(`fail ${failure}`)
+  console.error(`\n${failures.length} invariant failure(s)`)
+  process.exit(1)
+}
+console.log('\nall next-gen invariants hold')

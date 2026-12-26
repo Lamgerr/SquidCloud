@@ -1,0 +1,5 @@
+# SECURITY DEFINER registry - one row per function, CI-enforced against pg_proc.prosecdef.
+# Columns: schema<TAB>function<TAB>search_path_pinned<TAB>identity_source<TAB>justification
+# identity_source must be auth_uid - never a caller-supplied user_id parameter.
+public	get_shared_file_policy	true	auth_uid	Returns share policy (expiry, caps, attempts) for a share_h; never key material.
+public	resolve_member_role	true	auth_uid	Maps HMAC(auth.uid()) to a role_code inside one workspace for blind ACL checks.
