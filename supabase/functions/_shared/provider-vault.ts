@@ -33,10 +33,37 @@ async function hmacSha256Hex(key: Uint8Array, data: string): Promise<string> {
   return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-async function getMasterKey(serviceKey: string): Promise<Uint8Array> {
+function envMasterKey(): Uint8Array | null {
   const env = Deno.env.get("SQUIDVEIL_MASTER_KEY");
-  if (env && /^[0-9a-f]{64}$/i.test(env)) return fromHex(env);
+  return env && /^[0-9a-f]{64}$/i.test(env) ? fromHex(env) : null;
+}
+
+async function derivedMasterKey(serviceKey: string): Promise<Uint8Array> {
   return fromHex(await sha256Hex(encoder.encode("squidveil-master-v1:" + serviceKey)));
+}
+
+async function getMasterKey(serviceKey: string): Promise<Uint8Array> {
+  return envMasterKey() ?? (await derivedMasterKey(serviceKey));
+}
+
+/** All KEK candidates for unwrapping: env master first, then the legacy
+ *  service-derived master — so setting SQUIDVEIL_MASTER_KEY never orphans
+ *  credentials wrapped before it existed. */
+export async function getProviderKeks(serviceKey: string): Promise<Uint8Array[]> {
+  const masters: Uint8Array[] = [];
+  const envMaster = envMasterKey();
+  if (envMaster) masters.push(envMaster);
+  masters.push(await derivedMasterKey(serviceKey));
+  const seen = new Set<string>();
+  const unique = masters.filter((m) => {
+    const k = Array.from(m).join(",");
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const keks: Uint8Array[] = [];
+  for (const master of unique) keks.push(fromHex(await hmacSha256Hex(master, "provider-cred-vault-v1")));
+  return keks;
 }
 
 export async function getProviderKek(serviceKey: string): Promise<Uint8Array> {
@@ -60,14 +87,19 @@ export async function unwrapProviderCreds(
   wrapped: string,
   iv: string
 ): Promise<string> {
-  const kek = await getProviderKek(serviceKey);
-  const keyObj = await crypto.subtle.importKey("raw", kek, { name: "AES-GCM" }, false, ["decrypt"]);
-  const pt = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: base64Decode(iv) },
-    keyObj,
-    base64Decode(wrapped)
-  );
-  return new TextDecoder().decode(pt);
+  const ivBytes = base64Decode(iv);
+  const ctBytes = base64Decode(wrapped);
+  let lastErr: unknown = null;
+  for (const kek of await getProviderKeks(serviceKey)) {
+    try {
+      const keyObj = await crypto.subtle.importKey("raw", kek, { name: "AES-GCM" }, false, ["decrypt"]);
+      const pt = await crypto.subtle.decrypt({ name: "AES-GCM", iv: ivBytes }, keyObj, ctBytes);
+      return new TextDecoder().decode(pt);
+    } catch (e) {
+      lastErr = e;
+    }
+  }
+  throw lastErr instanceof Error ? lastErr : new Error("unwrap failed");
 }
 
 // Fetches a provider's credentials from the vault and returns them as an object.

@@ -33,15 +33,33 @@ async function hmacSha256Hex(key: Uint8Array, data: string): Promise<string> {
 }
 
 // Master key: SQUIDVEIL_MASTER_KEY env (64 hex) or derived (same scheme as squidveil-api).
-async function getMasterKey(serviceKey: string): Promise<Uint8Array> {
+function envMasterKey(): Uint8Array | null {
   const env = Deno.env.get('SQUIDVEIL_MASTER_KEY');
-  if (env && /^[0-9a-f]{64}$/i.test(env)) return fromHex(env);
+  return env && /^[0-9a-f]{64}$/i.test(env) ? fromHex(env) : null;
+}
+
+async function derivedMasterKey(serviceKey: string): Promise<Uint8Array> {
   return fromHex(await sha256Hex(encoder.encode('squidveil-master-v1:' + serviceKey)));
 }
 
-async function getFileKeyKek(serviceKey: string): Promise<Uint8Array> {
-  const master = await getMasterKey(serviceKey);
-  return fromHex(await hmacSha256Hex(master, 'file-key-vault-v1'));
+/** KEK candidates for unwrapping: env master first, then the legacy
+ *  service-derived master — setting SQUIDVEIL_MASTER_KEY must not orphan
+ *  keys wrapped before it existed. */
+async function getFileKeyKeks(serviceKey: string): Promise<Uint8Array[]> {
+  const masters: Uint8Array[] = [];
+  const envMaster = envMasterKey();
+  if (envMaster) masters.push(envMaster);
+  masters.push(await derivedMasterKey(serviceKey));
+  const seen = new Set<string>();
+  const unique = masters.filter((m) => {
+    const k = Array.from(m).join(',');
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+  const keks: Uint8Array[] = [];
+  for (const master of unique) keks.push(fromHex(await hmacSha256Hex(master, 'file-key-vault-v1')));
+  return keks;
 }
 
 async function aes256GcmDecrypt(ciphertextB64: string, ivB64: string, key: Uint8Array): Promise<Uint8Array> {
@@ -97,15 +115,20 @@ async function handleForUser(userId: string, fileId: string): Promise<Response> 
   }
 
   try {
-    const kek = await getFileKeyKek(SERVICE_KEY);
-    const plain = await aes256GcmDecrypt(vaultRow.wrapped_key, vaultRow.iv, kek);
+    let plain: Uint8Array | null = null;
+    let lastErr: unknown = null;
+    for (const kek of await getFileKeyKeks(SERVICE_KEY)) {
+      try { plain = await aes256GcmDecrypt(vaultRow.wrapped_key, vaultRow.iv, kek); break; }
+      catch (e) { lastErr = e; }
+    }
+    if (!plain) throw lastErr instanceof Error ? lastErr : new Error('unwrap failed');
     return jsonResponse({ success: true, key: decoder.decode(plain) });
   } catch (e) {
     console.error('[file-key] unwrap failed:', e instanceof Error ? e.message : e);
     return jsonResponse({
       success: false,
       error: 'Failed to decrypt file key',
-      diag: { reason: e instanceof Error ? e.message.slice(0, 60) : 'unknown', master_env: !!Deno.env.get('SQUIDVEIL_MASTER_KEY') },
+      diag: { reason: e instanceof Error ? e.message.slice(0, 60) : 'unknown' },
     }, 500);
   }
 }
