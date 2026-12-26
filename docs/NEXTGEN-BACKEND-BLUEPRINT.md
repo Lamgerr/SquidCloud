@@ -718,3 +718,49 @@ already compromised, and no backend can fix that.
 where it says "target" it means not yet true. The distinction is the point of
 publishing it.*
 
+---
+
+## 13. Verified against production — 26 December 2026
+
+Run through the Supabase MCP server (`execute_sql`, project `aouqcwbdoyrccjcrhzzi`).
+Queries are in `docs/sql/nextgen-verification.sql`, reproducible and read-only.
+
+| Measurement | Live value | Target | Read |
+|---|---|---|---|
+| Tables with RLS disabled | 0 | 0 | holds |
+| SECURITY DEFINER functions | 158 | — | grew from the audit's 142 |
+| …with a pinned `search_path` | 129 | 158 | 29 still mutable — the lint gate in P2 makes this a build failure |
+| `profiles` UPDATE policies | 2 (`is_admin()`, and own-row pinned on `is_admin`, `is_premium`, `tier`, subscription dates, `storage_used`) | 1 pinning row + admin | **C1 holds**; the pinning policy is real |
+| `api_admin_config` policies | `is_admin()` for signed-in, `false` otherwise | admin-only | **H2 holds** |
+| `file_key_vault` rows | 2 458 | 0 | grows 12 rows/48 h |
+| Files with a key in `files.encryption_key` | 1 105 of 2 881 | 0 | version < 4 on all of them, no wrapped-key column |
+| New files carrying a key (last 48 h) | 12 of 12 | 0 | **every recent upload still writes one** |
+| Files with plaintext `tags` | 2 567 of 2 881 | 0 | 89 %, up from the audit's 87.6 % |
+| PREL registry | 61 rows, 7 anonymous | 61 = deployed, 3 anonymous | 89 functions deployed → 28 unregistered |
+| Deployed edge functions | 89 | = registry | see above |
+
+Two contradictions with the audit's remediation status, both material:
+
+1. **C3 "new uploads no longer escrow" is false.** `file_key_vault` gained 12 rows
+   in 48 hours, and all 12 files created in that window carry a non-empty
+   `files.encryption_key` (length 71 and 21 — structured strings, not raw 32-byte
+   ciphers, which suggests a trigger splitting a composite value into the vault).
+   Two client paths still write keys explicitly: `src/services/FileUpdateService.ts`
+   (version replace) and `src/services/archiveService.ts` (archive extraction),
+   both commenting "DB trigger will hash this". The main v4 upload path is clean;
+   these two are not. The blueprint's invariant "no upload path sends a key" is
+   therefore false in production today, and P2's escrow wind-down has to start by
+   closing these two writers, not by migrating rows.
+
+2. **H3 plaintext metadata is growing, not shrinking.** 2 567 of 2 881 files
+   carry plaintext `tags` (up 43 files since the audit), and the tag payload
+   carries the `encryptionKey` alongside chunk paths. Manifest envelopes (P2.1)
+   are the fix, and they must land before the backfill, not after.
+
+What this changes in the roadmap: P2.2 (escrow wind-down) is promoted ahead of
+P2.1, and its first task is a code change, not a data migration — delete the
+`encryption_key` write from the two services, confirm `new_with_key = 0` for a
+day, then migrate. The registry gap (28 unregistered of 89) is larger than the
+audit's "61 registered / 89 deployed" implies, because seven registry rows name
+functions whose auth level is `any`; those must be re-justified or removed before
+the registry becomes a gate rather than a document.
