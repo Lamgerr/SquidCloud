@@ -938,3 +938,55 @@ The failure mode that matters: losing the device without a recovery envelope mea
 the data is gone. That is the cost of the invariant, not a bug, and the UI has to
 say it once, plainly.
 
+---
+
+## 18. The v5 pipeline — what replaces res54's upload core
+
+`src/lib/squid-v5/` is the new upload/download core. It is a library with one entry
+point and no UI knowledge, so the same code runs on web, Android WebView and the
+SquidFS bridge.
+
+| Module | Responsibility | Why it is separate |
+|---|---|---|
+| `cdc.ts` | gear-hash content-defined chunking | boundaries must be deterministic across devices or dedup is fiction |
+| `codec.ts` | gzip per file, with a compressibility sniff and a bomb guard | the only place that decides to spend CPU on ratio |
+| `size-classes.ts` | geometric ladder, ≤12.5% waste from 4 KiB up | hides length; a power-of-two table wasted up to 95% |
+| `crypto.ts` | HKDF derivation, AES-256-GCM, keyed tags | the single auditable crypto seam |
+| `manifest.ts` | sealed manifest, compare-and-swap versions | the file's index, and the reason ordering is trustworthy |
+| `pipeline.ts` | orchestration, concurrency, retries, cost report | the only place that talks to a `Transport` |
+
+**Order, fixed:** chunk → compress → pad → tag → dedup → encrypt → upload →
+commit. Compressing after encryption buys nothing; deduping after encryption is
+impossible; padding before compression destroys the ratio.
+
+**Guarantees, with the mechanism that provides each one**
+
+| Guarantee | Mechanism | Test |
+|---|---|---|
+| Byte-exact round trip | AEAD + manifest-declared sizes | `upload → download round-trips every byte` |
+| Server never sees name or content | manifest sealed under MK; content under CK | `the server never receives the name, the key, or a plaintext hash` |
+| Tampered chunk rejected | GCM tag + AAD over tag and byte counts | `a tampered chunk is rejected` |
+| Substituted chunk rejected | AAD binds the tag; object path is the tag | `a swapped chunk fails because the AAD binds its index` |
+| Unchanged file uploads nothing | keyed tags probed before upload | `re-uploading unchanged content uploads nothing` |
+| Network blips do not lose a file | exponential backoff with jitter, bounded retries | `a failing put is retried and the upload still succeeds` |
+| Compression bombs cannot exhaust memory | declared sizes + `MAX_EXPANSION = 4` | `compressible text round-trips … bombs are refused` |
+| Manifest cannot be replayed across versions | AAD binds `fileId｜ver｜lineage` | `manifest identity is bound` |
+
+**Two bugs the tests caught, both in my own first draft.** Nonces derived from the
+chunk index made two identical chunks inside one file collide on the same path with
+different ciphertext, so the last write corrupted the file — fixed by deriving the
+nonce from the content tag, which is also what makes dedup possible at all; ordering
+is then guaranteed by the authenticated manifest rather than by the chunk AAD. And
+the hand-written power-of-two size ladder padded a 4.1 MiB chunk to 8 MiB, a 95%
+waste the cost test refused — replaced by a geometric ladder.
+
+**Cost accounting is a return value, not a dashboard promise.** Every upload returns
+`{originalBytes, uploadedBytes, dedupedBytes, paddingBytes, paddingRatio, chunks,
+reusedChunks}`, so savings are asserted in tests and visible per upload.
+
+**What is still missing, and it is not client-side:** `Transport` needs the server
+half — `POST /uploads/init` (quota + presign), presigned PUT/GET, dedup probe by tag,
+and `POST /uploads/commit` with manifest compare-and-swap. Until those endpoints
+exist, res54 stays the live path and v5 runs only in tests. That ordering is
+deliberate: shipping the client first would produce files no server can read.
+

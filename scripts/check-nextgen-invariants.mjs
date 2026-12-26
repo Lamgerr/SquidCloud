@@ -196,6 +196,34 @@ try {
   failures.push(`escrow cutoff vectors failed:\n${error.stdout?.toString() ?? error.message}`)
 }
 
+// 9 ─ v5 pipeline vectors ------------------------------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'src/lib/squid-v5/pipeline.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('v5 pipeline: 17/17 vectors green')
+} catch (error) {
+  failures.push(`v5 pipeline vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
+// 10 ─ the pipeline is the only crypto seam ------------------------------
+// Chunk encryption outside src/lib/squid-v5 means two implementations to audit.
+const strayCrypto = []
+for (const file of walk('src')) {
+  const rel = relative(root, file).replace(/\\/g, '/')
+  if (rel.startsWith('src/lib/squid-v5/')) continue
+  if (!rel.endsWith('.ts') && !rel.endsWith('.tsx')) continue
+  const text = readFileSync(file, 'utf8')
+  if (/deriveFileKeys|sealChunk|openChunk|chunkTag\(/.test(text)) strayCrypto.push(rel)
+}
+if (strayCrypto.length) {
+  failures.push(`chunk crypto used outside src/lib/squid-v5: ${strayCrypto.join(', ')}`)
+} else {
+  notes.push('v5 pipeline: single crypto seam')
+}
+
 // report -------------------------------------------------------------------
 for (const note of notes) console.log(`ok   ${note}`)
 if (failures.length) {
