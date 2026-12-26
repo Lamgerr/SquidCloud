@@ -311,6 +311,7 @@ serve(async (req) => {
         const corsXml = `<CORSConfiguration>
           <CORSRule>
             <AllowedOrigin>https://squidcloud.vercel.app</AllowedOrigin>
+            <AllowedOrigin>https://*.vercel.app</AllowedOrigin>
             <AllowedOrigin>http://localhost:5173</AllowedOrigin>
             <AllowedOrigin>http://localhost:3000</AllowedOrigin>
             <AllowedMethod>PUT</AllowedMethod>
