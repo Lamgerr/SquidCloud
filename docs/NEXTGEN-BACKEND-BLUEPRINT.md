@@ -793,10 +793,27 @@ behaviour for any client still sending a raw key: those uploads start failing wi
 `plaintext_key_material_rejected` instead of silently escrowing. That is the
 intent, and it should be timed with the Android release, not with a doc commit.
 
-Still to do before the 2 458 vault rows can be migrated: retire the edge write
-paths (`store-file-key`, `file-key`, `squidfs-bridge`, `backfill-file-keys`) so the
-count is flat for two weeks, then re-wrap on unlock. A flat count is the gate, not
-a promise.
+### The cutoff, so legacy keeps working
+
+`store-file-key` and `backfill-file-keys` were the only two writers that could add
+a vault row. Both now call `_shared/escrow-cutoff.ts`, which answers one question:
+*was this file created before the cutoff?*
+
+| Caller | File created before cutoff | After |
+|---|---|---|
+| `store-file-key` (web/Android legacy) | wrapped into the vault as before | `410 {code:"escrow_closed"}` |
+| `backfill-file-keys` (legacy rescue tool) | rescues the raw key out of `tags` | `skipped++`, no write |
+| `file-key`, `squidfs-bridge` | read-only already — unchanged | unchanged |
+
+`ESCROW_CUTOFF_AT` defaults to `2026-12-27T00:00:00Z`. Fail-closed by design: a
+missing, empty or unparseable value falls back to the default, so a bad deploy
+config can never reopen the escrow. A file with an unknown `created_at` is treated
+as *not* legacy — the safe side is refusing the write, not accepting it.
+
+Legacy support is therefore explicit and dated, not an accident: 2 458 rows and
+every pre-cutoff client keep working, and nothing new can join them. This is the
+"flat count for two weeks" gate the migration depends on, expressed in code rather
+than in a promise.
 
 ---
 

@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { escrowCutoff, isLegacyFile } from '../_shared/escrow-cutoff.ts';
 
 // SECURITY: never hardcode privileged tokens. Set BACKFILL_TOKEN as a Supabase secret.
 const TOKEN = Deno.env.get("BACKFILL_TOKEN") || "";
@@ -95,13 +96,19 @@ serve(async (req) => {
   for (;;) {
     const { data: page, error } = await supabase
       .from('files')
-      .select('id, user_id, tags')
+      .select('id, user_id, tags, created_at')
       .range(from, from + pageSize - 1);
     if (error) throw new Error('fetch files: ' + error.message);
     if (!page || page.length === 0) break;
     stats.total += page.length;
 
     for (const f of page) {
+      // This tool exists to rescue pre-cutoff files that still carry a raw key in
+      // tags. Running it on anything newer would recreate the escrow we closed.
+      if (!isLegacyFile((f as { created_at?: string }).created_at, escrowCutoff())) {
+        stats.skipped++;
+        continue;
+      }
       const tagStr = Array.isArray(f.tags) && f.tags.length > 0 ? f.tags[0] : null;
       if (!tagStr) continue;
       const m = tagStr.match(KEY_RE);

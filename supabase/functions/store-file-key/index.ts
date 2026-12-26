@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { withPrelGateway, jsonResponse, getCorsHeaders, PrelContext } from '../_shared/kza-prel.ts';
+import { escrowCutoff, escrowClosedBody, isLegacyFile } from '../_shared/escrow-cutoff.ts';
 
 const encoder = new TextEncoder();
 
@@ -76,7 +77,7 @@ serve(async (req) => {
 
     const { data: fileRow, error: fileError } = await supabase
       .from("files")
-      .select("id, user_id")
+      .select("id, user_id, created_at")
       .eq("id", body.fileId)
       .single();
 
@@ -86,6 +87,12 @@ serve(async (req) => {
 
     if (fileRow.user_id !== ctx.userId) {
       return jsonResponse({ success: false, error: "Forbidden" }, 403);
+    }
+
+    // Legacy support with a clock: files created before the cutoff keep their
+    // server-side recovery; everything newer must hold its key on the device.
+    if (!isLegacyFile((fileRow as { created_at?: string }).created_at, escrowCutoff())) {
+      return jsonResponse(escrowClosedBody(), 410);
     }
 
     try {

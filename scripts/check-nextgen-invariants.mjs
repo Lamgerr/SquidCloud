@@ -165,6 +165,37 @@ try {
   failures.push(`upload policy vectors failed:\n${error.stdout?.toString() ?? error.message}`)
 }
 
+// 7 ─ escrow cutoff is wired into every writer ----------------------------
+// A writer that forgets the guard re-opens the escrow quietly, which is exactly
+// how 2 458 rows accumulated. Static check: the guard must be imported and used.
+const WRITERS = [
+  'supabase/functions/store-file-key/index.ts',
+  'supabase/functions/backfill-file-keys/index.ts',
+]
+for (const writer of WRITERS) {
+  if (!existsSync(writer)) {
+    failures.push(`${writer} missing`)
+    continue
+  }
+  const text = readFileSync(writer, 'utf8')
+  if (!/from '\.\.\/_shared\/escrow-cutoff\.ts'/.test(text) || !/isLegacyFile\(/.test(text)) {
+    failures.push(`${writer} writes file_key_vault without the escrow cutoff guard`)
+  }
+}
+notes.push(`escrow cutoff: ${WRITERS.length} writers guarded`)
+
+// 8 ─ cutoff vectors ------------------------------------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'supabase/functions/_shared/escrow-cutoff.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('escrow cutoff: 8/8 vectors green')
+} catch (error) {
+  failures.push(`escrow cutoff vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
 // report -------------------------------------------------------------------
 for (const note of notes) console.log(`ok   ${note}`)
 if (failures.length) {
