@@ -3,7 +3,10 @@
     <source media="(prefers-color-scheme: dark)" srcset="./public/brand/mark.svg" />
     <img src="./public/brand/mark-dark.svg" alt="SquidCloud" width="110" />
   </picture>
-  <h1>SquidCloud</h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="./public/brand/wordmark.svg" />
+    <img src="./public/brand/wordmark-dark.svg" alt="SquidCloud" width="320" />
+  </picture>
   <p><strong>Privacy-first cloud storage. Your files, your keys, your infrastructure.</strong></p>
 
   [![Version](https://img.shields.io/badge/version-13.0.83-blue.svg)](https://github.com/Lamgerr/SquidCloud/releases)
