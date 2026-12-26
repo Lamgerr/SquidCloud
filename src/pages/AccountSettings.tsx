@@ -23,7 +23,7 @@ import {
   User, Key, Shield, ShieldAlert, Fingerprint,
   Plus, Lock, Settings, Trash2, Calendar, Code,
   FolderOpen, FileArchive, RefreshCw, Crown,
-  Repeat, Book, LogOut, Smartphone,
+  Repeat, Book, LogOut, Smartphone, Bell, Info,
 } from '@/lib/icon-map';
 import { swkFetchNotices, swkAppealCase, SwkNotice } from '@/lib/swk-manifest';
 import {
@@ -44,6 +44,7 @@ import VaultPasskeyCard from '@/components/VaultPasskeyCard';
 import VaultHealthPanel from '@/components/VaultHealthPanel';
 import VaultRecoveryCard from '@/components/VaultRecoveryCard';
 import { isVaultUnlocked, lockVault } from '@/lib/zk-vault-session';
+import { Capacitor } from '@capacitor/core';
 
 /* ═══════════════════════════════════════════════════════════════
    SQUIDCLOUD · tvOS LIQUID GLASS ACCOUNT SETTINGS
@@ -235,6 +236,8 @@ html.sq-app-root :is(.auth-left, .auth-hero, .auth-aside, [data-auth-left]) {
   letter-spacing: -0.01em;
   color: var(--tv-ink);
 }
+.tv-pod-heading { min-width: 0; }
+.tv-pod-sub { margin: 5px 0 0; font-size: 11.5px; line-height: 1.45; color: var(--tv-mute); max-width: 60ch; }
 .tv-pod-t svg {
   color: var(--tv-ink-2);
 }
@@ -416,6 +419,7 @@ html.sq-app-root :is(.auth-left, .auth-hero, .auth-aside, [data-auth-left]) {
   opacity: 0.5;
   cursor: not-allowed;
 }
+.tv-input-code { width: 168px; height: 34px; flex: none; text-transform: uppercase; letter-spacing: .08em; }
 .tv-select {
   height: 32px;
   padding: 0 12px;
@@ -425,6 +429,7 @@ html.sq-app-root :is(.auth-left, .auth-hero, .auth-aside, [data-auth-left]) {
   color: var(--tv-ink);
   font: 400 12.5px/1 var(--sa-f);
 }
+.tv-value { font: 400 12.5px/1 var(--sa-mono, ui-monospace, monospace); color: var(--tv-ink); letter-spacing: .01em; }
 .tv-field-label {
   display: block;
   margin-bottom: 6px;
@@ -705,11 +710,52 @@ html.sq-app-root .tv-root .tv-rail[role="tablist"]::before{display:none!importan
   .tv-pane{max-width:100%}
 }
 
+/* ── Embedded panels (API keys, webhooks, CLI, vault) ──────────────
+   These components ship their own card frames and spacing. Inside a pod they
+   must read as content, not as a second surface, so their root frame is
+   flattened and their headings adopt the pod type scale. */
+.tv-embed { padding: 18px 20px; }
+.tv-embed > * { background: none !important; background-image: none !important;
+  border: 0 !important; border-radius: 0 !important; box-shadow: none !important;
+  padding: 0 !important; margin: 0 !important; }
+.tv-embed :is(h1, h2, h3, h4), .tv-embed [data-slot="card-title"] {
+  font-size: 13px !important; font-weight: 500 !important;
+  letter-spacing: -0.005em !important; color: var(--tv-ink) !important; }
+.tv-embed [data-slot="card-description"] { font-size: 11.5px !important; color: var(--tv-mute) !important; }
+/* Embedded panels use colour to sell features; this page is monochrome glass. */
+.tv-embed :is([class*="bg-blue-"], [class*="bg-amber-"], [class*="bg-orange-"], [class*="bg-purple-"],
+  [class*="bg-emerald-"], [class*="bg-green-"], [class*="bg-white/"], [class*="bg-black/"],
+  [class*="from-"], [class*="to-"]) { background: var(--tv-well) !important; background-image: none !important; }
+.tv-embed :is([class*="border-blue-"], [class*="border-amber-"], [class*="border-purple-"],
+  [class*="border-emerald-"], [class*="border-green-"], [class*="border-white/"]) { border-color: var(--tv-line) !important; }
+.tv-embed :is([class*="text-blue-"], [class*="text-amber-"], [class*="text-purple-"],
+  [class*="text-emerald-"], [class*="text-green-"], [class*="text-white"]) { color: var(--tv-ink) !important; }
+.tv-embed :is(p, span)[class*="text-muted"] { color: var(--tv-ink-2) !important; }
+/* Tailwind tiles and buttons inside embedded panels adopt the page's wells and pills. */
+.tv-embed [class*="bg-muted/"] { background: var(--tv-well) !important; border-color: var(--tv-line) !important; }
+.tv-embed [class*="border-border"] { border-color: var(--tv-line) !important; }
+.tv-embed button { height: 32px !important; padding: 0 14px !important; border-radius: 999px !important;
+  border: 1px solid var(--tv-line) !important; background: var(--tv-well) !important; color: var(--tv-ink) !important;
+  font: 400 12.5px/1 var(--sa-f) !important; box-shadow: none !important; transition: border-color .2s, background-color .2s; }
+.tv-embed button:hover { background: var(--tv-glass-hi) !important; border-color: var(--tv-rim) !important; }
+.tv-embed button[class*="text-destructive"], .tv-embed button[class*="bg-destructive"] { color: var(--tv-err) !important; }
+.tv-embed button[class*="w-full"] { width: auto !important; }
+.tv-embed .tv-embed-primary { background: rgba(232, 231, 225, 0.11) !important; border-color: rgba(232, 231, 225, 0.24) !important; color: var(--tv-ink) !important; }
+.tv-embed .tv-embed-inner { display: grid; gap: 12px; }
+
 /* ── encryption settings: same glass, no cartoon colours ────────── */
-.tv-enc-card{background:linear-gradient(180deg,var(--sa-bg-3,#141816),var(--sa-bg-2,#0e1110))!important;
-  border:1px solid var(--sa-line,#1f2221)!important;border-radius:20px!important;
-  box-shadow:inset 0 1px 0 rgba(232,231,225,.06),0 20px 44px -24px rgba(0,0,0,.8)!important;
-  color:var(--sa-text,#e8e7e1)!important}
+.tv-enc-card{background:var(--tv-glass)!important;background-image:none!important;
+  border:1px solid var(--tv-line)!important;border-radius:16px!important;
+  box-shadow:inset 0 1px 0 var(--tv-rim),0 22px 48px -22px rgba(0,0,0,.85)!important;
+  color:var(--tv-ink)!important}
+/* Vault cards ship their own frames; give them the same glass as every pod. */
+html.sq-app-root .tv-root :is(.vrc,.vsp,.vhealth){
+  background:var(--tv-glass)!important;background-image:none!important;
+  border:1px solid var(--tv-line)!important;border-radius:16px!important;
+  box-shadow:inset 0 1px 0 var(--tv-rim),0 22px 48px -22px rgba(0,0,0,.85)!important;
+  color:var(--tv-ink)!important}
+html.sq-app-root .tv-root :is(.vrc,.vsp,.vhealth) :is(h3,h4,b,strong){color:var(--tv-ink)}
+html.sq-app-root .tv-root :is(.vrc,.vsp,.vhealth) :is(p,span,div)[class*="muted"]{color:var(--tv-ink-2)!important}
 .tv-enc-card :is([class*="bg-white/"],[class*="bg-black/"],[class*="bg-amber-"],[class*="bg-orange-"],[class*="bg-purple-"],[class*="bg-emerald-"],[class*="bg-green-"],[class*="bg-blue-"],[class*="from-amber-"],[class*="to-orange-"],[class*="from-orange-"]){
   background:var(--sa-bg-4,#1b201d)!important;background-image:none!important}
 .tv-enc-card :is([class*="border-white/"],[class*="border-amber-"],[class*="border-orange-"],[class*="border-purple-"],[class*="border-emerald-"],[class*="border-green-"]){
@@ -751,63 +797,6 @@ html.sq-app-root .tv-root .tv-rail[role="tablist"]::before{display:none!importan
 ${ PAGES_POLISH }
 `;
 
-const ACCOUNT_PREFS_STORAGE_KEY = 'squid_account_settings_v3';
-
-interface AccountPreferenceSettings {
-  lockSessionWhenInactive: boolean;
-  requirePinForDownloads: boolean;
-  requirePinForShares: boolean;
-  strictPreviewIsolation: boolean;
-  verifyDownloadIntegrity: boolean;
-  blockUnknownFilePreviews: boolean;
-  quarantineRiskyFiles: boolean;
-  notifySecurityEvents: boolean;
-  notifyFileShareEvents: boolean;
-  notifyBackgroundSync: boolean;
-  lowDataMode: boolean;
-  prefetchNextPreview: boolean;
-  hardwareDecodeAcceleration: boolean;
-  autoRetryBackgroundSync: boolean;
-  developerLogs: boolean;
-  experimentalPreviewPipeline: boolean;
-  showTransferDiagnostics: boolean;
-  showAdvancedMetadata: boolean;
-  gameSuggestionsEnabled: boolean;
-}
-
-interface AccountPreferenceItem {
-  key: keyof AccountPreferenceSettings;
-  label: string;
-}
-
-interface AccountPreferenceCategory {
-  id: string;
-  title: string;
-  items: AccountPreferenceItem[];
-}
-
-const DEFAULT_ACCOUNT_PREFERENCES: AccountPreferenceSettings = {
-  lockSessionWhenInactive: true,
-  requirePinForDownloads: false,
-  requirePinForShares: true,
-  strictPreviewIsolation: true,
-  verifyDownloadIntegrity: true,
-  blockUnknownFilePreviews: true,
-  quarantineRiskyFiles: true,
-  notifySecurityEvents: true,
-  notifyFileShareEvents: true,
-  notifyBackgroundSync: false,
-  lowDataMode: false,
-  prefetchNextPreview: true,
-  hardwareDecodeAcceleration: true,
-  autoRetryBackgroundSync: true,
-  developerLogs: false,
-  experimentalPreviewPipeline: false,
-  showTransferDiagnostics: false,
-  showAdvancedMetadata: false,
-  gameSuggestionsEnabled: true,
-};
-
 const SETTINGS_CATEGORIES = [
   { id: 'profile', label: 'Profile', icon: User, blurb: 'The name and handle attached to everything you share.' },
   { id: 'security', label: 'Security', icon: Shield, blurb: 'Sign-in methods, two-factor codes and active sessions.' },
@@ -817,7 +806,7 @@ const SETTINGS_CATEGORIES = [
   { id: 'webhooks', label: 'Webhooks', icon: Repeat, blurb: 'Where SquidCloud calls out when something changes.' },
   { id: 'devices', label: 'CLI', icon: Smartphone, blurb: 'Machines signed in to your account.' },
   { id: 'migration', label: 'Import', icon: FileArchive, blurb: 'Bring files over from another provider.' },
-  { id: 'preferences', label: 'System', icon: Settings, blurb: 'Notifications and the defaults for this browser.' },
+  { id: 'preferences', label: 'General', icon: Settings, blurb: 'Notifications, this build and your session.' },
 ] as const;
 
 type SettingsCategory = typeof SETTINGS_CATEGORIES[number]['id'];
@@ -873,6 +862,7 @@ function TvBadge({ tone = 'neutral', dot, children }: { tone?: Tone; dot?: boole
 
 function TvPod({
   title,
+  subtitle,
   icon,
   actions,
   children,
@@ -880,6 +870,7 @@ function TvPod({
   danger,
 }: {
   title?: React.ReactNode;
+  subtitle?: React.ReactNode;
   icon?: React.ReactNode;
   actions?: React.ReactNode;
   children: React.ReactNode;
@@ -891,10 +882,13 @@ function TvPod({
       {(title || actions) && (
         <div className="tv-pod-h">
           {title ? (
-            <h3 className="tv-pod-t">
-              {icon}
-              <span>{title}</span>
-            </h3>
+            <div className="tv-pod-heading">
+              <h3 className="tv-pod-t">
+                {icon}
+                <span>{title}</span>
+              </h3>
+              {subtitle && <p className="tv-pod-sub">{subtitle}</p>}
+            </div>
           ) : <span />}
           {actions && <div className="tv-row-r">{actions}</div>}
         </div>
@@ -955,7 +949,6 @@ const AccountSettings = () => {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [showBiometricSetup, setShowBiometricSetup] = useState(false);
   const [hasBiometric, setHasBiometric] = useState(false);
-  const [accountPreferences, setAccountPreferences] = useState<AccountPreferenceSettings>(DEFAULT_ACCOUNT_PREFERENCES);
   const [showImportDialog, setShowImportDialog] = useState(false);
   const [migrationJob, setMigrationJob] = useState<any>(null);
   const [cancelling, setCancelling] = useState(false);
@@ -968,6 +961,8 @@ const AccountSettings = () => {
   const [paymentLogs, setPaymentLogs] = useState<any[]>([]);
   const [paymentLogsLoading, setPaymentLogsLoading] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<any | null>(null);
+  const isNativeApp = Capacitor.isNativePlatform();
+  const [buildInfo, setBuildInfo] = useState<{ version?: string; buildDate?: string } | null>(null);
   const [notifPrefs, setNotifPrefs] = useState({
     email_enabled: true,
     popup_enabled: true,
@@ -1025,52 +1020,6 @@ const AccountSettings = () => {
     }
   };
 
-  const preferenceCategories = useMemo<AccountPreferenceCategory[]>(() => [
-    {
-      id: 'security-hardening',
-      title: 'Hardening',
-      items: [
-        { key: 'lockSessionWhenInactive', label: 'Auto-lock inactive session' },
-        { key: 'strictPreviewIsolation', label: 'Strict preview isolation' },
-        { key: 'verifyDownloadIntegrity', label: 'Verify download integrity' },
-        { key: 'blockUnknownFilePreviews', label: 'Block unknown preview formats' },
-        { key: 'quarantineRiskyFiles', label: 'Quarantine risky files' },
-      ],
-    },
-    {
-      id: 'operation-guards',
-      title: 'Guards & Alerts',
-      items: [
-        { key: 'requirePinForDownloads', label: 'Require PIN for downloads' },
-        { key: 'requirePinForShares', label: 'Require PIN for shares' },
-        { key: 'notifySecurityEvents', label: 'Security event alerts' },
-        { key: 'notifyFileShareEvents', label: 'Share event alerts' },
-        { key: 'notifyBackgroundSync', label: 'Background sync alerts' },
-      ],
-    },
-    {
-      id: 'data-saver',
-      title: 'Performance',
-      items: [
-        { key: 'lowDataMode', label: 'Low data mode' },
-        { key: 'prefetchNextPreview', label: 'Prefetch next preview' },
-        { key: 'hardwareDecodeAcceleration', label: 'Hardware decode acceleration' },
-      ],
-    },
-    {
-      id: 'sync-diagnostics',
-      title: 'Diagnostics',
-      items: [
-        { key: 'autoRetryBackgroundSync', label: 'Auto-retry background sync' },
-        { key: 'developerLogs', label: 'Developer logs' },
-        { key: 'experimentalPreviewPipeline', label: 'Experimental preview pipeline' },
-        { key: 'showTransferDiagnostics', label: 'Transfer diagnostics' },
-        { key: 'showAdvancedMetadata', label: 'Advanced metadata' },
-        { key: 'gameSuggestionsEnabled', label: 'Arcade prompts during transfers' },
-      ],
-    },
-  ], []);
-
   useEffect(() => {
     if (mountedRef.current) return;
     mountedRef.current = true;
@@ -1078,7 +1027,6 @@ const AccountSettings = () => {
     checkUserPasskey();
     checkBiometricStatus();
     fetchStorageStats();
-    loadPreferences();
     fetchLatestMigration();
     loadMfaFactors();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1168,31 +1116,6 @@ const AccountSettings = () => {
     }, 3000);
     return () => clearInterval(interval);
   }, [migrationJob?.id]);
-
-  const loadPreferences = () => {
-    try {
-      const saved = localStorage.getItem(ACCOUNT_PREFS_STORAGE_KEY);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        setAccountPreferences((prev) => ({ ...prev, ...parsed }));
-      }
-    } catch { /* ignore */ }
-  };
-
-  const savePreferences = (prefs: AccountPreferenceSettings) => {
-    localStorage.setItem(ACCOUNT_PREFS_STORAGE_KEY, JSON.stringify(prefs));
-  };
-
-  const updatePreference = (key: keyof AccountPreferenceSettings, enabled: boolean) => {
-    setAccountPreferences((prev) => {
-      const next = { ...prev, [key]: enabled };
-      savePreferences(next);
-      return next;
-    });
-    if (key === 'gameSuggestionsEnabled') {
-      supabase.rpc('update_game_preference', { p_enable: enabled }).catch(console.error);
-    }
-  };
 
   const checkPasskeyAvailability = async () => {
     const available = await isPasskeyAvailable();
@@ -1532,6 +1455,13 @@ const AccountSettings = () => {
   }, [isPremium, user?.id]);
 
   useEffect(() => {
+    fetch('/version.json', { cache: 'no-store' })
+      .then((r) => r.json())
+      .then((v) => setBuildInfo({ version: v?.version, buildDate: v?.buildDate }))
+      .catch(() => {});
+  }, []);
+
+  useEffect(() => {
     if (!user || notifPrefsFetchedRef.current) return;
     notifPrefsFetchedRef.current = true;
     supabase.from('user_notification_prefs').select('*').eq('user_id', user.id).maybeSingle().then(({ data }) => {
@@ -1682,7 +1612,7 @@ const AccountSettings = () => {
           flush
         >
           {!mfaSetupMode && mfaFactors.length === 0 && (
-            <TvRow label="Two-factor code">
+            <TvRow label="Two-factor code" sub="Six-digit codes from an authenticator app">
               <button type="button" className="tv-pill-btn sm lead" onClick={handleEnrollMfa} disabled={mfaLoading}>
                 {mfaLoading ? <Spinner size={12} /> : <Plus className="h-3.5 w-3.5" />}
                 Setup
@@ -1753,7 +1683,7 @@ const AccountSettings = () => {
                   </button>
                 </TvRow>
               ))}
-              <TvRow label="Backup device">
+              <TvRow label="Backup device" sub="Add a second authenticator for recovery">
                 <button type="button" className="tv-pill-btn sm" onClick={handleEnrollMfa} disabled={mfaLoading}>
                   <Plus className="h-3.5 w-3.5" />
                   Add
@@ -1775,7 +1705,14 @@ const AccountSettings = () => {
               <>
                 <button type="button" className="tv-pill-btn sm" onClick={handleTestPasskey} disabled={loading}>Test</button>
                 <button type="button" className="tv-pill-btn sm" onClick={handleUpdatePasskey} disabled={loading}>Replace</button>
-                <button type="button" className="tv-pill-btn sm danger" onClick={() => setShowDeleteDialog(true)} disabled={loading}>
+                <button
+                  type="button"
+                  className="tv-pill-btn sm danger"
+                  onClick={() => setShowDeleteDialog(true)}
+                  disabled={loading}
+                  aria-label="Remove passkey"
+                  title="Remove passkey"
+                >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </>
@@ -1801,18 +1738,14 @@ const AccountSettings = () => {
         </TvPod>
 
         {/* Password Pod */}
-        <TvPod
-          title="Password"
-          icon={<Key className="h-4 w-4" />}
-          flush={!changingPassword}
-          actions={
-            !changingPassword ? (
+        <TvPod title="Password" icon={<Key className="h-4 w-4" />} flush>
+          {!changingPassword && (
+            <TvRow label="Sign-in password" sub="Used with your email address to sign in">
               <button type="button" className="tv-pill-btn sm" onClick={() => setChangingPassword(true)}>
                 Update
               </button>
-            ) : undefined
-          }
-        >
+            </TvRow>
+          )}
           {changingPassword && (
             <form
               className={shakeClass}
@@ -1907,8 +1840,13 @@ const AccountSettings = () => {
         {/* Vault security belongs with the rest of account security. */}
         <VaultSecurityPanel userId={user?.id || ''} onUnlock={() => setVaultOpen(true)} />
 
-        <TvPod title="E2E upgrade" subtitle="Re-encrypt existing files with client-only keys">
-          <TvRow label="Legacy files" sub={upgradeProgress ? `Upgrading ${upgradeDone}/${upgradeTotal} — ${upgradeProgress}%` : 'Optional, one file at a time'}>
+        <TvPod
+          title="End-to-end upgrade"
+          icon={<Shield className="h-4 w-4" />}
+          subtitle="Re-encrypt files uploaded before client-side keys, one at a time."
+          flush
+        >
+          <TvRow label="Legacy files" sub={upgradeProgress ? `Upgrading ${upgradeDone}/${upgradeTotal} — ${upgradeProgress}%` : 'Optional. Runs in the background, one file at a time.'}>
             <button type="button" className="tv-pill-btn sm lead" disabled={upgrading} onClick={handleUpgradeLegacy}>
               {upgrading && <Spinner size={12} />}
               Upgrade
@@ -1932,6 +1870,7 @@ const AccountSettings = () => {
         <TvPod
           title={userTier}
           icon={<Crown className="h-4 w-4" />}
+          subtitle={isPremium ? 'Renews automatically. Cancel any time before the renewal date.' : 'Free plan. Upgrade for more storage and longer retention.'}
           actions={<TvBadge tone={isPremium ? 'ok' : 'neutral'} dot>{isPremium ? 'Active' : 'Standard'}</TvBadge>}
           flush
         >
@@ -1961,29 +1900,28 @@ const AccountSettings = () => {
           </TvRow>
         </TvPod>
 
-        <TvPod title="Redeem Code">
-          <div style={{ display: 'flex', gap: 8 }}>
+        <TvPod title="Redeem a code" icon={<Crown className="h-4 w-4" />} subtitle="Codes arrive by email after a gift or a support credit." flush>
+          <TvRow label="Access code">
             <input
-              className="tv-input sa-mono"
-              style={{ textTransform: 'uppercase', letterSpacing: '0.06em' }}
+              className="tv-input tv-input-code sa-mono"
               placeholder="XXXX-XXXX-XXXX"
               value={redeemCodeInput}
               onChange={(e) => setRedeemCodeInput(e.target.value.toUpperCase())}
               onKeyDown={(e) => e.key === 'Enter' && handleRedeemCode()}
               autoComplete="off"
               spellCheck={false}
+              aria-label="Access code"
             />
             <button
               type="button"
-              className="tv-pill-btn lead"
-              style={{ height: 42 }}
+              className="tv-pill-btn sm lead"
               onClick={handleRedeemCode}
               disabled={!redeemCodeInput.trim() || redeeming}
             >
               {redeeming && <Spinner size={12} />}
               Apply
             </button>
-          </div>
+          </TvRow>
         </TvPod>
 
         {isPremium && (
@@ -2048,8 +1986,13 @@ const AccountSettings = () => {
   function renderMigrationSection() {
     if (!migrationJob) {
       return (
-        <TvPod title="Cloud & Archive Import" icon={<FileArchive className="h-4 w-4" />} flush>
-          <TvRow label="No active transfers">
+        <TvPod
+          title="Cloud & archive import"
+          icon={<FileArchive className="h-4 w-4" />}
+          subtitle="Pull files from another provider or an archive. Transfers keep running if you close this page."
+          flush
+        >
+          <TvRow label="No active transfers" sub="Nothing is queued right now">
             <button type="button" className="tv-pill-btn sm lead" onClick={() => setShowImportDialog(true)}>
               <Plus className="h-3.5 w-3.5" />
               Import
@@ -2106,69 +2049,95 @@ const AccountSettings = () => {
 
   function renderDeveloperSection() {
     return (
-      <>
-        <ApiKeyManagement />
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+      <TvPod
+        title="API keys"
+        icon={<Code className="h-4 w-4" />}
+        subtitle="Keys are shown once. Revoke any key you no longer use."
+        actions={
           <button type="button" className="tv-pill-btn sm" onClick={() => navigate('/developer-api')}>
             <Book className="h-3.5 w-3.5" />
-            API Docs
+            Docs
           </button>
-        </div>
-      </>
+        }
+        flush
+      >
+        <div className="tv-embed"><ApiKeyManagement embedded /></div>
+      </TvPod>
     );
   }
 
   function renderWebhooksSection() {
     return (
-      <>
-        <WebhookManager open={false} onClose={() => {}} standalone />
-        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+      <TvPod
+        title="Endpoints"
+        icon={<Repeat className="h-4 w-4" />}
+        subtitle="SquidCloud posts a signed JSON body to each endpoint you add."
+        actions={
           <button type="button" className="tv-pill-btn sm" onClick={() => navigate('/webhooks')}>
             <Book className="h-3.5 w-3.5" />
-            Webhook Docs
+            Docs
           </button>
-        </div>
-      </>
+        }
+        flush
+      >
+        <div className="tv-embed"><WebhookManager open={false} onClose={() => {}} standalone embedded /></div>
+      </TvPod>
     );
   }
 
   function renderPreferencesSection() {
     return (
       <>
-        {preferenceCategories.map((category) => (
-          <TvPod key={category.id} title={category.title} flush>
-            {category.items.map((item) => (
-              <TvRow key={item.key} label={item.label}>
-                <Switch
-                  checked={accountPreferences[item.key]}
-                  onCheckedChange={(checked) => updatePreference(item.key, checked)}
-                  aria-label={item.label}
-                />
-              </TvRow>
-            ))}
-          </TvPod>
-        ))}
-
-        <TvPod title="Renewal Alerts" flush>
-          <TvRow label="Email reminders">
-            <Switch checked={notifPrefs.email_enabled} onCheckedChange={(v) => updateNotifPref('email_enabled', v)} />
+        <TvPod
+          title="Billing notifications"
+          icon={<Bell className="h-4 w-4" />}
+          subtitle="How we warn you before a plan renews or lapses."
+          flush
+        >
+          <TvRow label="Email reminders" sub="Sent to the address on this account">
+            <Switch checked={notifPrefs.email_enabled} onCheckedChange={(v) => updateNotifPref('email_enabled', v)} aria-label="Email reminders" />
           </TvRow>
-          <TvRow label="In-app alerts">
-            <Switch checked={notifPrefs.popup_enabled} onCheckedChange={(v) => updateNotifPref('popup_enabled', v)} />
+          <TvRow label="In-app alerts" sub="Shown in the dashboard bell menu">
+            <Switch checked={notifPrefs.popup_enabled} onCheckedChange={(v) => updateNotifPref('popup_enabled', v)} aria-label="In-app alerts" />
           </TvRow>
-          <TvRow label="Lead time">
+          <TvRow label="Warning lead time" sub="How early the first reminder arrives">
             <select
               className="tv-select"
               value={notifPrefs.warning_lead_days}
               onChange={(e) => updateNotifPref('warning_lead_days', parseInt(e.target.value, 10))}
+              aria-label="Warning lead time"
             >
-              <option value={1}>1 day</option>
-              <option value={3}>3 days</option>
-              <option value={7}>7 days</option>
+              <option value={1}>1 day before</option>
+              <option value={3}>3 days before</option>
+              <option value={7}>7 days before</option>
             </select>
           </TvRow>
-          <TvRow label="Silence win-back emails">
-            <Switch checked={notifPrefs.do_not_contact} onCheckedChange={(v) => updateNotifPref('do_not_contact', v)} />
+          <TvRow label="Silence win-back email" sub="Stops follow-ups after a plan ends">
+            <Switch checked={notifPrefs.do_not_contact} onCheckedChange={(v) => updateNotifPref('do_not_contact', v)} aria-label="Silence win-back email" />
+          </TvRow>
+        </TvPod>
+
+        <TvPod title="This build" icon={<Info className="h-4 w-4" />} subtitle="What is running in this browser right now." flush>
+          <TvRow label="Version" sub={buildInfo?.buildDate ? `Built ${new Date(buildInfo.buildDate).toLocaleString()}` : 'Build date unavailable'}>
+            <span className="tv-value">{buildInfo?.version || '—'}</span>
+          </TvRow>
+          <TvRow label="Platform" sub="Where this session is running">
+            <span className="tv-value">{isNativeApp ? 'Desktop app' : 'Web'}</span>
+          </TvRow>
+          <TvRow label="Reload" sub="Pick up the newest version without signing out">
+            <button type="button" className="tv-pill-btn sm" onClick={() => window.location.reload()}>
+              <RefreshCw className="h-3.5 w-3.5" />
+              Reload
+            </button>
+          </TvRow>
+        </TvPod>
+
+        <TvPod title="Session" icon={<LogOut className="h-4 w-4" />} flush>
+          <TvRow label="Signed in" sub={user?.email || 'No active session'}>
+            <button type="button" className="tv-pill-btn sm danger" onClick={signOut}>
+              <LogOut className="h-3.5 w-3.5" />
+              Sign out
+            </button>
           </TvRow>
         </TvPod>
       </>
@@ -2182,8 +2151,12 @@ const AccountSettings = () => {
     byok: () => (
       <div className="tv-stack tv-enc">
         <VaultPasskeyCard unlocked={vaultState} onUnlock={() => setVaultOpen(true)} />
-        <BYOKSettingsCard className="tv-enc-card" />
-        <SDESettingsCard className="tv-enc-card" />
+        <TvPod flush>
+          <div className="tv-embed"><BYOKSettingsCard /></div>
+        </TvPod>
+        <TvPod flush>
+          <div className="tv-embed"><SDESettingsCard /></div>
+        </TvPod>
         <VaultRecoveryCard
           emailVerified={!!user?.email_confirmed_at}
           totpEnabled={mfaFactors.length > 0}
@@ -2194,7 +2167,16 @@ const AccountSettings = () => {
     ),
     developer: renderDeveloperSection,
     webhooks: renderWebhooksSection,
-    devices: () => <CliDevicesSection />,
+    devices: () => (
+      <TvPod
+        title="Signed-in machines"
+        icon={<Smartphone className="h-4 w-4" />}
+        subtitle="Command line logins tied to this account. Revoke anything you do not recognise."
+        flush
+      >
+        <div className="tv-embed"><CliDevicesSection /></div>
+      </TvPod>
+    ),
     migration: renderMigrationSection,
     preferences: renderPreferencesSection,
   };

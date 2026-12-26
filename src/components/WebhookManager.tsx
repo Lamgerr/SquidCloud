@@ -69,9 +69,10 @@ interface WebhookManagerProps {
   open: boolean;
   onClose: () => void;
   standalone?: boolean;
+  embedded?: boolean;
 }
 
-export function WebhookManager({ open, onClose, standalone = false }: WebhookManagerProps) {
+export function WebhookManager({ open, onClose, standalone = false, embedded = false }: WebhookManagerProps) {
   const [webhooks, setWebhooks] = useState<WebhookRecord[]>([]);
   const [loading, setLoading] = useState(false);
   const [showCreate, setShowCreate] = useState(false);
@@ -260,14 +261,16 @@ export function WebhookManager({ open, onClose, standalone = false }: WebhookMan
 
   const content = (
     <div className={cn('flex flex-col', isMobile ? 'h-[85vh]' : 'max-h-[70vh]')}>
-      <div className="p-4 border-b border-border/30">
-        {headerContent}
-        <p className="text-[11px] text-muted-foreground/60 mt-1.5">
-          Premium feature — get HTTP POST notifications for account events
-        </p>
-      </div>
+      {!embedded && (
+        <div className="p-4 border-b border-border/30">
+          {headerContent}
+          <p className="text-[11px] text-muted-foreground/60 mt-1.5">
+            Premium feature — get HTTP POST notifications for account events
+          </p>
+        </div>
+      )}
 
-      <div className="flex-1 overflow-y-auto p-4 space-y-2">
+      <div className={cn('flex-1 space-y-2', embedded ? '' : 'overflow-y-auto p-4')}>
         {loading ? (
           <div className="flex items-center justify-center py-12">
             <div className="w-6 h-6 border-2 border-primary/20 border-t-primary rounded-full animate-spin" />

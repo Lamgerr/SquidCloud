@@ -27,7 +27,7 @@ interface ApiKeyUsage {
   bandwidth_used: number;
 }
 
-const ApiKeyManagement = () => {
+const ApiKeyManagement = ({ embedded = false }: { embedded?: boolean } = {}) => {
   const [apiKeys, setApiKeys] = useState<ApiKey[]>([]);
   const [usage, setUsage] = useState<ApiKeyUsage>({ total_requests: 0, storage_used: 0, bandwidth_used: 0 });
   const [loading, setLoading] = useState(true);
@@ -204,21 +204,23 @@ const ApiKeyManagement = () => {
   return (
     <div className="space-y-5">
       <div className="flex items-center justify-between">
-        <div>
-          <h3 className="text-sm font-semibold text-foreground">API Keys</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">Programmatic access to SquidCloud services</p>
-        </div>
+        {!embedded && (
+          <div>
+            <h3 className="text-sm font-semibold text-foreground">API Keys</h3>
+            <p className="text-xs text-muted-foreground mt-0.5">Programmatic access to SquidCloud services</p>
+          </div>
+        )}
         <Button
           size="sm"
           onClick={() => setShowCreateDialog(true)}
-          className="h-7 text-xs gap-1 bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20"
+          className={`h-7 text-xs gap-1 bg-primary/10 text-primary border border-primary/20 hover:bg-primary/20${embedded ? ' tv-embed-primary' : ''}`}
         >
           <Plus className="w-3 h-3" />
           New Key
         </Button>
       </div>
 
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+      <div className={embedded ? 'grid grid-cols-3 gap-3' : 'grid grid-cols-2 sm:grid-cols-4 gap-3'}>
         <div className="rounded-xl bg-muted/20 border border-border/30 p-3.5">
           <p className="text-[11px] text-muted-foreground mb-1">Total Requests</p>
           <p className="text-lg font-semibold text-foreground/90">{loading ? '—' : usage.total_requests.toLocaleString()}</p>
@@ -227,7 +229,7 @@ const ApiKeyManagement = () => {
           <p className="text-[11px] text-muted-foreground mb-1">Storage</p>
           <p className="text-lg font-semibold text-foreground/90">{loading ? '—' : `${((usage.storage_used / 1024) * 4).toFixed(1)} KB`}</p>
         </div>
-        <div className="rounded-xl bg-muted/20 border border-border/30 p-3.5 col-span-2">
+        <div className={`rounded-xl bg-muted/20 border border-border/30 p-3.5${embedded ? '' : ' col-span-2'}`}>
           <p className="text-[11px] text-muted-foreground mb-1">Active Keys</p>
           <p className="text-lg font-semibold text-foreground/90">{apiKeys.length}</p>
         </div>
