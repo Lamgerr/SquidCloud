@@ -68,6 +68,28 @@ const CSS = `
 .jp .hero .note{color:var(--faint);font-size:13.5px;margin-top:18px;max-width:38ch;line-height:1.65;position:relative;z-index:1}
 .jp .hero .note b{color:var(--mute);font-weight:500}
 
+/* bonsai — every pad keeps its own slow clock; the wind is CSS, not JS */
+.jp .bonsai-pad{animation-name:sq-sway;animation-timing-function:ease-in-out;animation-iteration-count:infinite;will-change:transform}
+.jp .bonsai-canopy{animation:sq-breathe 21s ease-in-out infinite;will-change:transform}
+.jp .bonsai-leaf{animation-name:sq-drift;animation-timing-function:linear;animation-iteration-count:infinite;opacity:0;will-change:transform,opacity}
+@keyframes sq-sway{
+  0%,100%{transform:rotate(0deg) translate(0,0)}
+  26%{transform:rotate(var(--tilt)) translate(1.8px,-1.4px)}
+  49%{transform:rotate(calc(var(--tilt) * -.55)) translate(-1.4px,.9px)}
+  72%{transform:rotate(calc(var(--tilt) * .4)) translate(1.1px,-.5px)}
+}
+@keyframes sq-breathe{
+  0%,100%{transform:rotate(-.16deg) translateX(-1px)}
+  50%{transform:rotate(.2deg) translateX(1.4px)}
+}
+@keyframes sq-drift{
+  0%{transform:translate(0,0) rotate(0deg);opacity:0}
+  10%{opacity:.85}
+  45%{transform:translate(22px,52px) rotate(120deg);opacity:.8}
+  80%{transform:translate(-8px,104px) rotate(260deg);opacity:.35}
+  100%{transform:translate(-18px,136px) rotate(330deg);opacity:0}
+}
+
 /* architecture panel */
 .jp .arch{margin-top:64px;border:1px solid var(--line);background:linear-gradient(180deg,#141415,#0C0C0D);padding:clamp(24px,4vw,44px)}
 .jp .arch .a-top{display:flex;justify-content:space-between;gap:16px;font-family:'Geist Mono',monospace;font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--faint);margin-bottom:28px}
@@ -415,15 +437,29 @@ export function PixelMark({ size = 26, color = '#fff' }: { size?: number; color?
 }
 
 /* ── Pixel bonsai ──────────────────────────────────────────────────────────
-   Square particles laid along curved branches: tiered colour by depth, flat
-   foliage pads at the tips, root flare, soil, tapered pot. Built in a 720x460
-   design space and scaled into whatever box the caller asks for, so the same
-   tree stays sharp from the 300px footer strip to the 760px hero. */
+   A hand-placed skeleton rasterised into square pixels. Limbs taper and carry
+   bark shading; foliage is grown as overlapping clumps so a pad reads as a
+   mass of leaves instead of an oval. Each pad is its own group on its own slow
+   clock — that is what makes the canopy move like wind and not like a loop.
+   The tree is data, the wind is CSS, and reduced-motion users get it still. */
 type Pixel = { x: number; y: number; s: number; c: string };
+type PadGroup = {
+  key: string;
+  pixels: Pixel[];
+  pivot: [number, number];
+  tilt: number;
+  dur: number;
+  delay: number;
+};
+type Drifter = { key: string; x: number; y: number; s: number; dur: number; delay: number; c: string };
+type Node = { x: number; y: number; w: number };
 
-const TIERS = ['#E63E0D', '#FF571A', '#FF8A3D', '#FFC423'];
-const SOIL_Y = 402;
+const LEAF = ['#7E1F05', '#A92B07', '#E63E0D', '#FF571A', '#FF8A3D', '#FFC423'];
+const SPARK = '#FFF1DC';
+const BARK = { dark: '#5E1A04', mid: '#9E2C09', lit: '#DA3A0C' };
+const SOIL_Y = 400;
 const POT = { x: 272, w: 176, rimY: SOIL_Y + 2, rimH: 13, bodyTop: SOIL_Y + 15, bodyH: 30 };
+const CROWN: [number, number] = [352, 292];
 
 function mulberry32(a: number) {
   return () => {
@@ -434,119 +470,221 @@ function mulberry32(a: number) {
   };
 }
 
-// Authored bonsai: every limb and foliage pad is placed by hand in the 720x460
-// design space, so the silhouette reads as a tree at any size instead of a
-// random spray of particles. The seed only varies grain and pad jitter.
-type Seg = [number, number, number, number, number, number, number]; // x1,y1,cx,cy,x2,y2,width
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-const TRUNK: Seg[] = [
-  [360, SOIL_Y, 336, 372, 340, 342, 15],
-  [340, 342, 360, 322, 362, 300, 13],
-  [362, 300, 334, 280, 336, 256, 11],
-  [336, 256, 350, 236, 352, 214, 9],
-  [352, 214, 342, 192, 348, 170, 7.5],
-  [348, 170, 356, 158, 350, 144, 6],
+function sampleSpline(nodes: Node[], step = 2.4): Node[] {
+  const out: Node[] = [];
+  for (let i = 0; i < nodes.length - 1; i++) {
+    const p0 = nodes[Math.max(0, i - 1)];
+    const p1 = nodes[i];
+    const p2 = nodes[i + 1];
+    const p3 = nodes[Math.min(nodes.length - 1, i + 2)];
+    const steps = Math.max(3, Math.round(Math.hypot(p2.x - p1.x, p2.y - p1.y) / step));
+    for (let s = 0; s < steps; s++) {
+      const t = s / steps;
+      const t2 = t * t;
+      const t3 = t2 * t;
+      out.push({
+        x:
+          0.5 *
+          (2 * p1.x + (-p0.x + p2.x) * t + (2 * p0.x - 5 * p1.x + 4 * p2.x - p3.x) * t2 + (-p0.x + 3 * p1.x - 3 * p2.x + p3.x) * t3),
+        y:
+          0.5 *
+          (2 * p1.y + (-p0.y + p2.y) * t + (2 * p0.y - 5 * p1.y + 4 * p2.y - p3.y) * t2 + (-p0.y + 3 * p1.y - 3 * p2.y + p3.y) * t3),
+        w: p1.w + (p2.w - p1.w) * t,
+      });
+    }
+  }
+  out.push(nodes[nodes.length - 1]);
+  return out;
+}
+
+// Trunk: a single tapered spine with a slow S-bend, ending just above the tallest pad.
+const TRUNK: Node[] = [
+  { x: 360, y: SOIL_Y, w: 21 },
+  { x: 349, y: 378, w: 19 },
+  { x: 338, y: 354, w: 17 },
+  { x: 344, y: 330, w: 15 },
+  { x: 356, y: 306, w: 13 },
+  { x: 350, y: 282, w: 11.5 },
+  { x: 340, y: 258, w: 10 },
+  { x: 347, y: 234, w: 9 },
+  { x: 357, y: 212, w: 8 },
+  { x: 350, y: 190, w: 7 },
+  { x: 342, y: 168, w: 6 },
+  { x: 349, y: 148, w: 5 },
+  { x: 352, y: 128, w: 3.6 },
+  { x: 352, y: 118, w: 2.6 },
 ];
 
-const LIMBS: Seg[] = [
-  [354, 320, 292, 290, 206, 268, 7],
-  [354, 308, 428, 284, 514, 262, 7],
-  [346, 270, 282, 238, 188, 216, 6],
-  [350, 260, 432, 230, 530, 208, 6],
-  [344, 224, 292, 186, 232, 164, 5.2],
-  [348, 216, 400, 178, 462, 156, 5.2],
-  [350, 188, 328, 148, 312, 128, 4.4],
-  [350, 188, 384, 142, 400, 124, 4.4],
-  [351, 190, 352, 152, 352, 118, 4.4],
+const LIMBS: Node[][] = [
+  [{ x: 352, y: 288, w: 9 }, { x: 288, y: 270, w: 7 }, { x: 216, y: 252, w: 4.8 }],
+  [{ x: 352, y: 284, w: 9 }, { x: 416, y: 268, w: 7 }, { x: 488, y: 250, w: 4.8 }],
+  [{ x: 346, y: 250, w: 8 }, { x: 288, y: 232, w: 6.2 }, { x: 238, y: 216, w: 4.4 }],
+  [{ x: 356, y: 246, w: 8 }, { x: 414, y: 228, w: 6.2 }, { x: 466, y: 214, w: 4.4 }],
+  [{ x: 340, y: 208, w: 7 }, { x: 300, y: 192, w: 5.4 }, { x: 272, y: 178, w: 4 }],
+  [{ x: 356, y: 204, w: 7 }, { x: 396, y: 190, w: 5.4 }, { x: 434, y: 178, w: 4 }],
+  [{ x: 347, y: 170, w: 5.8 }, { x: 322, y: 156, w: 4.6 }, { x: 306, y: 146, w: 3.4 }],
+  [{ x: 352, y: 166, w: 5.8 }, { x: 378, y: 152, w: 4.6 }, { x: 398, y: 144, w: 3.4 }],
+  [{ x: 350, y: 142, w: 4.4 }, { x: 351, y: 130, w: 3.2 }, { x: 352, y: 122, w: 2.6 }],
 ];
 
-const PADS: [number, number, number, number][] = [ // cx, cy, rx, ry
-  [198, 258, 40, 19],
-  [522, 252, 40, 19],
-  [182, 206, 36, 18],
-  [538, 198, 36, 18],
-  [228, 156, 31, 16],
-  [468, 148, 31, 16],
-  [308, 120, 25, 13],
-  [402, 116, 25, 13],
-  [352, 102, 31, 14],
-  [288, 220, 27, 13],
-  [418, 224, 27, 13],
+
+// cx, cy, rx, ry, depth (0 near · 2 far), pivot = where the limb meets the pad
+const PADS: { cx: number; cy: number; rx: number; ry: number; depth: number; px: number; py: number }[] = [
+  { cx: 352, cy: 110, rx: 34, ry: 22, depth: 0, px: 352, py: 122 },
+  { cx: 298, cy: 142, rx: 36, ry: 23, depth: 1, px: 306, py: 146 },
+  { cx: 406, cy: 140, rx: 36, ry: 23, depth: 1, px: 398, py: 144 },
+  { cx: 250, cy: 176, rx: 38, ry: 24, depth: 0, px: 272, py: 178 },
+  { cx: 454, cy: 174, rx: 38, ry: 24, depth: 0, px: 434, py: 178 },
+  { cx: 206, cy: 212, rx: 40, ry: 25, depth: 1, px: 238, py: 216 },
+  { cx: 498, cy: 210, rx: 40, ry: 25, depth: 1, px: 466, py: 214 },
+  { cx: 176, cy: 246, rx: 40, ry: 24, depth: 0, px: 216, py: 252 },
+  { cx: 528, cy: 244, rx: 40, ry: 24, depth: 0, px: 488, py: 250 },
+  { cx: 330, cy: 162, rx: 26, ry: 17, depth: 2, px: 330, py: 168 },
+  { cx: 376, cy: 160, rx: 26, ry: 17, depth: 2, px: 376, py: 166 },
+  { cx: 352, cy: 198, rx: 25, ry: 16, depth: 2, px: 352, py: 202 },
 ];
 
-function buildBonsai(seed: number): Pixel[] {
-  const rnd = mulberry32(seed);
+function drawLimb(px: Pixel[], nodes: Node[], rnd: () => number) {
+  for (const { x, y, w } of sampleSpline(nodes)) {
+    // one lit edge and one shaded edge, held to the same side along the whole
+    // limb — that is what makes a square column read as a round branch
+    px.push({ x: x - w / 2 + (rnd() - 0.5) * 0.3, y: y - w / 2 + (rnd() - 0.5) * 0.3, s: w, c: BARK.mid });
+    px.push({ x: x - w / 2 + 0.6, y: y - w / 2 + 0.6, s: Math.max(2, w * 0.26), c: BARK.lit });
+    if (w > 9) px.push({ x: x + w / 2 - w * 0.18, y: y - w / 2 + w * 0.1, s: w * 0.18, c: BARK.dark });
+  }
+}
+
+/* A pad is the union of a few sub-clumps inside one elliptical footprint, with
+   a mottled top-lit surface. Sampling sub-clumps instead of the ellipse is what
+   gives foliage its lumpiness; a plain grid fill reads as a barcode. */
+function growPad(
+  rnd: () => number,
+  { cx, cy, rx, ry, depth }: { cx: number; cy: number; rx: number; ry: number; depth: number },
+): Pixel[] {
   const px: Pixel[] = [];
-
-  const put = (x: number, y: number, s: number, c: string) => {
-    if (y < 12 || y > SOIL_Y - 2 || x < 8 || x > 712) return;
-    px.push({ x: x - s / 2, y: y - s / 2, s, c });
+  const CELL = 5.1;
+  const clumps = Array.from({ length: 3 + Math.round(rnd() * 2) }, () => ({
+    dx: (rnd() - 0.5) * rx * 0.85,
+    dy: (rnd() - 0.5) * ry * 0.6,
+    rx: rx * (0.5 + rnd() * 0.32),
+    ry: ry * (0.62 + rnd() * 0.36),
+  }));
+  const inside = (gx: number, gy: number) => {
+    if ((gx / rx) ** 2 + (gy / ry) ** 2 > 1.08) return false;
+    return clumps.some((c) => ((gx - c.dx) / c.rx) ** 2 + ((gy - c.dy) / c.ry) ** 2 <= 1);
   };
 
-  const along = (seg: Seg, tier: number) => {
-    const [x1, y1, cx, cy, x2, y2, w] = seg;
-    const steps = Math.max(4, Math.round((Math.hypot(x2 - x1, y2 - y1) * 1.2) / 4.5));
-    for (let i = 0; i <= steps; i++) {
-      const t = i / steps;
-      const it = 1 - t;
-      const x = it * it * x1 + 2 * it * t * cx + t * t * x2;
-      const y = it * it * y1 + 2 * it * t * cy + t * t * y2;
-      const c = TIERS[Math.min(2, tier + (rnd() < 0.18 ? 1 : 0))];
-      put(x + (rnd() - 0.5) * 1.5, y + (rnd() - 0.5) * 1.5, w * (1 - t * 0.22), c);
+  for (let gy = -ry; gy <= ry; gy += CELL) {
+    for (let gx = -rx; gx <= rx; gx += CELL) {
+      if (!inside(gx, gy)) continue;
+      if (rnd() < 0.05) continue; // gaps keep the mass from looking solid
+      const up = -gy / ry;
+      let tier = 3 + Math.round(up * 2.6) - depth; // 1..5, lit toward the top
+      if (rnd() < 0.16) tier -= 1;
+      if (rnd() < 0.05) tier += 1;
+      const size = CELL - rnd() * 1.1;
+      px.push({
+        x: cx + gx - size / 2 + (rnd() - 0.5) * 1.5,
+        y: cy + gy - size / 2 + (rnd() - 0.5) * 1.5,
+        s: size,
+        c: rnd() < 0.012 ? SPARK : LEAF[clamp(tier, 0, 5)],
+      });
     }
-  };
+  }
 
-  for (const seg of TRUNK) along(seg, 0);
-  LIMBS.forEach((seg, i) => along(seg, i > 1 ? 1 : 0));
+  // loose leaves at the rim so the silhouette never resolves into an oval
+  const tips = Math.round((rx + ry) / 3.4);
+  for (let i = 0; i < tips; i++) {
+    const ang = rnd() * 6.283;
+    const s = 2.2 + rnd() * 2.6;
+    const x = cx + Math.cos(ang) * rx * (0.9 + rnd() * 0.18);
+    const y = cy + Math.sin(ang) * ry * (0.9 + rnd() * 0.18);
+    px.push({ x: x - s / 2, y: y - s / 2, s, c: LEAF[clamp(4 - depth - Math.round(rnd()), 1, 5)] });
+  }
+  return px;
+}
 
-  // Root flare: short tapering runs either side of the trunk base.
+function clustersAlong(px: Pixel[], nodes: Node[], rnd: () => number) {
+  const pts = sampleSpline(nodes);
+  for (let i = Math.round(pts.length * 0.45); i < pts.length; i++) {
+    const { x, y, w } = pts[i];
+    const n = rnd() < 0.4 ? 2 : 1;
+    for (let k = 0; k < n; k++) {
+      const s = 3.2 + rnd() * 2.2;
+      const dx = (rnd() - 0.5) * (w + 4);
+      const dy = (rnd() - 0.5) * (w + 3) - 1;
+      px.push({ x: x + dx - s / 2, y: y + dy - s / 2, s, c: LEAF[3 + Math.round(rnd())] });
+    }
+  }
+}
+
+function buildTree(seed: number) {
+  const rnd = mulberry32(seed);
+  const wood: Pixel[] = [];
+  const pads: PadGroup[] = [];
+  const soil: Pixel[] = [];
+
+  drawLimb(wood, TRUNK, rnd);
+  for (const limb of LIMBS) {
+    drawLimb(wood, limb, rnd);
+    clustersAlong(wood, limb, rnd);
+  }
+
+  // root flare, so the trunk is planted rather than pasted into the pot
   for (const sgn of [-1, 1]) {
-    for (let i = 0; i < 10; i++) {
-      put(360 + sgn * (5 + i * 5.5), SOIL_Y - 2 + (rnd() - 0.5) * 2, Math.max(2.6, 8 - i * 0.55), TIERS[0]);
+    for (let i = 0; i < 12; i++) {
+      const s = Math.max(2.6, 9 - i * 0.62);
+      wood.push({
+        x: 358 + sgn * (7 + i * 5.4) - s / 2,
+        y: SOIL_Y - 3 + (rnd() - 0.5) * 2.6 - s / 2,
+        s,
+        c: i < 4 ? BARK.mid : BARK.dark,
+      });
     }
   }
 
-  // Foliage: each pad is a solid pixel mass filled on a grid, lit along its top
-  // edge and deeper underneath — a scatter of loose squares reads as confetti.
-  const CELL = 7;
-  for (const [cx, cy, rx, ry] of PADS) {
-    const jx = cx + (rnd() - 0.5) * 4;
-    const jy = cy + (rnd() - 0.5) * 3;
-    for (let gy = -ry; gy <= ry; gy += CELL) {
-      for (let gx = -rx; gx <= rx; gx += CELL) {
-        const d = (gx / rx) ** 2 + (gy / ry) ** 2;
-        if (d > 1 + (rnd() - 0.5) * 0.22) continue;
-        const band = gy / ry;
-        const c = rnd() < 0.03
-          ? '#FFFFFF'
-          : band < -0.35
-            ? TIERS[3]
-            : band < 0.4
-              ? TIERS[2]
-              : TIERS[1];
-        put(jx + gx + (rnd() - 0.5) * 1.4, jy + gy + (rnd() - 0.5) * 1.4, CELL - rnd() * 1.6, c);
-      }
-    }
-  }
+  PADS.forEach((pad, i) => {
+    pads.push({
+      key: `pad-${i}`,
+      pixels: growPad(rnd, pad),
+      pivot: [pad.px, pad.py],
+      tilt: (1.9 - pad.depth * 0.5) * (rnd() < 0.5 ? 1 : -1),
+      dur: 7.5 + pad.depth * 1.8 + rnd() * 3.4,
+      delay: rnd() * 16,
+    });
+  });
 
-  // Soil grit inside the pot.
-  for (let i = 0; i < 60; i++) {
-    px.push({
-      x: 280 + rnd() * 160,
-      y: SOIL_Y - 1 + rnd() * 4,
-      s: 2 + rnd() * 2.2,
+  for (let i = 0; i < 64; i++) {
+    const s = 2 + rnd() * 2.2;
+    soil.push({
+      x: POT.x + 12 + rnd() * (POT.w - 24) - s / 2,
+      y: SOIL_Y - 3 + rnd() * 5 - s / 2,
+      s,
       c: rnd() < 0.5 ? '#2A2620' : '#3A342B',
     });
   }
 
-  return px;
+  const drifters: Drifter[] = Array.from({ length: 5 }, (_, i) => ({
+    key: `leaf-${i}`,
+    x: 200 + rnd() * 320,
+    y: 112 + rnd() * 150,
+    s: 3.6 + rnd() * 2,
+    dur: 12 + rnd() * 9,
+    delay: rnd() * 18,
+    c: LEAF[3 + Math.round(rnd() * 2)],
+  }));
+
+  return { wood, pads, soil, drifters };
 }
 
 export function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: number; seed?: number }) {
-  const pixels = useMemo(() => buildBonsai(seed), [seed]);
+  const { wood, pads, soil, drifters } = useMemo(() => buildTree(seed), [seed]);
   const k = Math.min(w / 720, h / 460);
   const ox = (w - 720 * k) / 2;
   const oy = h - 460 * k;
+
   return (
     <svg
       viewBox={`0 0 ${w} ${h}`}
@@ -555,19 +693,80 @@ export function PixelTree({ w = 720, h = 460, seed = 7 }: { w?: number; h?: numb
       style={{ width: '100%', height: 'auto', display: 'block' }}
     >
       <g transform={`translate(${ox.toFixed(2)} ${oy.toFixed(2)}) scale(${k.toFixed(4)})`}>
-        <rect x={POT.x + 5} y={SOIL_Y - 5} width={POT.w - 10} height={9} fill="#241F1A" />
-        {pixels.map((p, i) => (
-          <rect key={i} x={p.x} y={p.y} width={p.s} height={p.s} fill={p.c} />
+        {wood.map((p, i) => (
+          <rect key={`w${i}`} x={p.x} y={p.y} width={p.s} height={p.s} fill={p.c} />
         ))}
+
+        {/* Each pad sits in its own translated frame, so the sway rotates about
+            the branch that carries it no matter how the tree is scaled. */}
+        <g transform={`translate(${CROWN[0]} ${CROWN[1]})`}>
+          <g className="bonsai-canopy">
+            <g transform={`translate(${-CROWN[0]} ${-CROWN[1]})`}>
+              {pads.map((pad) => (
+                <g key={pad.key} transform={`translate(${pad.pivot[0]} ${pad.pivot[1]})`}>
+                  <g
+                    className="bonsai-pad"
+                    style={
+                      {
+                        animationDuration: `${pad.dur.toFixed(2)}s`,
+                        animationDelay: `-${pad.delay.toFixed(2)}s`,
+                        '--tilt': `${pad.tilt.toFixed(2)}deg`,
+                      } as React.CSSProperties
+                    }
+                  >
+                    {pad.pixels.map((p, i) => (
+                      <rect
+                        key={i}
+                        x={p.x - pad.pivot[0]}
+                        y={p.y - pad.pivot[1]}
+                        width={p.s}
+                        height={p.s}
+                        fill={p.c}
+                      />
+                    ))}
+                  </g>
+                </g>
+              ))}
+            </g>
+          </g>
+        </g>
+
+        <rect x={POT.x + 6} y={SOIL_Y - 6} width={POT.w - 12} height={11} fill="#221D18" />
+        {soil.map((p, i) => (
+          <rect key={`s${i}`} x={p.x} y={p.y} width={p.s} height={p.s} fill={p.c} />
+        ))}
+
         <rect x={POT.x} y={POT.rimY} width={POT.w} height={POT.rimH} fill="#2E2E30" />
-        <rect x={POT.x} y={POT.rimY} width={POT.w} height={3} fill="#55555A" />
+        <rect x={POT.x} y={POT.rimY} width={POT.w} height={3} fill="#5A5A60" />
         <rect x={POT.x} y={POT.rimY + POT.rimH - 4} width={POT.w} height={4} fill="#FF571A" />
         <polygon
           points={`${POT.x + 10},${POT.bodyTop} ${POT.x + POT.w - 10},${POT.bodyTop} ${POT.x + POT.w - 24},${POT.bodyTop + POT.bodyH} ${POT.x + 24},${POT.bodyTop + POT.bodyH}`}
           fill="#232325"
         />
+        <polygon
+          points={`${POT.x + 10},${POT.bodyTop} ${POT.x + 34},${POT.bodyTop} ${POT.x + 44},${POT.bodyTop + POT.bodyH} ${POT.x + 24},${POT.bodyTop + POT.bodyH}`}
+          fill="#2C2C2F"
+        />
         <rect x={POT.x + 42} y={POT.bodyTop + POT.bodyH} width={26} height={7} fill="#1A1A1C" />
         <rect x={POT.x + POT.w - 68} y={POT.bodyTop + POT.bodyH} width={26} height={7} fill="#1A1A1C" />
+
+        {drifters.map((d) => (
+          <rect
+            key={d.key}
+            className="bonsai-leaf"
+            x={d.x}
+            y={d.y}
+            width={d.s}
+            height={d.s}
+            fill={d.c}
+            style={
+              {
+                animationDuration: `${d.dur.toFixed(1)}s`,
+                animationDelay: `-${d.delay.toFixed(1)}s`,
+              } as React.CSSProperties
+            }
+          />
+        ))}
       </g>
     </svg>
   );
