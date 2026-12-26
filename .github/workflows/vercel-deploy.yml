@@ -1,0 +1,137 @@
+name: Deploy to Vercel
+
+# Production is not connected to Vercel's GitHub integration (see AGENTS.md),
+# so this workflow is the deploy path. Auth: repo Actions secret VCL_TOKEN,
+# exposed as VERCEL_TOKEN, which the Vercel CLI reads automatically.
+# Org/project ids are read from the committed .vercel/project.json.
+
+on:
+  push:
+    branches: [fresh-main]
+    paths:
+      - "src/**"
+      - "public/**"
+      - "api/**"
+      - "index.html"
+      - "vite.config.ts"
+      - "vercel.json"
+      - "middleware.ts"
+      - "package.json"
+      - "package-lock.json"
+      - "scripts/update-version.js"
+      - ".github/workflows/vercel-deploy.yml"
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "Deployment target (push always deploys production)"
+        required: true
+        default: production
+        type: choice
+        options:
+          - production
+          - preview
+
+permissions:
+  contents: read
+
+concurrency:
+  group: vercel-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      VERCEL_TOKEN: ${{ secrets.VCL_TOKEN }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Require VCL_TOKEN secret
+        run: |
+          if [ -z "$VERCEL_TOKEN" ]; then
+            echo "::error::Actions secret VCL_TOKEN is not set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Resolve target and Vercel project ids
+        id: config
+        env:
+          REQUESTED_TARGET: ${{ inputs.target }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          # Push events always deploy production; manual runs use the input.
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            target="$REQUESTED_TARGET"
+          else
+            target="production"
+          fi
+          case "$target" in
+            production)
+              echo "VERCEL_ENV=production" >> "$GITHUB_ENV"
+              echo "PROD_FLAG=--prod" >> "$GITHUB_ENV"
+              ;;
+            preview)
+              echo "VERCEL_ENV=preview" >> "$GITHUB_ENV"
+              echo "PROD_FLAG=" >> "$GITHUB_ENV"
+              ;;
+            *)
+              echo "::error::Unknown target: $target"
+              exit 1
+              ;;
+          esac
+          echo "target=$target" >> "$GITHUB_OUTPUT"
+          python3 - <<'PYEOF'
+          import json, os
+          with open(".vercel/project.json") as f:
+              project = json.load(f)
+          with open(os.environ["GITHUB_ENV"], "a") as f:
+              f.write(f"VERCEL_ORG_ID={project['orgId']}\n")
+              f.write(f"VERCEL_PROJECT_ID={project['projectId']}\n")
+          PYEOF
+          echo "Target=$target (org/project ids from .vercel/project.json)"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Install Vercel CLI
+        run: npm install --global vercel@latest
+
+      - name: Pull Vercel project settings
+        run: vercel pull --yes --environment="$VERCEL_ENV"
+
+      - name: Build project artifacts
+        # Runs the buildCommand from vercel.json (npm run build).
+        run: vercel build $PROD_FLAG
+
+      - name: Deploy project artifacts to Vercel
+        id: deploy
+        run: |
+          set -euo pipefail
+          # PROD_FLAG is intentionally unquoted: empty for preview builds.
+          deployment_url="$(vercel deploy --prebuilt $PROD_FLAG)"
+          echo "url=$deployment_url" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Vercel deployment"
+            echo "- Target: $VERCEL_ENV"
+            echo "- URL: $deployment_url"
+            echo "- Commit: ${{ github.sha }}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify production alias
+        if: steps.config.outputs.target == 'production'
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3 4 5; do
+            if curl -fsS https://squidcloud.vercel.app/version.json; then
+              exit 0
+            fi
+            sleep 10
+          done
+          echo "::error::Production alias did not serve /version.json after deploy"
+          exit 1

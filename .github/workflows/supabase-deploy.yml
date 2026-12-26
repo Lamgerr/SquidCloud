@@ -1,0 +1,285 @@
+name: Deploy to Supabase
+
+# Manual-only deployment of Edge Functions and SQL migrations.
+# Auth: repo Actions secret SBP_TOKEN, a Supabase access token scoped to this
+# one project only (not the org), exposed as SUPABASE_ACCESS_TOKEN.
+# Project ref: vars.SUPABASE_PROJECT_REF when set, else project_id from
+# supabase/config.toml. Hosted changes are confirmed with --yes (the CLI
+# never prompts in CI). Migrations run before functions when both are chosen.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "What to deploy"
+        required: true
+        default: both
+        type: choice
+        options:
+          - both
+          - functions
+          - migrations
+      mode:
+        description: "all = every function / all pending migrations, specific = one name, bulk = several names"
+        required: true
+        default: all
+        type: choice
+        options:
+          - all
+          - specific
+          - bulk
+      functions:
+        description: "Function names, comma or space separated (specific/bulk). e.g. paygate-proxy, report-bug"
+        required: false
+        default: ""
+        type: string
+      migrations:
+        description: "Migration versions or filenames, comma or space separated (specific/bulk). e.g. 20261225000000_wallet_links.sql"
+        required: false
+        default: ""
+        type: string
+      dry_run:
+        description: "Print what would deploy, change nothing"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: read
+
+concurrency:
+  group: supabase-deploy
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SBP_TOKEN }}
+      INPUT_TARGET: ${{ inputs.target }}
+      INPUT_MODE: ${{ inputs.mode }}
+      INPUT_FUNCTIONS: ${{ inputs.functions }}
+      INPUT_MIGRATIONS: ${{ inputs.migrations }}
+      INPUT_DRY_RUN: ${{ inputs.dry_run }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Require SBP_TOKEN secret
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::Actions secret SBP_TOKEN is not set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Resolve Supabase project ref
+        env:
+          PROJECT_REF_VAR: ${{ vars.SUPABASE_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          ref="$PROJECT_REF_VAR"
+          if [ -z "$ref" ]; then
+            ref="$(grep -E '^[[:space:]]*project_id[[:space:]]*=' supabase/config.toml | head -1 | sed -E 's/.*=[[:space:]]*"([^"]+)".*/\1/')"
+          fi
+          if [ -z "$ref" ]; then
+            echo "::error::Could not resolve project ref (vars.SUPABASE_PROJECT_REF unset and no project_id in supabase/config.toml)."
+            exit 1
+          fi
+          echo "SUPABASE_PROJECT_REF=$ref" >> "$GITHUB_ENV"
+          echo "Project ref: $ref"
+
+      - name: Set up Supabase CLI
+        uses: supabase/setup-cli@v1
+        with:
+          version: latest
+
+      - name: Validate inputs and resolve deploy plan
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+
+          parse_list() {
+            # Prints one input token per line (commas and spaces separate).
+            printf '%s' "$1" | tr ',' ' ' | tr -s ' \t' '\n' | sed '/^$/d' || true
+          }
+
+          {
+            echo "### Supabase deploy plan"
+            echo "- Target: $INPUT_TARGET"
+            echo "- Mode: $INPUT_MODE"
+            echo "- Dry run: $INPUT_DRY_RUN"
+            echo "- Project ref: $SUPABASE_PROJECT_REF"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+          # --- Functions -------------------------------------------------
+          if [ "$INPUT_TARGET" = "functions" ] || [ "$INPUT_TARGET" = "both" ]; then
+            : > "$RUNNER_TEMP/functions.txt"
+            if [ "$INPUT_MODE" = "all" ]; then
+              for dir in supabase/functions/*/; do
+                if [ -f "$dir/index.ts" ]; then
+                  basename "$dir" >> "$RUNNER_TEMP/functions.txt"
+                fi
+              done
+            else
+              count=0
+              while IFS= read -r name; do
+                [ -n "$name" ] || continue
+                count=$((count + 1))
+                if [ "$name" = "_shared" ]; then
+                  echo "::error::'_shared' is shared library code, not a deployable function."
+                  exit 1
+                fi
+                if [ ! -d "supabase/functions/$name" ] || [ ! -f "supabase/functions/$name/index.ts" ]; then
+                  echo "::error::Unknown function '$name' (no supabase/functions/$name/index.ts)."
+                  exit 1
+                fi
+                echo "$name" >> "$RUNNER_TEMP/functions.txt"
+              done <<< "$(parse_list "$INPUT_FUNCTIONS")"
+              if [ "$INPUT_MODE" = "specific" ] && [ "$count" -ne 1 ]; then
+                echo "::error::Mode 'specific' needs exactly 1 function name, got $count."
+                exit 1
+              fi
+              if [ "$count" -eq 0 ]; then
+                echo "::error::Mode '$INPUT_MODE' needs at least 1 function name in the 'functions' input."
+                exit 1
+              fi
+            fi
+            sort -o "$RUNNER_TEMP/functions.txt" "$RUNNER_TEMP/functions.txt"
+            {
+              echo "- Functions to deploy ($(wc -l < "$RUNNER_TEMP/functions.txt")):"
+              sed 's/^/  - /' "$RUNNER_TEMP/functions.txt"
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          # --- Migrations ------------------------------------------------
+          if [ "$INPUT_TARGET" = "migrations" ] || [ "$INPUT_TARGET" = "both" ]; then
+            : > "$RUNNER_TEMP/migrations.txt"
+            if [ "$INPUT_MODE" != "all" ]; then
+              count=0
+              while IFS= read -r token; do
+                [ -n "$token" ] || continue
+                count=$((count + 1))
+                resolved=""
+                if [ -f "supabase/migrations/$token" ]; then
+                  resolved="supabase/migrations/$token"
+                elif [ -f "supabase/migrations/$token.sql" ]; then
+                  resolved="supabase/migrations/$token.sql"
+                else
+                  matches=( supabase/migrations/"$token"_*.sql supabase/migrations/"$token"*.sql )
+                  uniq_matches=()
+                  for m in "${matches[@]}"; do
+                    [ -f "$m" ] || continue
+                    case " ${uniq_matches[*]} " in *" $m "*) ;; *) uniq_matches+=("$m") ;; esac
+                  done
+                  if [ "${#uniq_matches[@]}" -ne 1 ]; then
+                    echo "::error::Migration token '$token' matched ${#uniq_matches[@]} files (expected exactly 1). Use the full version or filename."
+                    exit 1
+                  fi
+                  resolved="${uniq_matches[0]}"
+                fi
+                echo "$resolved" >> "$RUNNER_TEMP/migrations.txt"
+              done <<< "$(parse_list "$INPUT_MIGRATIONS")"
+              if [ "$INPUT_MODE" = "specific" ] && [ "$count" -ne 1 ]; then
+                echo "::error::Mode 'specific' needs exactly 1 migration, got $count."
+                exit 1
+              fi
+              if [ "$count" -eq 0 ]; then
+                echo "::error::Mode '$INPUT_MODE' needs at least 1 migration in the 'migrations' input."
+                exit 1
+              fi
+              sort -o "$RUNNER_TEMP/migrations.txt" "$RUNNER_TEMP/migrations.txt"
+              {
+                echo "- Migrations to apply in order:"
+                sed 's/^/  - /' "$RUNNER_TEMP/migrations.txt"
+              } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "- Migrations: all pending (migration up)" >> "$GITHUB_STEP_SUMMARY"
+            fi
+          fi
+
+      - name: Link project
+        # Also proves the project-scoped token is accepted for this project.
+        run: supabase link "$SUPABASE_PROJECT_REF"
+
+      - name: Deploy migrations
+        run: |
+          set -euo pipefail
+          if [ "$INPUT_TARGET" = "functions" ]; then
+            echo "Skipping migrations (target=functions)."
+            exit 0
+          fi
+
+          if [ "$INPUT_MODE" = "all" ]; then
+            if [ "$INPUT_DRY_RUN" = "true" ]; then
+              echo "Dry run - pending migrations (LOCAL without REMOTE):"
+              supabase migration list --remote="$SUPABASE_PROJECT_REF"
+            else
+              supabase migration up --remote="$SUPABASE_PROJECT_REF" --yes
+            fi
+            exit 0
+          fi
+
+          # specific / bulk: apply each file's SQL, then record its version
+          # in migration history with repair (db query alone never records it).
+          applied_versions=""
+          if migration_rows="$(supabase db query --remote="$SUPABASE_PROJECT_REF" --read-only --output json "select version from supabase_migrations.schema_migrations" 2>/dev/null)"; then
+            applied_versions="$(printf '%s' "$migration_rows" | python3 -c '
+          import json, sys
+          try:
+              rows = json.load(sys.stdin).get("rows", [])
+              print("\n".join(str(r.get("version", "")) for r in rows if isinstance(r, dict)))
+          except Exception:
+              pass
+          ')"
+          fi
+
+          while IFS= read -r file; do
+            [ -n "$file" ] || continue
+            version="$(basename "$file" | cut -d_ -f1)"
+            if printf '%s\n' "$applied_versions" | grep -qx "$version"; then
+              echo "Skipping $file (version $version already applied)."
+              continue
+            fi
+            if [ "$INPUT_DRY_RUN" = "true" ]; then
+              echo "Dry run: would apply $file, then repair --status applied $version"
+              continue
+            fi
+            echo "Applying $file (version $version)..."
+            supabase db query --remote="$SUPABASE_PROJECT_REF" --yes --file "$file"
+            supabase migration repair --status applied "$version" --remote="$SUPABASE_PROJECT_REF" --yes
+          done < "$RUNNER_TEMP/migrations.txt"
+
+      - name: Deploy Edge Functions
+        run: |
+          set -euo pipefail
+          if [ "$INPUT_TARGET" = "migrations" ]; then
+            echo "Skipping functions (target=migrations)."
+            exit 0
+          fi
+
+          mapfile -t names < "$RUNNER_TEMP/functions.txt"
+          if [ "${#names[@]}" -eq 0 ]; then
+            echo "::error::No functions resolved to deploy."
+            exit 1
+          fi
+          echo "Deploying ${#names[@]} function(s): ${names[*]}"
+
+          if [ "$INPUT_DRY_RUN" = "true" ]; then
+            echo "Dry run: would run: supabase functions deploy ${names[*]} --remote=$SUPABASE_PROJECT_REF --use-api --jobs 4 --yes"
+            exit 0
+          fi
+
+          # --use-api bundles server-side (no Docker needed on the runner);
+          # --jobs requires --use-api. Names are variadic: one command covers
+          # single, bulk, and all modes.
+          supabase functions deploy "${names[@]}" --remote="$SUPABASE_PROJECT_REF" --use-api --jobs 4 --yes
+
+      - name: Summarize result
+        if: always()
+        run: |
+          {
+            echo "### Supabase deploy finished"
+            echo "- Conclusion: ${{ job.status }}"
+            echo "- Dry run: $INPUT_DRY_RUN"
+          } >> "$GITHUB_STEP_SUMMARY"
