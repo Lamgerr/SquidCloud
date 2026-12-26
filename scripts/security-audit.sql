@@ -1,5 +1,5 @@
 -- Read-only security invariant audit (v12 §19 / §21.12).
--- Run with: supabase db query --linked --file scripts/security-audit.sql
+-- Run with: supabase db query --remote --read-only --file scripts/security-audit.sql
 -- Every query below should return zero rows.
 
 -- 1. Sensitive functions must not be executable by anon/authenticated.
