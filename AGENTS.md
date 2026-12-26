@@ -366,3 +366,22 @@ Re-export with `/dev/brand/<mark|word|lockup>` (query params: `scale`, `size`, `
 That page renders only the artwork on a transparent canvas; screenshot the `#brand-shot`
 element with `omit_background`. The SVGs are generated from the font outlines rather than
 traced, and the PNGs are rasterised from those SVGs, so the two can never drift.
+
+## Design system: public pages
+
+`/`, `/pricing`, `/auth` and `/onboarding` share one surface: black background, hairlines
+instead of boxes, square corners, `Geist Pixel` headings, `Geist Mono` for labels and
+`#FF571A` for the single accent.
+
+Landing and pricing are driven by the `.jp` CSS constant exported from `src/pages/Index.tsx`.
+Auth and onboarding are self-contained (`AUTH_CSS`, `OB_CSS`) and reuse `PixelMark` /
+`PixelTree` from the same module.
+
+Gotcha: `src/styles/squircle.css` forces `border-radius: 10px !important` on every
+`button`, `input` and `[class*="input"]`. Both `.jp` and `.ax-root` opt out with a blanket
+`border-radius: 0 !important`; new square surfaces must do the same, then re-enable any
+genuine circles (e.g. `.ax-spin`) explicitly.
+
+Vercel deploys need `VERCEL_TOKEN` in the environment — the CLI is not logged in. Project is
+`cloudbliss-storage` (`prj_blLkYgijQ2IK1UwesNnzDAcvXocK`, team `aHowIY2wXendVJjpYVwXqphN`)
+and prod aliases `https://squidcloud.vercel.app`.

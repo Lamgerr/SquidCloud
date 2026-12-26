@@ -157,7 +157,6 @@ const AUTH_CSS = `
     padding:22px 20px 24px;gap:16px}
   .ax-pitch{margin-top:2px}
   .ax-claim{font-size:26px}
-  .ax-claim br{display:none}
   .ax-tree{display:none}
   .ax-tag,.ax-line{display:none}
   .ax-foot{margin-top:6px}
