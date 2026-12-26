@@ -407,3 +407,24 @@ Supabase MCP: the server config lives in `.vscode/mcp.json` (project
 account that is a member of that project's org. A token from another org
 authenticates and then fails every call with "You do not have permission to
 perform this action".
+
+## Account settings page (`src/pages/AccountSettings.tsx`)
+
+One design system: `TvPod` (title, optional `subtitle`, `icon`, `actions`,
+`flush`, `danger`), `TvRow` (label, sub, right-side control), `TvBadge`,
+`tv-pill-btn` / `tv-input` / `tv-metric`. Every section is a stack of pods; do
+not add a card frame inside a pod.
+
+Third-party panels (API keys, webhooks, CLI devices, BYOK/SDE cards) are shadcn
+cards with their own headers. Wrap them in `<div className="tv-embed">` inside a
+`TvPod flush`: the `.tv-embed` rules flatten the root frame, map tinted
+utilities to the monochrome tokens, and turn their buttons into pills.
+Components that need to know (ApiKeyManagement, WebhookManager) take an
+`embedded` prop so the page owns the section header.
+
+Previewing without a session: create a throwaway `vite.preview.config.ts`
+(host `0.0.0.0`, `allowedHosts: true`, port 12000) plus an entry that adds
+`sq-app-root` to `<html>` before rendering `AccountSettings`, because the page
+CSS is scoped to `html.sq-app-root`. Delete both when done — they are not
+committed. A plain `npx vite` fails resolving `squidlab-sdk` from
+`tests/test-extension`.
