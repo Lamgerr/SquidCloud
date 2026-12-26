@@ -466,10 +466,11 @@ const delay = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 const backoffDelay = (attempt: number) => Math.min(RETRY_DELAY_BASE * Math.pow(2, attempt), 30000);
 
 async function processChunksInParallel<T>(
-  chunks: any[], 
+  chunks: any[],
   processor: (chunk: any, index: number, attempt: number) => Promise<T>,
   concurrency: number = MAX_PARALLEL_OPERATIONS,
-  progressCallback?: (progress: number, stage: string, details?: any) => void
+  progressCallback?: (progress: number, stage: string, details?: any) => void,
+  options: { maxRetries?: number } = {}
 ): Promise<T[]> {
   const results: T[] = new Array(chunks.length);
   let completed = 0;
@@ -477,6 +478,7 @@ async function processChunksInParallel<T>(
   const retryQueue: {index: number, attempt: number}[] = [];
   const failed: {index: number, error: any}[] = [];
   const failLog = new Map<number, number>();
+  const maxRetries = options.maxRetries ?? MAX_RETRIES;
   
   const total = chunks.length;
   let done = false;
@@ -514,7 +516,7 @@ async function processChunksInParallel<T>(
         progressCallback?.((completed / total) * 100, 'processing', { current: completed, total, retry: attempt > 0 });
       } catch (error: any) {
         const prevFails = failLog.get(index) || 0;
-        if (prevFails < MAX_RETRIES) {
+        if (prevFails < maxRetries) {
           failLog.set(index, prevFails + 1);
           retryQueue.push({index, attempt: prevFails + 1});
         } else {
@@ -622,6 +624,55 @@ export const uploadFileWithRes54 = async (
     }
   };
 
+  // Upload URLs stay mutable: a dead/expired signature is recovered by
+  // minting a fresh batch, not by retrying the same URL until the
+  // progress bar appears frozen.
+  const urlMap = new Map<number, string>();
+  const rememberUrls = (list: { index: number; uploadUrl: string }[]) => {
+    list.forEach((u) => urlMap.set(u.index, u.uploadUrl));
+  };
+
+  const refreshChunkUrls = async (paths: { path: string; index: number }[]) => {
+    const fresh = await getUploadUrls(paths, file.size);
+    rememberUrls(fresh.urls);
+    fresh.urls.forEach(assignChunkMeta);
+  };
+
+  // Bounded PUT attempts per chunk. Network-level fetch failures (CORS
+  // preflight or connection) heal bucket CORS once per session — the same
+  // recovery downloads already had — and HTTP 401/403 re-mints the URLs.
+  const putChunkWithRecovery = async (index: number, data: ArrayBuffer, paths: { path: string; index: number }[]): Promise<void> => {
+    let remints = 0;
+    let lastError: any = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const targetUrl = urlMap.get(index);
+      if (!targetUrl) throw new Error(`Storage Error: server returned no upload URL for chunk ${index}`);
+      try {
+        const response = await fetch(targetUrl, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: data
+        });
+        if (response.ok) return;
+        const detail = (await response.text().catch(() => '')).slice(0, 200);
+        const httpError: any = new Error(`B2 Upload failed (HTTP ${response.status})${detail ? `: ${detail}` : ''}`);
+        httpError.status = response.status;
+        throw httpError;
+      } catch (error: any) {
+        lastError = error;
+        if (attempt >= 3) break;
+        if (error instanceof TypeError) {
+          await ensureBucketCorsOnce();
+        } else if ((error.status === 401 || error.status === 403) && remints < 2) {
+          remints++;
+          await refreshChunkUrls(paths);
+        }
+        await delay(backoffDelay(attempt));
+      }
+    }
+    throw lastError ?? new Error(`B2 Upload failed for chunk ${index}`);
+  };
+
   if (file.size === 0) throw new Error('File is empty');
   if (file.size > LARGE_FILE_THRESHOLD) progressCallback?.(0, 'preparing', { message: 'Preparing large file upload strategy' });
 
@@ -678,26 +729,11 @@ export const uploadFileWithRes54 = async (
       });
 
       const { urls } = await getUploadUrls(urlPaths, file.size);
+      rememberUrls(urls);
       urls.forEach(assignChunkMeta);
 
       await Promise.all(encryptedBatch.map(async (chunk) => {
-        const targetUrl = urls.find((u: any) => u.index === chunk.index).uploadUrl;
-        let attempts = 0;
-        while (attempts < MAX_RETRIES) {
-          try {
-            const response = await fetch(targetUrl, {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/octet-stream' },
-              body: chunk.encrypted
-            });
-            if (!response.ok) throw new Error(`B2 Upload failed`);
-            return;
-          } catch (error: any) {
-            attempts++;
-            if (attempts >= MAX_RETRIES) throw error;
-            await delay(backoffDelay(attempts));
-          }
-        }
+        await putChunkWithRecovery(chunk.index, chunk.encrypted, urlPaths);
       }));
       
       uploadedCount += encryptedBatch.length;
@@ -725,35 +761,25 @@ export const uploadFileWithRes54 = async (
     });
 
     const { urls } = await getUploadUrls(urlPaths, file.size);
+    rememberUrls(urls);
     urls.forEach(assignChunkMeta);
 
+    // putChunkWithRecovery owns retries (CORS heal + URL re-mint), so the
+    // parallel runner must not multiply them: 5 inner x 5 outer attempts
+    // left a failed chunk spinning for minutes at a frozen progress %.
     const uploadChunkBinary = async (chunkWrap: any): Promise<any> => {
-      const targetUrl = urls.find((u: any) => u.index === chunkWrap.index).uploadUrl;
-      let attempt = 0;
-      while (attempt < MAX_RETRIES) {
-        try {
-          const response = await fetch(targetUrl, {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/octet-stream' },
-            body: chunkWrap.data
-          });
-          if (!response.ok) throw new Error(`B2 Upload failed: ${response.statusText}`);
-          return { index: chunkWrap.index, path: chunkWrap.path, repo: 'b2', verified: true };
-        } catch (error: any) {
-          attempt++;
-          if (attempt >= MAX_RETRIES) throw error;
-          await delay(backoffDelay(attempt));
-        }
-      }
+      await putChunkWithRecovery(chunkWrap.index, chunkWrap.data, urlPaths);
+      return { index: chunkWrap.index, path: chunkWrap.path, repo: 'b2', verified: true };
     };
 
-    const preparedChunks = encryptedChunks.map((data, index) => ({ data, index, path: urls.find((u: any) => u.index === index)?.path }));
-    
+    const preparedChunks = encryptedChunks.map((data, index) => ({ data, index, path: urlPaths[index]?.path }));
+
     await processChunksInParallel(
       preparedChunks,
       uploadChunkBinary,
       getBatchSize(file.size),
-      (progress) => progressCallback?.(60 + (progress * 0.3), 'uploading')
+      (progress) => progressCallback?.(60 + (progress * 0.3), 'uploading'),
+      { maxRetries: 0 }
     );
       
     (encryptedChunks as any) = null;
