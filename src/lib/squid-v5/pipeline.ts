@@ -47,7 +47,15 @@ export interface Transport {
   put(url: string, bytes: Uint8Array, signal?: AbortSignal): Promise<void>
   presignGet(paths: string[]): Promise<Map<number, string>>
   get(url: string, signal?: AbortSignal): Promise<Uint8Array>
-  commit(record: { manifest: Uint8Array; chunks: ManifestChunk[]; originalBytes: number }): Promise<{ id: string; ver: number }>
+  commit(record: {
+    fileId: string
+    lineage: string
+    /** Version this commit expects to replace; 0 means "no manifest yet". */
+    expectedVer: number
+    manifest: Uint8Array
+    chunks: ManifestChunk[]
+    originalBytes: number
+  }): Promise<{ id: string; ver: number }>
 }
 
 export interface PipelineKeys {
@@ -285,7 +293,15 @@ export async function upload(
   const { ciphertext } = await sealManifest(keys.vaultRoot, manifest)
   options.onProgress?.({ phase: 'committing', completed: 0, total: 1 })
   const server = await withRetry(
-    () => transport.commit({ manifest: ciphertext, chunks, originalBytes: total }),
+    () =>
+      transport.commit({
+        fileId: options.fileId,
+        lineage: manifest.lineage,
+        expectedVer: Math.max(0, (options.ver ?? 1) - 1),
+        manifest: ciphertext,
+        chunks,
+        originalBytes: total,
+      }),
     options.retries ?? 3,
   )
 

@@ -9,6 +9,10 @@ import { setPendingV4Meta, takePendingV4Meta, decryptV4File, decryptV4Prefix, is
 import { supabase } from "@/integrations/supabase/client";
 import { decryptData, generateEncryptionKey, detectEncryptionVersion } from "./encryption";
 import { getLoadBalancer } from "@/services/load-balancer";
+import { getV4Master } from './e2e-v4-session';
+import { createHttpTransport, fetchManifest as fetchV5Manifest } from './squid-v5/transport-http';
+import { downloadV5 } from './squid-v5/upload-v5';
+import { isV5Row, describeRoutingMismatch } from './squid-v5/route';
 import { generateSalt, arrayBufferToBase64 as arrayToBase64 } from "@/lib/key-derivation";
 import { base64ToArrayBuffer } from '@/services/byok-encryption';
 import { requestEphemeralBYOKKey, requestKeySelection, requestMandatoryBYOKSetup, type BYOKPromptReason } from '@/services/ephemeral-byok-prompt';
@@ -882,6 +886,9 @@ export const MANAGED_STORAGE_PATHS = new Set([
   'tebi_external',
   'tebi_external_encrypted',
   'sde',
+  // v5 rows keep their index in vault_manifests, not in tags, so they must never be
+  // mistaken for raw objects: a raw download would hand back ciphertext.
+  'v5',
 ]);
 
 /** True when a files row carries no chunk metadata and its storage_path
@@ -891,6 +898,42 @@ export function isRawStorageRow(file: any): boolean {
   const hasTags = Array.isArray(tags) && tags.some(t => typeof t === 'string' && t.trim().length > 0);
   const sp = (file as any)?.storage_path;
   return !hasTags && typeof sp === 'string' && sp.length > 0 && !MANAGED_STORAGE_PATHS.has(sp);
+}
+
+/**
+ * Open a v5 row: manifest from the local cache, or fetched as ciphertext from the
+ * server when this device has never seen the file. Requires an unlocked vault; the
+ * server is never asked to decrypt anything.
+ */
+export async function downloadV5Object(file: any): Promise<Blob> {
+  const mismatch = describeRoutingMismatch(file);
+  if (mismatch) throw new Error(mismatch);
+  if (!isV5Row(file)) throw new Error('downloadV5Object() called on a non-v5 row');
+
+  const vaultRoot = getV4Master();
+  if (!vaultRoot) throw new Error('Unlock your vault to open this file');
+
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session) throw new Error('Not signed in');
+
+  const config = {
+    supabaseUrl: SUPABASE_URL,
+    accessToken: session.access_token,
+    userId: session.user.id,
+    providerId: (file as any)?.storage_provider_id ?? null,
+    workspaceId: (file as any)?.workspace_id ?? null,
+  };
+
+  const { bytes, manifest } = await downloadV5({
+    fileId: file.id,
+    vaultRoot,
+    transport: createHttpTransport(config),
+    fetchManifest: (fileId) => fetchV5Manifest(config, fileId),
+  });
+
+  return new Blob([bytes as unknown as BlobPart], {
+    type: manifest.mime || (file as any)?.type || 'application/octet-stream',
+  });
 }
 
 /** Download a raw object straight from the `files` bucket (no decrypt). */
@@ -909,6 +952,11 @@ export async function downloadRawStorageObject(file: any): Promise<Blob> {
  * ciphertext as if it were the file.
  */
 function resolveMetadataOrRaw(file: Record<string, any>): ParsedFileMetadata | null {
+  const mismatch = describeRoutingMismatch(file);
+  if (mismatch) throw new Error(mismatch);
+  if (isV5Row(file)) {
+    throw new Error('This file lives in the v5 vault. Use downloadV5Object() to open it.');
+  }
   let meta: ParsedFileMetadata | null = null;
   try {
     meta = parseChunkMetadata(file);

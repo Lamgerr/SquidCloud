@@ -236,6 +236,49 @@ try {
   failures.push(`vault index vectors failed:\n${error.stdout?.toString() ?? error.message}`)
 }
 
+// 12 ─ transport + entry point vectors ------------------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'src/lib/squid-v5/transport-http.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('v5 transport: 10/10 vectors green')
+} catch (error) {
+  failures.push(`v5 transport vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
+// 13 ─ the commit request must not carry a name --------------------------
+// The whole point of v5 is that the server cannot read names. A commit body with a
+// name field means the boundary leaked, so it is checked here as well as in tests.
+const transportSrc = readFileSync('src/lib/squid-v5/transport-http.ts', 'utf8')
+const commitBlock = transportSrc.slice(transportSrc.indexOf("action: 'commit'"))
+if (/name\s*:/.test(commitBlock.split('}')[0] ?? '')) {
+  failures.push('transport-http commit body appears to send a name')
+} else {
+  notes.push('v5 transport: commit carries tags and sealed manifest only')
+}
+
+// 14 ─ v5 routing vectors -------------------------------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'src/lib/squid-v5/route.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('v5 routing: 3/3 vectors green')
+} catch (error) {
+  failures.push(`v5 routing vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
+// 15 ─ a v5 row must never be treated as a raw object --------------------
+const res54Src = readFileSync('src/lib/res54.ts', 'utf8')
+if (!/MANAGED_STORAGE_PATHS[\s\S]{0,400}'v5'/.test(res54Src)) {
+  failures.push("res54: 'v5' missing from MANAGED_STORAGE_PATHS (raw download would leak ciphertext)")
+} else {
+  notes.push("res54: v5 rows excluded from raw download")
+}
+
 // report -------------------------------------------------------------------
 for (const note of notes) console.log(`ok   ${note}`)
 if (failures.length) {

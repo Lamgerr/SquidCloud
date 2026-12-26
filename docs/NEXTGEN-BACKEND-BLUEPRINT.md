@@ -1025,3 +1025,33 @@ list that the download path parses. Until uploads write a sealed manifest and st
 populating that tag, the index is plumbing with the payoff pending — the right
 order, and the reason the leak ratio is a metric rather than a claim.
 
+---
+
+## 20. The server half of v5, and what is left
+
+Built and tested in this pass:
+
+| Piece | File | What it guarantees |
+|---|---|---|
+| Tables | `20261227090000_vault_objects_and_manifests.sql` | tags and sealed manifests are owner-scoped, `force row level security`, no client UPDATE/DELETE on tags |
+| CAS | `vault_manifest_cas()` | version advances by one; a concurrent edit gets `40001` → 409, never a silent overwrite |
+| Endpoint | `supabase/functions/vault-objects` | `probe`, `get`, `commit`; rejects a request that carries a `name` or `mime` |
+| Label | `20261227091500_allow_v5_key_label.sql` | `v5_client_held` is a label, not key material; raw keys still raise |
+| Transport | `src/lib/squid-v5/transport-http.ts` | presigning stays in `s3-storage`/`squidcloud-cluster`; commit sends tags + sealed manifest only |
+| Entry point | `src/lib/squid-v5/upload-v5.ts` | flag-gated upload/download; caches ciphertext; `v5RowPayload()` writes `name='[encrypted]'` |
+| Routing | `src/lib/squid-v5/route.ts` | one predicate for "which pipeline owns this row", plus mismatch messages instead of GCM errors |
+| Guard | `res54.ts` | `'v5'` in `MANAGED_STORAGE_PATHS`; `resolveMetadataOrRaw` refuses a v5 row; `downloadV5Object()` opens one |
+
+**Deliberately not done: flipping the flag.** `squidcloud.upload.v5` defaults to `0`.
+Turning it on routes uploads through a path whose download side has been tested only
+against a stub, and a file written by a pipeline that cannot be read back is worse
+than a file never written. The safe sequence is: apply the migrations, deploy
+`vault-objects`, upload one file with the flag set in devtools, download it on a
+second browser profile, then flip it for everyone.
+
+**Two facts worth keeping straight.** The `files.name` column for a v5 row reads
+`[encrypted]`; the real name is inside the sealed manifest, which is why the
+Dashboard index reads it locally. And `size` holds the ciphertext total, not the
+plaintext size — storing the plaintext size would undo the padding that hides file
+length.
+

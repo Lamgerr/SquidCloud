@@ -10,7 +10,7 @@ type KeyMetadata = { encryptionKey?: string; v4Salt?: string };
  * list and that migration must move together.
  */
 export const KEY_LABEL_PATTERN =
-  /^(e2e_v4|managed_key|byok_encrypted|sha256:[0-9a-f]{64}|v3_(byok|unique|custom)_.+|shaok:.+|v4:[A-Za-z0-9_-]+)$/;
+  /^(e2e_v4|v5_client_held|v5:[A-Za-z0-9_-]+|managed_key|byok_encrypted|sha256:[0-9a-f]{64}|v3_(byok|unique|custom)_.+|shaok:.+|v4:[A-Za-z0-9_-]+)$/;
 
 export function isKeyLabel(value: string | null | undefined): boolean {
   return typeof value === "string" && KEY_LABEL_PATTERN.test(value);
