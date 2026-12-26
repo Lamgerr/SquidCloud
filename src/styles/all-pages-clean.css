@@ -130,10 +130,16 @@
   outline: 2px solid hsl(var(--ring) / 0.8) !important;
   outline-offset: 2px !important;
 }
-:root[data-sq-clean="on"] :is(input, textarea, select, [contenteditable="true"]):focus-visible {
+/* Fields that draw their own ring on a wrapper (the auth card) opt out here,
+   otherwise the input paints a second rounded box inside the field. */
+:root[data-sq-clean="on"] :is(input, textarea, select, [contenteditable="true"]):not(.ax-input *):focus-visible {
   outline: none !important;
   border-color: var(--ap-rim) !important;
   box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.07) !important;
+}
+:root[data-sq-clean="on"] .ax-input input:focus-visible {
+  outline: none !important;
+  box-shadow: none !important;
 }
 :root[data-sq-clean="on"] :is(input, textarea, select, [contenteditable="true"])::selection {
   background: hsl(var(--foreground) / 0.28) !important;
