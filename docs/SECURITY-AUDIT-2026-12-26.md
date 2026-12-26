@@ -141,4 +141,25 @@ These findings are mine. The remediation is engineering's. The accountability fo
 
 <span style="color:#2563eb">— Office of the Chief Security Officer, SquidCloud</span>
 
+---
+
+## Remediation status — applied 2026-12-26
+
+<span style="color:#16a34a"><strong>🟢 Fixed & verified live</strong></span>
+
+- **C1** — unrestricted `profiles` UPDATE policy dropped (two more permissive duplicates found and removed); single pinning policy remains. Verified in live `pg_policies`.
+- **C5 / H4 / C4** — `account-management`, `pg-diag`, `pg-probe`, `vault-probe`, `test-ping`, `get-secret`, `github-list-repos` deleted (96 → 89 deployed functions, verified via MCP inventory).
+- **H1** — `get_shared_file_info` recreated without `shared_encryption_key`; EXECUTE revoked from `anon`/`authenticated`, granted to `service_role` only. Verified in live definition + ACL.
+- **H2** — `Anyone can read admin config` policy dropped. Verified.
+- **H5** — `url-resolve` now requires a signed-in user and validates every hop against private/link-local/CGNAT targets (DNS-resolved). Verified live: unauthenticated and anon-key calls return 401.
+- **C2 (partial)** — Android workflow secrets moved to Actions secrets; literals removed from HEAD. The previously committed Developer-API key matches no active DB row (appears already dead); a fresh key must still be generated and stored as `SQUIDCLOUD_API_KEY`. **Git history still contains the old values — rotation, not scrubbing, is the remedy.**
+- **M1/M2/M3/H6(code)** — share-guessing delay; share-secret-as-password fallback removed; AI credit gates (`check_api_credits` + best-effort deduct) on `gemini-api`/`ink-ai`; passkey UV enforcement, registration proof-of-possession, legacy unbound challenges rejected; `serve-site` path-traversal segments rejected. All deployed via workflow (runs 51979339199, 51980122864).
+- **M4/M8** — PBKDF2 default raised 100k → 600k with stored-iteration sync on create and password-change; vault session derivation gains a random-salt v2 mode (provisioned on first unlock) with legacy decrypt fallback.
+- **H3 (partial)** — SWK manifests no longer persisted server-side (hash/decision retained) in web and Developer-API paths.
+- **C3 (prep)** — dual-KEK unwrap fallback shipped (`file-key`, provider vault): setting `SQUIDVEIL_MASTER_KEY` is now safe for existing wraps. <span style="color:#ca8a04"><strong>Owner action:</strong></span> set the secret in the Supabase dashboard (Edge Functions → Secrets, 64-char hex). Store-file-key already prefers it for new wraps.
+
+<span style="color:#dc2626"><strong>🔴 Remaining — owner/dashboard actions</strong></span>
+
+Service-role key rotation (dashboard) · Postgres patch upgrade (dashboard) · leaked-password protection + OTP ≤1h (Auth settings) · new `cb_` API key generation + `SQUIDCLOUD_API_KEY` Actions secret · keystore password/key rotation (needs `keytool`; new signing key breaks update trust — plan separately) · escrow wind-down for 2,457 files (client migration feature) · filename/metadata encryption envelopes (H3 architectural) · `pg_net` schema move after deployed-usage verification · migration-history export to close drift (L4) · `mcp` function source recovery into repo.
+
 <sup>1</sup> Supabase and Vercel were assessed through their MCP interfaces against the production projects (`aouqcwbdoyrccjcrhzzi`, `cloudbliss-storage`); local analysis covered commit `20307678` and the deployed bundle `13.0.106`.
