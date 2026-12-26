@@ -133,6 +133,38 @@ if (update) {
   notes.push(`fetch ratchet: ${directFetches.length} direct sites, baseline ${baseline.size}`)
 }
 
+// 5 ─ escrow must be unreachable from the client ---------------------------
+// The vault is a legacy read path. No code under src/ may invoke store-file-key
+// or write file_key_vault: a new escrow row means a key left the device.
+const ESCROW_WRITE = /(store-file-key|\bfrom\(\s*['"`]file_key_vault['"`]\s*\)\s*[\s\S]{0,40}\.(insert|upsert))/
+const escrowSites = []
+for (const file of walk('src')) {
+  const rel = relative(root, file).replace(/\\/g, '/')
+  readFileSync(file, 'utf8').split('\n').forEach((line, i) => {
+    if (line.trim().startsWith('//') || line.trim().startsWith('*')) return
+    if (ESCROW_WRITE.test(line)) escrowSites.push(`${rel}:${i + 1}`)
+  })
+}
+if (escrowSites.length) {
+  failures.push(
+    `client code can still escrow a key (refuse the upload instead):\n  ` + escrowSites.join('\n  '),
+  )
+} else {
+  notes.push('escrow: no client write paths')
+}
+
+// 6 ─ upload policy labels ------------------------------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'src/lib/e2e-upload-policy.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('upload policy: 9/9 vectors green')
+} catch (error) {
+  failures.push(`upload policy vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
 // report -------------------------------------------------------------------
 for (const note of notes) console.log(`ok   ${note}`)
 if (failures.length) {

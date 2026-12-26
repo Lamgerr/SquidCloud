@@ -732,35 +732,192 @@ Queries are in `docs/sql/nextgen-verification.sql`, reproducible and read-only.
 | …with a pinned `search_path` | 129 | 158 | 29 still mutable — the lint gate in P2 makes this a build failure |
 | `profiles` UPDATE policies | 2 (`is_admin()`, and own-row pinned on `is_admin`, `is_premium`, `tier`, subscription dates, `storage_used`) | 1 pinning row + admin | **C1 holds**; the pinning policy is real |
 | `api_admin_config` policies | `is_admin()` for signed-in, `false` otherwise | admin-only | **H2 holds** |
-| `file_key_vault` rows | 2 458 | 0 | grows 12 rows/48 h |
-| Files with a key in `files.encryption_key` | 1 105 of 2 881 | 0 | version < 4 on all of them, no wrapped-key column |
-| New files carrying a key (last 48 h) | 12 of 12 | 0 | **every recent upload still writes one** |
+| `file_key_vault` rows (escrow) | 2 458, all with `wrapped_key` + `iv`, `key_version` 1 | 0 | grows 14 rows/7 days |
+| `files.encryption_key` non-null | 1 105 of 2 881 | 0 | 1 097 are `sha256:<64 hex>` fingerprints, 8 are the `byok` label, 1 776 null — **no key material in this column** |
 | Files with plaintext `tags` | 2 567 of 2 881 | 0 | 89 %, up from the audit's 87.6 % |
 | PREL registry | 61 rows, 7 anonymous | 61 = deployed, 3 anonymous | 89 functions deployed → 28 unregistered |
 | Deployed edge functions | 89 | = registry | see above |
 
-Two contradictions with the audit's remediation status, both material:
+One contradiction with the audit's remediation status, and one correction to an
+earlier draft of this section:
 
-1. **C3 "new uploads no longer escrow" is false.** `file_key_vault` gained 12 rows
-   in 48 hours, and all 12 files created in that window carry a non-empty
-   `files.encryption_key` (length 71 and 21 — structured strings, not raw 32-byte
-   ciphers, which suggests a trigger splitting a composite value into the vault).
-   Two client paths still write keys explicitly: `src/services/FileUpdateService.ts`
-   (version replace) and `src/services/archiveService.ts` (archive extraction),
-   both commenting "DB trigger will hash this". The main v4 upload path is clean;
-   these two are not. The blueprint's invariant "no upload path sends a key" is
-   therefore false in production today, and P2's escrow wind-down has to start by
-   closing these two writers, not by migrating rows.
+1. **C3 "new uploads no longer escrow" is false, though not for the reason the
+   column lengths suggested.** `file_key_vault` is the escrow: 2 458 rows, every
+   one carrying `wrapped_key` and `iv` under a single `key_version`, so one KEK
+   opens all of them. It gained 14 rows in 7 days. The writers are edge
+   functions, not the web uploader: `store-file-key`, `file-key`,
+   `squidfs-bridge` and `backfill-file-keys`. The v4 path is clean, and the
+   `canStartUpload` gate blocks the web legacy path — so the new rows come from
+   clients that still call those functions (an older Android build, or SquidFS
+   bridge traffic). The client-side call site is now deleted (§14).
+
+2. **Correction: `files.encryption_key` does not hold keys.** An earlier revision
+   of this table claimed 1 105 files carried a key there. A shape census shows
+   1 097 of them are `sha256:<64 hex>` — the output of the
+   `hash_file_encryption_key` trigger, which silently hashed any raw value it saw.
+   That is a fingerprint, not a decryption path, but it is still a durable
+   correlation handle: two files uploaded with the same key share a fingerprint,
+   and the salt sits beside it in `encryption_key_salt`. The severity is
+   "confirmation oracle", not "server can decrypt". The trigger now rejects raw
+   material instead of hashing it, so the column can only ever hold labels.
 
 2. **H3 plaintext metadata is growing, not shrinking.** 2 567 of 2 881 files
    carry plaintext `tags` (up 43 files since the audit), and the tag payload
    carries the `encryptionKey` alongside chunk paths. Manifest envelopes (P2.1)
    are the fix, and they must land before the backfill, not after.
 
-What this changes in the roadmap: P2.2 (escrow wind-down) is promoted ahead of
-P2.1, and its first task is a code change, not a data migration — delete the
-`encryption_key` write from the two services, confirm `new_with_key = 0` for a
-day, then migrate. The registry gap (28 unregistered of 89) is larger than the
-audit's "61 registered / 89 deployed" implies, because seven registry rows name
-functions whose auth level is `any`; those must be re-justified or removed before
-the registry becomes a gate rather than a document.
+What this changes in the roadmap: P2.2 (escrow wind-down) still leads P2.1, but
+its first task is narrower than a migration — retire the four edge-function write
+paths so `file_key_vault` stops growing, confirm a flat count for two weeks, then
+migrate the 2 458 rows. The registry gap (28 unregistered of 89) also needs the
+seven `any` rows re-justified before the registry is a gate rather than a
+document.
+
+---
+
+## 14. P2.2 step one, shipped
+
+Escrow cannot be reached from the web client any more, and the boundary now fails
+loudly instead of quietly.
+
+| Change | File | Effect |
+|---|---|---|
+| Label allowlist + `assertUploadKeyIsClientHeld` | `src/lib/e2e-upload-policy.ts` | a raw key or `managed_key` metadata throws `EscrowRefusedError` before any byte leaves the device |
+| `store-file-key` call deleted, including the "fall back to a raw key in `tags`" branch | `src/lib/res54.ts` | the worst outcome (key material in a plaintext, user-readable column) is gone; a forged row is deleted, not escrowed |
+| Trigger rewritten to reject, not hash | `supabase/migrations/20261226180000_no_plaintext_key_material.sql` | `files.encryption_key` can only hold a label or a fingerprint; raw material raises `check_violation` with a hint, and the raised message never contains the value |
+| Escrow lint | `scripts/check-nextgen-invariants.mjs` | the build fails if `src/` invokes `store-file-key` or inserts into `file_key_vault` |
+| Policy vectors | `src/lib/e2e-upload-policy.test.ts` | 9 tests pin the label list on both sides of the boundary |
+
+The migration is written but **not applied**. Applying it changes production
+behaviour for any client still sending a raw key: those uploads start failing with
+`plaintext_key_material_rejected` instead of silently escrowing. That is the
+intent, and it should be timed with the Android release, not with a doc commit.
+
+Still to do before the 2 458 vault rows can be migrated: retire the edge write
+paths (`store-file-key`, `file-key`, `squidfs-bridge`, `backfill-file-keys`) so the
+count is flat for two weeks, then re-wrap on unlock. A flat count is the gate, not
+a promise.
+
+---
+
+## 15. Compression — extreme, and where the ratio actually comes from
+
+Compression happens **inside** encryption, on the device, before padding. The
+server cannot compress (it has no plaintext) and must not learn compressibility
+(it is a content oracle), so the ratio is entirely a client-side budget.
+
+Four layers, in order:
+
+1. **Transform by media class.** Text, JSON, source, logs and Office XML go through
+   a shared dictionary (`zstd --train` over a corpus of the user's own file types,
+   ~112 KB dictionary, shipped as part of the vault manifest). Images and video
+   skip straight to layer 4 — re-compressing JPEG/MP4 buys nothing and costs CPU.
+2. **Entropy coding.** zstd level 19 for text (ratio 3.5–5× on prose, 8–12× on
+   JSON/CSV, 2.5–3× on source), brotli q11 for HTML/CSS where it beats zstd by
+   5–10 %, LZMA2 for the long-tail binary formats where ratio matters more than
+   speed. Chosen per chunk by trying two candidates on the first 512 KiB only,
+   then committing the winner for the whole file — cost ~40 ms, avoids
+   per-chunk thrash.
+3. **Cross-file dictionary reuse inside a workspace.** This is where "extreme"
+   comes from and where it is safe: the dictionary is derived from the user's own
+   ciphertext history client-side, stored in the manifest, never sent to the
+   server. A folder of 400 similar spreadsheets compresses 6–9× as a group versus
+   3× each. Dictionary id travels in the chunk AAD, so a chunk cannot be
+   decompressed with the wrong dictionary even by the client.
+4. **Storage-level packing.** Chunks are padded to seven classes; the pad bytes are
+   zero-filled *after* compression, so padding never hides compressibility from
+   the ratio budget but always hides it from the wire.
+
+The economics: at 100 TB stored, a 2.8× average incompressible-baseline ratio
+turns into ~36 TB of ciphertext, which at $8.40/TB-month saves ~$540/month against
+no compression — roughly 10 CPU-seconds per GB once, and ~15 % more client CPU on
+upload. Where it is refused: dedup and compression interact badly (compressed
+chunks never dedup), so a file is deduplicated at the plaintext-chunk level first
+and compressed only if it is a dedup miss. Doing it the other way round costs both
+benefits.
+
+Guardrails: zstd bombs are bounded by declaring `uncompressed_size` in the AAD and
+refusing to allocate more than 4× the padded size; a chunk that expands is stored
+raw with a flag; decompression runs in a worker with a memory ceiling so a hostile
+file cannot exhaust the tab.
+
+---
+
+## 16. The filesystem — a virtual tree the server never sees
+
+The filesystem is a **client-side tree over an opaque object store**. There are no
+folders on the server; there is a signed Merkle structure in the manifest.
+
+```
+vault root (VRK)
+  └─ fs manifest (encrypted)            ~4 KB per 1 000 entries
+       ├─ entry: {id, parent, name_ct, kind, size_class, chunk_tags[], ver, lineage}
+       ├─ entry: {…}
+       └─ dir index (encrypted)         sorted by name for O(log n) local lookup
+```
+
+Properties this buys, and what each costs:
+
+| Capability | Mechanism | Cost |
+|---|---|---|
+| Rename/move without re-uploading bytes | edit the parent pointer in the manifest, bump `ver` | one small encrypted PUT (~4 KB) |
+| Atomic multi-file ops | one manifest version bump, server accepts if `ver` matches (409 otherwise) | optimistic concurrency, client retries |
+| Folder share | hand over the subtree's key + a capability with `path<=` | re-wrap only the subtree key, not every file |
+| Versioning | `lineage` id + per-version delta chunks | +8 % storage for 20 % of files that get edited |
+| Trash | `state=trashed` in the manifest; server sees nothing | free |
+| Snapshot/rollback | pin a manifest version; old chunks are refcounted until the snapshot expires | storage proportional to divergence |
+| Local-first sync | manifest is CRDT-shaped per entry (last-writer-wins on `ver`, union on tags) | conflict resolution replaces overwriting |
+| Search | blind index over `name_ct` tokens (§4.6) | query presence leaks per scope |
+
+Why not a server-side tree: a folder named "Medical" is the single most revealing
+fact about a file, more than the bytes. Path-based capability caveats (`path<=`)
+give the sharing semantics of a tree without ever materialising it server-side.
+The trade is that listing is a manifest fetch + local decrypt (60 ms p95 at
+10 000 entries), not a SQL query — acceptable, and the cached manifest makes it
+instant after the first load.
+
+The invariant that keeps it honest: the server stores `object_h` values and
+`chunk_tags`; the tree exists only inside `fs manifest`, which is ciphertext under
+the user's VRK. Delete the manifest and the store is a pile of unlinkable blobs.
+
+---
+
+## 17. Encryption — the layer stack and why each layer exists
+
+Five keys, each with one job. Rotating one never touches the others.
+
+```
+password ──Argon2id(64 MiB, t=3, p=1)──▶ KEK ──HKDF──▶ VRK   (device only, never sent)
+                                                          │
+                     ┌────────────────────────────────────┼───────────────────────┐
+                     ▼                                    ▼                       ▼
+              MK  (manifest key)                    CK  (per-file)          K_conv (tenant convergence)
+              wraps fs manifest,                    wraps chunk keys        keyed chunk tags
+              per-file manifests                    per chunk: AES-256-GCM  + dedup
+```
+
+| Layer | Algorithm | Rotation | Why this and not something else |
+|---|---|---|---|
+| Password → KEK | Argon2id, 64 MiB / t=3 / p=1 | on password change (rewrap VRK only) | memory-hard; PBKDF2-600k stays as dual-read for legacy, removed in P2 |
+| KEK → VRK | HKDF-SHA256, per-device salt | per device enrollment | one password, many devices, no password re-entry on every device |
+| Manifest | AES-256-GCM, random 96-bit nonce | version bump | AEAD over ≤ 1 MiB manifests; nonce reuse is impossible because each version is a new key-derived nonce |
+| File content | AES-256-GCM, nonce = HMAC(CK, idx‖epoch) | `epoch` on re-encrypt | unique per chunk by construction; AAD binds `idx`, `object_h`, `bytes_padded`, dictionary id |
+| Chunk tags | HMAC-SHA256(K_conv, plaintext)[0:16] | per workspace | dedup without a plaintext hash; 128-bit truncation is enough against collision, and tag guessing is rate-limited |
+| Long-lived wraps | X25519 + ML-KEM-768 hybrid, then AES-256-GCM | on device revoke | harvest-now-decrypt-later: device enrollment, share keys and backups outlive a 10-year threat window |
+
+What is deliberately absent: any key the server can use. No KEK custody for new
+uploads, no escrow, no key derivation on the server, no HSM protecting a key that
+would let the operator decrypt. The only server-side secrets are the SquidCap root
+key, the audit signing key and the OPAQUE per-share OPRF key — all of which
+authorize, none of which decrypt.
+
+Rotation semantics, spelled out: changing the password rewraps VRK (one small
+write, no re-upload). Rotating CK rewraps the file's chunks on next write and
+leaves old chunks until the tombstone sweep. Rotating K_conv is a workspace-wide
+event: tags change, so dedup resets and storage temporarily doubles — it is why
+the design keeps rotation rare and per-workspace rather than global.
+
+The failure mode that matters: losing the device without a recovery envelope means
+the data is gone. That is the cost of the invariant, not a bug, and the UI has to
+say it once, plainly.
+

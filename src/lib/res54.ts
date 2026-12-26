@@ -1,4 +1,10 @@
-import { isLegacyManagedUpload, V4_KEY_LABEL, canStartUpload } from './e2e-upload-policy';
+import {
+  isLegacyManagedUpload,
+  V4_KEY_LABEL,
+  canStartUpload,
+  assertUploadKeyIsClientHeld,
+  EscrowRefusedError,
+} from './e2e-upload-policy';
 import { setPendingV4Meta, takePendingV4Meta, decryptV4File, decryptV4Prefix, isV4Sealed, type V4UploadMeta } from './e2e-v4-upload';
 import { supabase } from "@/integrations/supabase/client";
 import { decryptData, generateEncryptionKey, detectEncryptionVersion } from "./encryption";
@@ -690,6 +696,9 @@ export const uploadFileWithRes54 = async (
   const { encryptionKey } = pendingV4
     ? { encryptionKey: V4_KEY_LABEL }
     : await resolveUploadEncryptionKey(file, user.id, byokPolicy.enabled, totalChunks);
+  // Refuse before chunking: the assertion below (post-encryption) is a second
+  // line of defence, but a caller that would escrow must never reach the wire.
+  assertUploadKeyIsClientHeld({ encryptionKey });
 
   if (useStreamingUpload) {
     const chunkMetadata: ChunkMetadata[] = [];
@@ -788,6 +797,7 @@ export const uploadFileWithRes54 = async (
   
   progressCallback?.(90, 'finalizing');
   
+  assertUploadKeyIsClientHeld({ encryptionKey: metadata.encryptionKey });
   const isVaultManagedUpload = isLegacyManagedUpload(metadata);
   const isV4Upload = metadata.encryptionKey === V4_KEY_LABEL;
   const rawUploadKey = isVaultManagedUpload ? metadata.encryptionKey : null;
@@ -843,24 +853,11 @@ export const uploadFileWithRes54 = async (
   }
 
   if (rawUploadKey && createdFile?.id) {
-    try {
-      const { data: { session } } = await supabase.auth.getSession();
-      const { error: storeError } = await supabase.functions.invoke('store-file-key', { // e2e-invariant-allow: legacy managed path only; new uploads are gated by canStartUpload
-        headers: { Authorization: `Bearer ${session?.access_token}` },
-        body: { fileId: createdFile.id, key: rawUploadKey },
-      });
-      if (storeError) throw storeError;
-    } catch (storeFail) {
-      console.warn('[res54] store-file-key failed; falling back to legacy tags key', createdFile.id, storeFail);
-      const legacyMetadata = JSON.stringify({
-        ...metadata,
-        encryptionKey: rawUploadKey,
-        chunks: metadata.chunks.map(chunk => ({ ...chunk, repo: chunk.repo, path: chunk.path }))
-      });
-      await supabase.from('files')
-        .update({ tags: [legacyMetadata], encryption_key: rawUploadKey })
-        .eq('id', createdFile.id);
-    }
+    // No path hands a file key to the server any more. The legacy managed path
+    // is refused earlier by assertUploadKeyIsClientHeld; reaching here means a
+    // caller forged metadata, so the row is destroyed rather than escrowed.
+    await supabase.from('files').delete().eq('id', createdFile.id);
+    throw new EscrowRefusedError();
   }
   
   progressCallback?.(100, 'complete');
