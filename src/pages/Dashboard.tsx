@@ -17,12 +17,13 @@ import { entryFromRow } from '@/lib/meta/rows';
 import type { SealedSession } from '@/lib/meta/client';
 import { sharedManifestStore } from '@/lib/squid-v5/manifest-store.ts';
 import { getV4Master } from '@/lib/e2e-v4-session';
+import { readV4Meta } from '@/lib/e2e-v4-preview';
 import { zkDecryptDownload, requireVaultUnlocked } from '@/lib/zk-mode';
 import VaultUnlockFor from '@/components/VaultUnlockFor';
 import VaultUnlockDialog from '@/components/VaultUnlockDialog';
 import VaultSetupDialog from '@/components/VaultSetupDialog';
 import { getVaultMeta } from '@/lib/vault-state';
-import { isVaultUnlocked } from '@/lib/zk-vault-session';
+import { isVaultUnlocked, getVaultFileMeta } from '@/lib/zk-vault-session';
 import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/hooks/use-toast';
 import { useIsMobile } from '@/hooks/use-mobile';
@@ -289,6 +290,9 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   const [previewFile, setPreviewFile]   = useState<FileItemType | null>(null);
 
   const [vaultUnlockFor, setVaultUnlockFor] = useState<{ id: string; name: string; blob: Blob; taskId?: string } | null>(null);
+  /* A download that stopped at the vault gate, resumed once the vault opens. */
+  const pendingVaultDownload = useRef<FileItemType | null>(null);
+  const downloadFileRef = useRef<(f: FileItemType) => void>(() => {});
   const [vaultUploadQueue, setVaultUploadQueue] = useState<Array<{ file: File; folder: string }>>([]);
   const [vaultUploadOpen, setVaultUploadOpen] = useState(false);
   const [vaultSetupOpen, setVaultSetupOpen] = useState(false);
@@ -1079,9 +1083,16 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
     window.addEventListener('squidcloud:vault-unlock-required', onNeedUnlock);
     const onPreviewUnlock = () => setVaultPreviewOpen(true);
     window.addEventListener('squidcloud:vault-unlock-for-file', onPreviewUnlock);
+    const onVaultOpened = () => {
+      const pending = pendingVaultDownload.current;
+      pendingVaultDownload.current = null;
+      if (pending) downloadFileRef.current(pending);
+    };
+    window.addEventListener('squidcloud:vault-unlocked-for-file', onVaultOpened);
     return () => {
       window.removeEventListener('squidcloud:vault-unlock-required', onNeedUnlock);
       window.removeEventListener('squidcloud:vault-unlock-for-file', onPreviewUnlock);
+      window.removeEventListener('squidcloud:vault-unlocked-for-file', onVaultOpened);
     };
   }, []);
 
@@ -1104,6 +1115,19 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
 
   const handleFileDownload = useCallback(async (file: FileItemType) => {
     haptics.medium();
+    /* Ask for the vault before fetching bytes. The gate used to run after the
+       whole download, so a locked vault only ever showed the provider's error
+       (missing chunk index, 403) and never the password prompt. */
+    const v4Sealed = !!readV4Meta(file);
+    const sealed = v4Sealed || !!(await getVaultFileMeta(file.id).catch(() => null));
+    if (sealed && (v4Sealed ? !getV4Master() : !isVaultUnlocked())) {
+      pendingVaultDownload.current = file;
+      window.dispatchEvent(new CustomEvent('squidcloud:vault-unlock-for-file', {
+        detail: { reason: 'Unlock your vault to download this file.', fileId: file.id },
+      }));
+      toast({ title: 'Unlock your vault', description: 'Unlock the vault to download this file.' });
+      return;
+    }
     const taskId = `download_${file.id}_${Date.now()}`;
     backgroundDownloadService.startTask({
       id: taskId,
@@ -1136,6 +1160,8 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
       toast({ title: 'Download failed', description: e.message, variant: 'destructive' });
     }
   }, [toast, saveDecrypted]);
+
+  useEffect(() => { downloadFileRef.current = handleFileDownload; }, [handleFileDownload]);
 
   const handleFileDelete = useCallback(async (file: FileItemType) => {
     haptics.heavy();
@@ -2161,6 +2187,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
                   onNotes={handleOpenNotes}
                   onEmbed={handleOpenEmbed}
                   onViewInfo={handleViewInfo}
+                  currentUserId={user?.id}
                 />
               )}
 

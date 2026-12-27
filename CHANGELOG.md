@@ -7,6 +7,24 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), section
 being `Added`, `Changed`, `Fixed` and `Security`. Older releases (13.0.119 and
 below) are catalogued on the patch notes page.
 
+## [14.0.37] - 2026-12-27
+
+### Fixed
+
+- A locked vault now asks for the password before it touches storage. Preview
+  and download both fetched the file first and only checked the vault after
+  the bytes arrived, so a locked vault surfaced whatever the provider said
+  ("missing chunk index", a 403) and never showed the unlock prompt.
+- The preview's identity bar reserves its strip for viewers that ship their own
+  top bar — PDF tools, the text and markdown editor, the video player and the
+  EPUB reader — instead of drawing over them.
+
+### Changed
+
+- File and folder action menus read the row they were opened on: an already
+  shared file offers "Manage sharing…" with its state, and Move/Delete are
+  only offered for files this account owns.
+
 ## [14.0.35] - 2026-12-27
 
 ### Changed

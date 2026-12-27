@@ -59,6 +59,9 @@ const PREVIEW_CSS = `${GRAIN_CSS}
 .pv-stage { position: relative; flex: 1; min-height: 0; min-width: 0; overflow: hidden; background: var(--sa-bg, #0c0d09); }
 /* No viewer may push the frame wider or taller than the stage. */
 .pv-stage > * { max-width: 100%; max-height: 100%; }
+/* Viewers that ship their own top bar (PDF, editor, player, reader) get the
+   strip below the identity bar instead of sharing it, so the two never stack. */
+.pv-stage[data-reserve-top] { padding-top: 54px; }
 .pv-chrome { position: absolute; inset: 0; z-index: 80; pointer-events: none; }
 
 /* The dock is the only hit-target: when submerged just its visible sliver catches the pointer,
@@ -83,6 +86,8 @@ const PREVIEW_CSS = `${GRAIN_CSS}
   padding: 12px 14px 30px;
   background: linear-gradient(180deg, rgba(8,9,8,.92) 0%, rgba(8,9,8,.72) 46%, transparent 100%);
 }
+.pv-chrome[data-solid-top] .pv-top { padding-bottom: 12px; border-bottom: 1px solid var(--pv-line);
+  background: rgba(8,9,8,.94); }
 .pv-top-l { display: flex; align-items: center; gap: 10px; min-width: 0; flex: 1 1 auto; }
 .pv-top-ico { display: flex; align-items: center; justify-content: center; width: 30px; height: 30px;
   flex: none; border-radius: 9px; border: 1px solid var(--pv-line);
@@ -242,21 +247,30 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
     if (kind === 'video' && file?.encrypted && file?.storage_path === 'res54_distributed') {
       setBlobUrl('virtual-hls-stream'); setLoading(false); return;
     }
-    if (kind === 'model') { setLoading(false); return; }
+    const isModel = kind === 'model';
+    if (isModel) { setLoading(false); return; }
     setLoading(true); setError(null);
     /* Vault-sealed files must be decrypted before any viewer sees them. */
     const vaultLocked = (message: string) => Object.assign(new Error(message), { vaultLocked: true });
-    const sealVaultBlob = async (b: Blob): Promise<Blob | null> => {
-      const meta = await getVaultFileMeta(file.id);
-      if (!meta) return b;
-      if (!isVaultUnlocked()) { requestVaultUnlock(); setLoading(false); return null; }
-      const { data: { user } } = await supabase.auth.getUser();
-      const plain = await decryptVaultBytes(
-        await b.arrayBuffer(), user?.id || file.user_id || '', meta.salt, meta.iv,
-      );
-      return new Blob([plain], { type: file.type || 'application/octet-stream' });
-    };
     (async () => {
+      /* Ask for the password before fetching bytes: the gate used to run only
+         after a successful download, so a locked vault surfaced whatever
+         download error came first (missing chunk index, provider 403) and
+         never prompted. */
+      const sealMeta = await getVaultFileMeta(file.id).catch(() => null);
+      if (sealMeta && !isVaultUnlocked()) {
+        requestVaultUnlock();
+        throw vaultLocked('Unlock your vault to view this file');
+      }
+      const sealVaultBlob = async (b: Blob): Promise<Blob | null> => {
+        if (!sealMeta) return b;
+        if (!isVaultUnlocked()) { requestVaultUnlock(); setLoading(false); return null; }
+        const { data: { user } } = await supabase.auth.getUser();
+        const plain = await decryptVaultBytes(
+          await b.arrayBuffer(), user?.id || file.user_id || '', sealMeta.salt, sealMeta.iv,
+        );
+        return new Blob([plain], { type: file.type || 'application/octet-stream' });
+      };
       try {
         // New v4 files: decrypt only the frames covered by the first chunks.
         // No full download, no legacy vault metadata lookup.
@@ -299,7 +313,7 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
                   // Only the model loader needs an app-origin object URL.
                   // Every rendered preview kind receives the Blob directly and
                   // creates its object URL inside a sealed frame.
-                  return kind === 'model' ? URL.createObjectURL(out) : null;
+                  return isModel ? URL.createObjectURL(out) : null;
                 });
                 setDecodedBlob(out);
               }).catch(() => {});
@@ -314,7 +328,7 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
 
         setBlobUrl(prev => {
           if (prev && prev !== 'virtual-hls-stream') URL.revokeObjectURL(prev);
-          return kind === 'model' ? URL.createObjectURL(finalBlob) : null;
+          return isModel ? URL.createObjectURL(finalBlob) : null;
         });
         setDecodedBlob(finalBlob); setLoading(false);
       } catch (e: any) {
@@ -324,14 +338,14 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
            the whole file once before telling the user anything. A locked vault
            is not that: the full download cannot decrypt it either, and asking
            it for one raises a BYOK prompt that cannot succeed. */
-        if (!needsVault && kind !== 'model' && loadGen.current === gen) {
+        if (!needsVault && !isModel && loadGen.current === gen) {
           try {
             const full = await smartDownload(file.id, { reason: 'preview-fallback', fileName: file.name, shareId });
             const sealed = await sealVaultBlob(full);
             if (sealed && loadGen.current === gen) {
               setBlobUrl(prev => {
                 if (prev && prev !== 'virtual-hls-stream') URL.revokeObjectURL(prev);
-                return kind === 'model' ? URL.createObjectURL(sealed) : null;
+                return isModel ? URL.createObjectURL(sealed) : null;
               });
               setDecodedBlob(sealed); setError(null); setLoading(false);
               return;
@@ -351,13 +365,26 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
   const handleDownload = useCallback(async () => {
     if (onDownload) { onDownload(); return; }
     try {
-      const blob = v4PreviewRef.current
+      const v4 = v4PreviewRef.current;
+      const havePlaintext = !!decodedBlob && !v4;
+      /* Ask for the vault before fetching bytes: a locked vault used to download
+         first, fail on whatever the provider said, and never prompt. */
+      if (!havePlaintext) {
+        const sealed = v4 ? !!readV4Meta(file) : !!(await getVaultFileMeta(file.id).catch(() => null));
+        const locked = v4 ? !hasV4Master() : sealed && !isVaultUnlocked();
+        if (sealed && locked) {
+          requestVaultUnlock();
+          toast({ title: 'Unlock your vault', description: 'Unlock the vault to download this file.' });
+          return;
+        }
+      }
+      const blob = v4
         ? await smartDownload(file.id, { reason: 'download', fileName: file.name, shareId })
         : decodedBlob || await smartDownload(file.id, { reason: 'download', fileName: file.name, shareId });
       // If this is a client-encrypted vault file, decryptedBlob already holds
       // plaintext from the load path; only decrypt here when not already loaded.
       let out = blob;
-      if (!decodedBlob || v4PreviewRef.current) {
+      if (!havePlaintext) {
         const m = await getVaultFileMeta(file.id);
         if (m) {
           if (!isVaultUnlocked()) {
@@ -385,6 +412,10 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
   }, [onShare, file?.id, onShareChange, toast]);
 
   if (!file) return null;
+
+  /* Viewers that render their own top bar: PDF tools, the editor, the player and
+     the reader. The preview bar reserves that strip for them. */
+  const ownTopBar = kind === 'video' || kind === 'pdf' || kind === 'text' || kind === 'markdown' || kind === 'epub';
 
   const renderBody = () => {
     // Fail closed: only the 3D loader may hold an app-origin object URL.
@@ -447,11 +478,11 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
         <style>{PREVIEW_CSS}</style>
         <DialogPrimitive.Title className="sr-only">Preview {file.name}</DialogPrimitive.Title>
         <DialogPrimitive.Description className="sr-only">Full-screen file preview.</DialogPrimitive.Description>
-        <motion.div className="pv-stage" initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SPRING}>
+        <motion.div className="pv-stage" data-reserve-top={ownTopBar || undefined} initial={reduce ? false : { opacity: 0, scale: 0.985 }} animate={{ opacity: 1, scale: 1 }} transition={SPRING}>
           {renderBody()}
         </motion.div>
 
-        <div className="pv-chrome">
+        <div className="pv-chrome" data-solid-top={ownTopBar || undefined}>
           <div className="pv-top">
             <div className="pv-top-l">
               <span className="pv-top-ico" aria-hidden="true"><FileText size={15} /></span>

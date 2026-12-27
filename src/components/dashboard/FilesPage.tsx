@@ -60,6 +60,9 @@ export interface FilesPageProps {
   onNotes?: (f: FileItemType) => void;
   onEmbed?: (f: FileItemType) => void;
   onViewInfo: (f: FileItemType) => void;
+  /** Owner of the rows on screen; actions that change them are hidden for files
+      shared with this account. */
+  currentUserId?: string;
 }
 
 const BATCH = 48;
@@ -119,6 +122,7 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
     onFolderDelete, onFolderMove, onFolderShare, onRefresh,
     selectionMode, selectedFiles, onToggleSelection, onToggleSelect, onSelectAll,
     onCreateFolder, onUpload, onClearSearch, onNotes, onEmbed, onViewInfo,
+    currentUserId,
   } = p;
 
   const list = viewMode === 'list';
@@ -157,6 +161,12 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
   /* ── Menus ───────────────────────────────────────────── */
   const fileMenu = (file: FileItemType, point: { x: number; y: number; pointer: boolean }) => {
     const when = whenOf(file.created_at).rel;
+    /* The menu reads the row it was opened on: a shared file offers its sharing
+       state instead of a bare "Share…", and only the owner gets the actions
+       that move or delete the object. */
+    const isShared = !!file.shared || !!file.is_public;
+    const owned = !currentUserId || !file.user_id || file.user_id === currentUserId;
+    const selected = selectedFiles.has(file.id);
     setMenu({
       ...point,
       id: file.id,
@@ -165,18 +175,20 @@ export const FilesPage: React.FC<FilesPageProps> = (p) => {
         { label: 'Open', icon: Ico(Eye), hint: '↵', run: () => onFileClick(file) },
         { label: 'Open in CbCode', icon: Ico(Code2), run: () => onOpenFileInCbCode(file) },
         { label: 'Download', icon: Ico(Download), hint: '⌘D', run: () => onFileDownload(file), divider: true },
-        { label: 'Share…', icon: Ico(Share2), run: () => onFileShare(file) },
-        { label: 'Move to…', icon: Ico(FolderInput), run: () => onFileMoveToFolder(file) },
+        isShared
+          ? { label: 'Manage sharing…', icon: Ico(Share2), hint: file.is_public ? 'Public' : 'Shared', run: () => onFileShare(file) }
+          : { label: 'Share…', icon: Ico(Share2), run: () => onFileShare(file) },
+        ...(owned ? [{ label: 'Move to…', icon: Ico(FolderInput), run: () => onFileMoveToFolder(file) }] : []),
         { label: 'Get Info', icon: Ico(Info), hint: '⌘I', run: () => onViewInfo(file), divider: true },
         ...(onNotes ? [{ label: 'Notes', icon: Ico(MessageSquare), run: () => onNotes(file) }] : []),
         ...(onEmbed ? [{ label: 'Embed…', icon: Ico(Code), run: () => onEmbed(file) }] : []),
         {
-          label: selectedFiles.has(file.id) ? 'Deselect' : 'Select',
-          icon: Ico(selectedFiles.has(file.id) ? CheckSquare : Square),
+          label: selected ? 'Deselect' : 'Select',
+          icon: Ico(selected ? CheckSquare : Square),
           hint: '⌘ Click',
           run: () => onToggleSelect(file.id),
         },
-        { label: 'Move to Trash', icon: Ico(Trash2), hint: '⌫', tone: 'danger' as const, run: () => onFileDelete(file), divider: true },
+        ...(owned ? [{ label: 'Move to Trash', icon: Ico(Trash2), hint: '⌫', tone: 'danger' as const, run: () => onFileDelete(file), divider: true }] : []),
       ] as MenuItem[],
     });
   };
