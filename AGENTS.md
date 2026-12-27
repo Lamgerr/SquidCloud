@@ -430,6 +430,17 @@ utilities to the monochrome tokens, and turn their buttons into pills.
 Components that need to know (ApiKeyManagement, WebhookManager) take an
 `embedded` prop so the page owns the section header.
 
+The mock holds signal and v4-sealed fixtures (`src/dev/mock-supabase.ts`), so
+the Signals bell/page and the vault-locked preview path can be checked without
+a session.
+
+Preview prompts: the dashboard owns the one vault dialog. The preview modal
+asks for it with a `squidcloud:vault-unlock-for-file` event, once per load
+(guarded by `requestVaultUnlock`), and must not render its own copy or fall back
+to a full download while the vault is locked — `downloadFileWithRes54` cannot
+decrypt a vault-sealed file, so that fallback only raises a BYOK prompt that
+cannot succeed.
+
 Previewing without a session: use the committed harness, not a scratch entry
 file. `npx vite --config vite.harness.config.mts` serves `harness.html` on
 `:12002`; it aliases Supabase and `AuthContext` to `src/dev/mock-*.tsx` and
