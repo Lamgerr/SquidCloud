@@ -45,6 +45,7 @@
 | `devices` | CLI | Developer | Hosted API hosts and authorized CLI devices |
 | `migration` | Import | Developer | Cloud/archive import job, start and progress |
 | `preferences` | General | System | Billing notifications, running build, session |
+| `updates` | Updates | System | Newest release read from `CHANGELOG.md`, older entries expandable |
 
 ---
 

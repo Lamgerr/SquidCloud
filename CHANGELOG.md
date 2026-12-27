@@ -1,0 +1,58 @@
+# Changelog
+
+Every shipped release, newest first. The in-app "What's new" dialog renders the
+top entry from this file, so a release is announced by adding it here.
+
+Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), sections
+being `Added`, `Changed`, `Fixed` and `Security`. Older releases (13.0.119 and
+below) are catalogued on the patch notes page.
+
+## [13.0.128] - 2026-12-27
+
+### Added
+
+- Account settings gains an **Updates** section: the newest release, and older
+  ones you can open in place.
+- Release notes support markdown — headings, lists, inline code and links all
+  render instead of showing as raw text.
+
+### Changed
+
+- The "What's new" dialog is rebuilt around this changelog. A version pill, a
+  relative date and a scrollable body replace the fixed heading and hardcoded
+  four-line list, and it now opens only when a release is newer than the one
+  you last saw.
+
+## [13.0.127] - 2026-12-27
+
+### Fixed
+
+- The dashboard no longer opens blank. A hook dependency array read `user`
+  before that value was declared, which threw at mount; the page now renders.
+- Release notes for this build are read from this file instead of a hardcoded
+  list, so the dialog and the shipped version can no longer disagree.
+
+### Changed
+
+- CI fails on any "used before declaration" type error. The old typecheck ran
+  against a solution tsconfig that covered zero files, so nothing was checked.
+
+## [13.0.125] - 2026-12-27
+
+### Changed
+
+- Region checks now answer from one server-side evaluator. Signup applies the
+  allowlist and refuses an unlisted country; an open session honours explicit
+  blocks only, so an existing user is never locked out by a country that the
+  allowlist has simply not listed yet.
+- File names are sealed client-side into an encrypted index that the dashboard
+  prefers over stored row names, falling back when the index cannot be opened.
+
+### Security
+
+- Removed the master-key fallback derived from the service role key across the
+  vault paths. The migration tool keeps it; everything else now requires the
+  wrapping key, so the service role alone no longer opens file keys.
+- Upload policy is scoped to the caller's own folder, `encrypted_keys` is no
+  longer publicly readable, and realtime carries only the tables the app uses.
+- New invariant: no function callable by an anonymous client may write.

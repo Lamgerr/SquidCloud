@@ -18,12 +18,13 @@ import { biometricAuthService } from '@/services/biometricAuthService';
 import { BYOKSettingsCard, SDESettingsCard } from '@/components/encryption';
 import ApiKeyManagement from '@/components/ApiKeyManagement';
 import CliDevicesSection from '@/components/settings/CliDevicesSection';
+import UpdatesSection from '@/components/settings/UpdatesSection';
 import { WebhookManager } from '@/components/WebhookManager';
 import {
   User, Key, Shield, ShieldAlert, Fingerprint,
   Plus, Lock, Settings, Trash2, Calendar, Code,
   FolderOpen, FileArchive, RefreshCw, Crown,
-  Repeat, Book, LogOut, Smartphone, Bell, Info,
+  Repeat, Book, LogOut, Smartphone, Bell, Info, Sparkles,
 } from '@/lib/icon-map';
 import { swkFetchNotices, swkAppealCase, SwkNotice } from '@/lib/swk-manifest';
 import {
@@ -807,6 +808,7 @@ const SETTINGS_CATEGORIES = [
   { id: 'devices', label: 'CLI', icon: Smartphone, blurb: 'Machines signed in to your account.' },
   { id: 'migration', label: 'Import', icon: FileArchive, blurb: 'Bring files over from another provider.' },
   { id: 'preferences', label: 'General', icon: Settings, blurb: 'Notifications, this build and your session.' },
+  { id: 'updates', label: 'Updates', icon: Sparkles, blurb: 'What shipped, newest first.' },
 ] as const;
 
 type SettingsCategory = typeof SETTINGS_CATEGORIES[number]['id'];
@@ -814,7 +816,7 @@ type SettingsCategory = typeof SETTINGS_CATEGORIES[number]['id'];
 const SETTINGS_GROUPS: { label: string; ids: SettingsCategory[] }[] = [
   { label: 'Account', ids: ['profile', 'security', 'plans', 'byok'] },
   { label: 'Developer', ids: ['developer', 'webhooks', 'devices', 'migration'] },
-  { label: 'System', ids: ['preferences'] },
+  { label: 'System', ids: ['preferences', 'updates'] },
 ];
 const SECTION_IDS: SettingsCategory[] = SETTINGS_CATEGORIES.map((c) => c.id);
 
@@ -2165,6 +2167,7 @@ const AccountSettings = () => {
         />
       </div>
     ),
+    updates: () => <UpdatesSection />,
     developer: renderDeveloperSection,
     webhooks: renderWebhooksSection,
     devices: () => (

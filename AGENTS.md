@@ -482,3 +482,22 @@ throws `Cannot access 'x' before initialization` at mount, leaving a blank page.
 `check-nextgen-invariants.mjs`. Always render the page before claiming a UI fix:
 `npx vite --config vite.harness.config.mts` serves `harness.html` with mocked
 auth, and `?route=/dashboard&still` mounts the real dashboard.
+
+## Release notes
+
+`CHANGELOG.md` at the repo root is the only release list. Adding an entry ships it:
+
+- the "What's new" dialog announces the newest entry (`src/components/UpdateAnnouncement.tsx`)
+- Account settings -> Updates lists the newest entry and older ones (`src/components/settings/UpdatesSection.tsx`)
+
+Both import the file with `?raw` at build time and parse it with `src/lib/changelog.ts`,
+covered by `node --experimental-strip-types --test src/lib/changelog.test.ts`. The dialog
+opens only when the newest entry is newer than `sqc-changelog-seen-version` in
+localStorage, so add the entry and bump the patch version together.
+
+### The dev harness does not emit arbitrary colour utilities
+
+Under `vite --config vite.harness.config.mts`, `bg-[#e8e7e1]`-style classes are missing
+from the served stylesheet and buttons lose their fill; production builds do generate
+them. Set colour inline anywhere the harness must look right (the dialog's primary button
+does), and do not chase this by editing the Tailwind config.
