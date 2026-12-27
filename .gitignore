@@ -36,3 +36,11 @@ dist
 
 # agent scratch (screenshots, recordings)
 .agent_tmp/
+
+# Native (KMP) build output
+native/**/.gradle/
+native/**/build/
+native/iosApp/Pods/
+native/iosApp/*.xcworkspace/xcuserdata/
+native/local.properties
+packages/squid-core/dist/

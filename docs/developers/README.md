@@ -15,6 +15,7 @@ If you read nothing else before your first change, read [rules of engagement](#r
 | [ENCRYPTION.md](./ENCRYPTION.md) | You are touching uploads, keys, the vault or share links |
 | [TESTING.md](./TESTING.md) | Before you open a pull request |
 | [RELEASE.md](./RELEASE.md) | You are shipping to production |
+| [NATIVE.md](./NATIVE.md) | You are touching the Android/iOS apps (KMP + Compose, TS-core bridge) |
 
 Longer background, written for particular decisions rather than for onboarding:
 

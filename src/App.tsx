@@ -20,12 +20,7 @@ import MaintenanceBanner from "@/components/MaintenanceBanner";
 import ServiceWorkerManager from "@/utils/serviceWorkerManager";
 import { SignalsBridge } from "@/components/SignalsBridge";
 import { useEffect, lazy, Suspense, type ReactNode } from "react";
-import { App as CapacitorApp } from "@capacitor/app";
-import { initMobileApp, isNativePlatform } from "@/utils/mobile";
 import Index from "./pages/Index";
-import { supabase } from "@/integrations/supabase/client";
-import { resolveRouteFromDeepLink } from "@/lib/appLinks";
-import { useSharedUpload } from "@/shared/useSharedUpload";
 import { AnimatePresence, motion } from "framer-motion";
 import { useAnimationConfig } from "@/hooks/use-animation-config";
 import { KeyboardShortcutsProvider, KeyboardShortcutsOverlay } from "@/components/KeyboardShortcuts";
@@ -34,6 +29,7 @@ import BlackoutOverlay from "@/components/BlackoutOverlay";
 const queryClient = new QueryClient();
 
 const Auth = lazy(() => import("./pages/Auth"));
+const PasskeyPage = lazy(() => import("./pages/PasskeyPage"));
 const OAuthCallback = lazy(() => import("./pages/OAuthCallback"));
 const ImportOAuthCallback = lazy(() => import("./pages/ImportOAuthCallback"));
 const Dashboard = lazy(() => import("./pages/Dashboard"));
@@ -105,100 +101,15 @@ const AnimatedRoute = ({ children }: { children: ReactNode }) => {
   );
 };
 
-const NativeMobileBridge = () => {
-  const { refreshSession } = useAuth();
-  const navigate = useNavigate();
-  const location = useLocation();
-  useSharedUpload();
-
-  useEffect(() => {
-    if (!isNativePlatform()) return;
-
-    const listenerPromise = CapacitorApp.addListener('appUrlOpen', async ({ url }) => {
-      if (!url) return;
-
-      console.log('[NativeMobileBridge] Deep link received:', url);
-
-      const route = resolveRouteFromDeepLink(url);
-      if (!route) {
-        console.warn('[NativeMobileBridge] Could not resolve route from deep link');
-        return;
-      }
-
-      try {
-        const parsed = new URL(url);
-
-        // Handle OAuth PKCE flow with authorization code
-        const code = parsed.searchParams.get('code');
-        if (code) {
-          console.log('[NativeMobileBridge] OAuth code detected, exchanging for session');
-          const { data, error } = await supabase.auth.exchangeCodeForSession(code);
-          if (error) {
-            console.error('[NativeMobileBridge] Code exchange error:', error);
-            throw error;
-          }
-          if (data.session) {
-            console.log('[NativeMobileBridge] Session established successfully');
-            // Removed redundant refreshSession() to prevent lock contention
-            navigate('/dashboard', { replace: true });
-            return;
-          }
-        }
-
-        // Handle Supabase implicit flow (legacy - tokens in hash)
-        if (parsed.hash && parsed.hash.includes('access_token')) {
-          console.log('[NativeMobileBridge] Hash-based tokens detected');
-          const hashParams = new URLSearchParams(parsed.hash.substring(1));
-          const access_token = hashParams.get('access_token');
-          const refresh_token = hashParams.get('refresh_token');
-
-          if (access_token && refresh_token) {
-            console.log('[NativeMobileBridge] Setting session from hash tokens');
-            await supabase.auth.setSession({
-              access_token,
-              refresh_token,
-            });
-            // Removed redundant refreshSession() to prevent lock contention
-            navigate('/dashboard', { replace: true });
-            return;
-          }
-        }
-
-        // Check for OAuth error in URL
-        const oauthError = parsed.searchParams.get('error');
-        if (oauthError) {
-          console.error('[NativeMobileBridge] OAuth error:', oauthError, parsed.searchParams.get('error_description'));
-          navigate('/auth?error=' + encodeURIComponent(oauthError), { replace: true });
-          return;
-        }
-
-        // Only navigate if it's safe to do so
-        if (route !== location.pathname + location.search + location.hash) {
-          console.log('[NativeMobileBridge] Navigating to:', route);
-          navigate(route, { replace: true });
-        }
-      } catch (error) {
-        console.error('[NativeMobileBridge] Deep link auth handling failed:', error);
-        navigate('/auth?error=auth_failed', { replace: true });
-      }
-    });
-
-    return () => {
-      listenerPromise
-        .then((listener) => listener.remove())
-        .catch(() => {
-          // ignore
-        });
-    };
-  }, [location.hash, location.pathname, location.search, navigate, refreshSession]);
-
-  return (
-    <>
-      <MobileUploadNotification />
-      <MobileDownloadNotification />
-    </>
-  );
-};
+// Transfer notifications only. Deep links and share-intents are handled by
+// the native shells in `native/`; on the web, OAuth returns through the
+// /oauth/callback route and Supabase's own session detection.
+const TransferNotifications = () => (
+  <>
+    <MobileUploadNotification />
+    <MobileDownloadNotification />
+  </>
+);
 
 const AppContent = () => {
   const location = useLocation();
@@ -213,7 +124,7 @@ const AppContent = () => {
   // First path segment allow-list: anything else falls through to the
   // catch-all 404 route, which renders chromeless (no global header).
   const KNOWN_FIRST_SEGMENTS = new Set([
-    '', 'auth', 'oauth', 'github', 'dashboard', 'notes', 'manage', 'profile',
+    '', 'auth', 'passkey', 'oauth', 'github', 'dashboard', 'notes', 'manage', 'profile',
     'settings', 'analytics', 'security', 'signals', 'storage', 'scripts',
     'developer-api', 'webhooks', 'extensions', 'cc', 'cbcode', 'cb', 's',
     'share', 'file', 'r', 'workspace', 'onboarding', 'repo', 'terms',
@@ -225,7 +136,7 @@ const AppContent = () => {
   // Pages with their own in-page TopBar (squid-app workbench layer) render
   // their own nav — the global MainHeader is deprecated there to avoid
   // double stacked navbars.
-  const noHeaderExact = ['/', '/auth', '/dashboard', '/onboarding', '/pricing', '/developer-api', '/settings/account', '/checkout'];
+  const noHeaderExact = ['/', '/auth', '/passkey', '/dashboard', '/onboarding', '/pricing', '/developer-api', '/settings/account', '/checkout'];
   const noHeaderPrefix = ['/cb/pdf/viewer', '/scripts', '/help/docs'];
   const showHeader = !isNotFound && !(
     noHeaderExact.some(path => path === location.pathname) ||
@@ -245,11 +156,12 @@ const AppContent = () => {
             {showHeader && <MainHeader />}
             <Toaster />
             <SignalsBridge />
-            <NativeMobileBridge />
+            <TransferNotifications />
             <AnimatePresence mode="wait" initial={false}>
           <Routes location={location} key={location.pathname}>
           <Route path="/" element={<AnimatedRoute><Index /></AnimatedRoute>} />
           <Route path="/auth" element={<AnimatedRoute><RouteSuspense><Auth /></RouteSuspense></AnimatedRoute>} />
+          <Route path="/passkey" element={<RouteSuspense><PasskeyPage /></RouteSuspense>} />
           <Route path="/auth/callback" element={<AnimatedRoute><RouteSuspense><OAuthCallback /></RouteSuspense></AnimatedRoute>} />
           <Route path="/oauth/callback" element={<AnimatedRoute><RouteSuspense><OAuthCallback /></RouteSuspense></AnimatedRoute>} />
           <Route path="/oauth/consent" element={<AnimatedRoute><RouteSuspense><OAuthConsent /></RouteSuspense></AnimatedRoute>} />
@@ -525,11 +437,6 @@ const AppContent = () => {
 };
 
 function App() {
-  // Initialize mobile app features (splash screen, status bar, etc.)
-  useEffect(() => {
-    initMobileApp();
-  }, []);
-
   return (
     <BrowserRouter 
       future={{

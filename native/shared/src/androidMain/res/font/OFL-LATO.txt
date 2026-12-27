@@ -1,0 +1,5 @@
+Lato fonts (lato_regular.ttf, lato_bold.ttf, lato_light.ttf) are licensed
+under the SIL Open Font License 1.1. Source: Google Fonts (ofl/lato),
+Copyright (c) 2011-2015 by tyPoland Lukasz Dziedzic (http://www.typoland.com/).
+The full license text ships with the Google Fonts specimen at
+https://fonts.google.com/specimen/Lato and in the google/fonts repository.

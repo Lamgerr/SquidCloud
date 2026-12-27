@@ -54,10 +54,8 @@ logs
 electron/dist
 electron/build
 
-# Capacitor
-android
-ios
-.capacitor
+# Native app builds (not deployed to Vercel)
+native
 
 # Supabase
 supabase/.temp

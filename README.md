@@ -50,7 +50,7 @@ unlawful activity (breaching, counterfeiting, malware, fraud, and similar harms)
   archive and 3D viewers in one floating-dock interface.
 - **Sharing** — share links with optional password, wrapped keys, and revoked access.
 - **Developer API** — REST endpoints under `/api/v1/*` and an SDK in `sdk/`.
-- **CLI & mobile** — `cli/` and Capacitor targets for Android/iOS.
+- **CLI & mobile** — `cli/` plus native Android/iOS apps in `native/` (Kotlin Multiplatform + Jetpack Compose UI over the universal TypeScript backend).
 - **Multiple storage backends** — SquidCloud clusters, S3-compatible providers,
   B2, and legacy GitHub repos.
 - **One interface across every tab** — a single token set drives type, motion,
@@ -99,7 +99,7 @@ local database work.
 | `api/` | Vercel serverless functions (proxy, cron, media serving) |
 | `cli/` | Command-line client |
 | `sdk/` | JavaScript/TypeScript SDK |
-| `android/`, `ios/` | Capacitor mobile projects |
+| `native/` | Native Android/iOS apps (shared Compose UI, TS-core bridge) |
 | `public/brand/` | Logo set: mark, wordmark and lockup in SVG and PNG |
 | `docs/` | Architecture, security audits, specs, and runbooks |
 | `scripts/` | Developer and CI scripts |

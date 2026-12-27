@@ -1,0 +1,239 @@
+package live.squidcloud.app.data
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+
+/**
+ * The seam between the shared Compose UI and each platform. This is the
+ * whole reason the UI can be written once: HTTP and the session store are
+ * the only platform-bound pieces in v1. Everything above them — screens,
+ * state machines, the Supabase contract — is common Kotlin.
+ *
+ * Deliberately dependency-free (HttpURLConnection / NSURLSession) so the
+ * first native build has no third-party surface to go wrong; both are
+ * swapped behind these interfaces when a richer client is warranted.
+ */
+
+data class HttpRequest(
+    val method: String,
+    val url: String,
+    val headers: Map<String, String> = emptyMap(),
+    val body: String? = null,
+    /** Raw bytes body (avatar upload) — takes precedence over [body]. */
+    val bodyBytes: ByteArray? = null
+)
+
+data class HttpResponse(
+    val statusCode: Int,
+    val body: String
+)
+
+expect object HttpTransport {
+    suspend fun execute(request: HttpRequest): HttpResponse
+}
+
+/** Persists the auth session between launches. Keys are the session fields. */
+/**
+ * The Lato family (300/400/700) the Auth reference is set in.
+ * Android serves the bundled TTFs; iOS serves the system sans until the
+ * fonts are registered through UIAppFonts in the Swift host (see
+ * iosApp/README.md) — weights still map correctly either way.
+ */
+expect fun authFontFamily(): androidx.compose.ui.text.font.FontFamily
+
+/** True when the OS asks apps to minimise motion (reference: still). */
+expect fun prefersReducedMotion(): Boolean
+
+/** User-agent string for login_sessions / security events (web: navigator.userAgent). */
+expect fun platformUserAgent(): String
+
+/** Wall-clock milliseconds (mockup load() minimum-display timing). */
+expect fun nowEpochMs(): Long
+
+/** Current UTC time as ISO-8601 (web: new Date().toISOString()). */
+expect fun nowIsoUtc(): String
+
+/** Cryptographically random bytes (PKCE verifier). */
+expect fun randomBytes(count: Int): ByteArray
+
+/** Raw SHA-512 digest (platform crypto) — BIP39 seed derivation. */
+expect fun sha512(data: ByteArray): ByteArray
+
+/** Raw SHA-256 digest (platform crypto). */
+expect fun sha256(data: ByteArray): ByteArray
+
+/** Standard base64 with padding (web: btoa output stored in BYOK settings). */
+fun base64Encode(data: ByteArray): String {
+    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    val sb = StringBuilder((data.size + 2) / 3 * 4)
+    var i = 0
+    while (i < data.size) {
+        val b0 = data[i].toInt() and 0xFF
+        val b1 = if (i + 1 < data.size) data[i + 1].toInt() and 0xFF else 0
+        val b2 = if (i + 2 < data.size) data[i + 2].toInt() and 0xFF else 0
+        sb.append(alphabet[b0 ushr 2])
+        sb.append(alphabet[((b0 and 0x03) shl 4) or (b1 ushr 4)])
+        sb.append(if (i + 1 < data.size) alphabet[((b1 and 0x0F) shl 2) or (b2 ushr 6)] else '=')
+        sb.append(if (i + 2 < data.size) alphabet[b2 and 0x3F] else '=')
+        i += 3
+    }
+    return sb.toString()
+}
+
+/**
+ * PBKDF2-HMAC-SHA256 (RFC 2898) over the platform SHA-256. This is the
+ * web BYOK derivation (src/services/byok-encryption.ts: 600_000 iterations,
+ * 32-byte salt/key) — identical bytes on every client, so a key sealed on
+ * native unlocks on web and vice versa.
+ */
+fun pbkdf2Sha256(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray =
+    pbkdf2(password, salt, iterations, dkLen, 32) { sha256(it) }
+
+fun pbkdf2Sha512(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray =
+    pbkdf2(password, salt, iterations, dkLen, 64) { sha512(it) }
+
+/** HMAC over a 64-byte-block hash (SHA-256 / SHA-512 share the block size). */
+fun hmac(key: ByteArray, message: ByteArray, hash: (ByteArray) -> ByteArray): ByteArray {
+    val blockKey = if (key.size > 64) hash(key) else key
+    val ipad = ByteArray(64) { i -> ((if (i < blockKey.size) blockKey[i].toInt() else 0) xor 0x36).toByte() }
+    val opad = ByteArray(64) { i -> ((if (i < blockKey.size) blockKey[i].toInt() else 0) xor 0x5C).toByte() }
+    val inner = ByteArray(64 + message.size)
+    ipad.copyInto(inner)
+    message.copyInto(inner, 64)
+    val innerHash = hash(inner)
+    val outer = ByteArray(64 + innerHash.size)
+    opad.copyInto(outer)
+    innerHash.copyInto(outer, 64)
+    return hash(outer)
+}
+
+fun hmacSha256(key: ByteArray, message: ByteArray): ByteArray = hmac(key, message) { sha256(it) }
+
+private fun pbkdf2(
+    password: ByteArray,
+    salt: ByteArray,
+    iterations: Int,
+    dkLen: Int,
+    hashLen: Int,
+    hash: (ByteArray) -> ByteArray
+): ByteArray {
+    // HMAC pads are hoisted: BYOK/vault derivations run 310k-600k iterations.
+    val blockKey = if (password.size > 64) hash(password) else password
+    val ipad = ByteArray(64) { i -> ((if (i < blockKey.size) blockKey[i].toInt() else 0) xor 0x36).toByte() }
+    val opad = ByteArray(64) { i -> ((if (i < blockKey.size) blockKey[i].toInt() else 0) xor 0x5C).toByte() }
+
+    fun hmacWithPads(message: ByteArray): ByteArray {
+        val inner = ByteArray(64 + message.size)
+        ipad.copyInto(inner)
+        message.copyInto(inner, 64)
+        val innerHash = hash(inner)
+        val outer = ByteArray(64 + innerHash.size)
+        opad.copyInto(outer)
+        innerHash.copyInto(outer, 64)
+        return hash(outer)
+    }
+
+    val out = mutableListOf<Byte>()
+    var block = 1
+    while (out.size < dkLen) {
+        val blockIndex = byteArrayOf(
+            (block ushr 24).toByte(), (block ushr 16).toByte(),
+            (block ushr 8).toByte(), block.toByte()
+        )
+        var u = hmacWithPads(salt + blockIndex)
+        val t = u.copyOf()
+        repeat(iterations - 1) {
+            u = hmacWithPads(u)
+            for (i in t.indices) t[i] = (t[i].toInt() xor u[i].toInt()).toByte()
+        }
+        out.addAll(t.toList())
+        block++
+    }
+    return out.toByteArray().copyOf(dkLen)
+}
+
+/** base64url(SHA-256(input)) without padding (PKCE challenge, RFC 7636). */
+expect fun sha256Base64Url(input: String): String
+
+/** Base64url-encode without padding. */
+fun base64UrlEncode(data: ByteArray): String {
+    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    val sb = StringBuilder((data.size + 2) / 3 * 4)
+    var i = 0
+    while (i < data.size) {
+        val b0 = data[i].toInt() and 0xFF
+        val b1 = if (i + 1 < data.size) data[i + 1].toInt() and 0xFF else 0
+        val b2 = if (i + 2 < data.size) data[i + 2].toInt() and 0xFF else 0
+        sb.append(alphabet[b0 ushr 2])
+        sb.append(alphabet[((b0 and 0x03) shl 4) or (b1 ushr 4)])
+        if (i + 1 < data.size) sb.append(alphabet[((b1 and 0x0F) shl 2) or (b2 ushr 6)])
+        if (i + 2 < data.size) sb.append(alphabet[b2 and 0x3F])
+        i += 3
+    }
+    return sb.toString()
+}
+
+/**
+ * Whether passkeys can be offered. Both platforms run the ceremony on
+ * the TS site in the browser (PasskeyPage), so there is no local
+ * credential-manager check: actuals return true and the page itself
+ * reports "unsupported" when the browser has no authenticator.
+ */
+expect fun isPasskeyAvailable(): Boolean
+
+/** Base64url-decode (padding optional). */
+fun base64UrlDecode(value: String): ByteArray {
+    val clean = value.trim().replace('-', '+').replace('_', '/').removeSuffix("=").removeSuffix("=")
+    val padded = clean + "===".substring(0, (4 - clean.length % 4) % 4)
+    val alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+    fun idx(c: Char): Int = alphabet.indexOf(c).coerceAtLeast(0)
+    val out = mutableListOf<Byte>()
+    var i = 0
+    while (i < padded.length) {
+        val a = idx(padded[i]); val b = idx(padded[i + 1])
+        val c = idx(padded[i + 2]); val d = idx(padded[i + 3])
+        out.add(((a shl 2) or (b shr 4)).toByte())
+        if (padded[i + 2] != '=') out.add((((b and 0xF) shl 4) or (c shr 2)).toByte())
+        if (padded[i + 3] != '=') out.add((((c and 0x3) shl 6) or d).toByte())
+        i += 4
+    }
+    return out.toByteArray()
+}
+
+/** System photo picker (web: <input type=file accept=image/*>). Null result = cancelled. */
+expect object PhotoPicker {
+    fun launch(onResult: (ByteArray?) -> Unit)
+}
+
+/** A file handed to the app through ACTION_SEND / share extensions. */
+data class SharedFileInfo(
+    val name: String,
+    val sizeBytes: Long,
+    val uri: String
+)
+
+expect fun pendingSharedFiles(): List<SharedFileInfo>
+
+@Composable
+expect fun PlatformImage(
+    bytes: ByteArray,
+    modifier: Modifier,
+    contentScale: androidx.compose.ui.layout.ContentScale = androidx.compose.ui.layout.ContentScale.Crop
+)
+
+/** Opens [url] in the system browser (OAuth authorize, support links). */
+expect fun openUrl(url: String)
+
+/** Wall-clock seconds — session expiry without a time library. */
+expect fun nowEpochSec(): Long
+
+expect object SessionStore {
+    fun save(session: AuthSession)
+    fun load(): AuthSession?
+    fun clear()
+
+    /** OAuth PKCE verifier, held between authorize and the deep-link return. */
+    fun savePkceVerifier(verifier: String)
+    fun loadPkceVerifier(): String?
+    fun clearPkceVerifier()
+}

@@ -1,0 +1,225 @@
+package live.squidcloud.app.data
+
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import kotlinx.cinterop.ExperimentalForeignApi
+import kotlinx.cinterop.memScoped
+import kotlinx.cinterop.toCValues
+import kotlinx.cinterop.ptr
+import kotlinx.cinterop.convert
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import platform.Foundation.NSDate
+import platform.Foundation.NSError
+import platform.Foundation.NSMutableURLRequest
+import platform.Foundation.NSString
+import platform.Foundation.NSURL
+import platform.Foundation.NSURLSession
+import platform.Foundation.NSUserDefaults
+import platform.Foundation.create
+import platform.Foundation.dataUsingEncoding
+import platform.UIKit.UIApplication
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/**
+ * iOS actuals. HTTP via NSURLSession shared task + semaphore-style
+ * continuation; session in NSUserDefaults.
+ * TODO(security): move tokens to the iOS Keychain before release — the
+ * SessionStore interface already isolates that move.
+ */
+
+private fun ByteArray.toNSData(): NSData = memScoped {
+    val ptr = toUByteArray().toCValues().ptr
+    NSData.create(ptr, size.convert())
+}
+
+private val encodingUtf8 = 4u.convert<UInt>() // NSUTF8StringEncoding
+
+@OptIn(ExperimentalForeignApi::class)
+actual object HttpTransport {
+    actual suspend fun execute(request: HttpRequest): HttpResponse =
+        kotlinx.coroutines.withContext(Dispatchers.Default) {
+            kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+                val url = NSURL(string = request.url)
+                val nsRequest = NSMutableURLRequest.requestWithURL(url).apply {
+                    setHTTPMethod(request.method)
+                    request.headers.forEach { (k, v) -> setValue(v, forHTTPHeaderField = k) }
+                    when {
+                        request.bodyBytes != null -> setHTTPBody(request.bodyBytes.toNSData())
+                        request.body != null -> setHTTPBody(request.body.dataUsingEncoding(encodingUtf8))
+                    }
+                }
+                val task = NSURLSession.sharedSession
+                    .dataTaskWithRequest(nsRequest) { data, response, error ->
+                        if (error != null) {
+                            cont.resumeWithException(
+                                SquidApiException("Network error: ${(error as NSError).localizedDescription}")
+                            )
+                            return@dataTaskWithRequest
+                        }
+                        val status = (response as? platform.Foundation.NSHTTPURLResponse)?.statusCode?.toInt() ?: 0
+                        val bodyString = data?.let { NSString.create(it, encodingUtf8) as? String } ?: ""
+                        cont.resume(HttpResponse(status, bodyString))
+                    }
+                cont.invokeOnCancellation { task.cancel() }
+                task.resume()
+            }
+        }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun openUrl(url: String) {
+    val nsUrl = NSURL(string = url) ?: return
+    UIApplication.sharedApplication.openURL(nsUrl)
+}
+
+actual fun nowEpochSec(): Long = NSDate.timeIntervalSince1970.toLong()
+
+@OptIn(ExperimentalForeignApi::class)
+actual object SessionStore {
+    private const val KEY_ACCESS = "squidcloud.access_token"
+    private const val KEY_REFRESH = "squidcloud.refresh_token"
+    private const val KEY_USER = "squidcloud.user_id"
+    private const val KEY_EMAIL = "squidcloud.email"
+    private const val KEY_EXPIRY = "squidcloud.expires_at"
+    private const val KEY_PKCE = "squidcloud.pkce_verifier"
+
+    private fun defaults(): NSUserDefaults = NSUserDefaults.standardUserDefaults
+
+    actual fun save(session: AuthSession) {
+        val d = defaults()
+        d.setObject(session.accessToken, forKey = KEY_ACCESS)
+        d.setObject(session.refreshToken, forKey = KEY_REFRESH)
+        d.setObject(session.userId, forKey = KEY_USER)
+        d.setObject(session.email, forKey = KEY_EMAIL)
+        d.setDouble((session.expiresAtEpochSec ?: 0).toDouble(), forKey = KEY_EXPIRY)
+        d.synchronize()
+    }
+
+    actual fun load(): AuthSession? {
+        val d = defaults()
+        val access = d.stringForKey(KEY_ACCESS) ?: return null
+        val expiry = d.doubleForKey(KEY_EXPIRY).toLong()
+        return AuthSession(
+            accessToken = access,
+            refreshToken = d.stringForKey(KEY_REFRESH).orEmpty(),
+            userId = d.stringForKey(KEY_USER).orEmpty(),
+            email = d.stringForKey(KEY_EMAIL).orEmpty(),
+            expiresAtEpochSec = expiry.takeIf { it > 0 }
+        )
+    }
+
+    actual fun clear() {
+        val d = defaults()
+        listOf(KEY_ACCESS, KEY_REFRESH, KEY_USER, KEY_EMAIL, KEY_EXPIRY, KEY_PKCE).forEach { d.removeObjectForKey(it) }
+        d.synchronize()
+    }
+
+    actual fun savePkceVerifier(verifier: String) {
+        val d = defaults()
+        d.setObject(verifier, forKey = KEY_PKCE)
+        d.synchronize()
+    }
+
+    actual fun loadPkceVerifier(): String? = defaults().stringForKey(KEY_PKCE)
+
+    actual fun clearPkceVerifier() {
+        defaults().removeObjectForKey(KEY_PKCE)
+    }
+}
+
+/**
+ * TODO(ios-fonts): register the bundled Lato TTFs via UIAppFonts in the
+ * Swift host's Info.plist, then FontFamily(Font("Lato")) can resolve them.
+ * Until then iOS renders the system sans at the same weights — layout and
+ * motion are unaffected.
+ */
+actual fun authFontFamily(): androidx.compose.ui.text.font.FontFamily =
+    androidx.compose.ui.text.font.FontFamily.Default
+
+actual fun prefersReducedMotion(): Boolean = platform.UIKit.UIAccessibility.isReduceMotionEnabled
+
+actual fun platformUserAgent(): String = "SquidCloud/12.0.0 (iPhone; iOS)"
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun nowEpochMs(): Long = (NSDate.timeIntervalSince1970 * 1000).toLong()
+
+actual fun nowIsoUtc(): String {
+    val formatter = platform.Foundation.NSDateFormatter()
+    formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+    formatter.timeZone = platform.Foundation.NSTimeZone.timeZoneWithAbbreviation("UTC")
+    formatter.locale = platform.Foundation.NSLocale.localeWithLocaleIdentifier("en_US_POSIX")
+    return formatter.stringFromDate(NSDate())
+}
+
+actual fun randomBytes(count: Int): ByteArray {
+    // NSUUID v4 bytes are OS-random; gather enough UUIDs for the request.
+    val hex = buildString {
+        while (length < count * 2) {
+            append(platform.Foundation.NSUUID().UUIDString.replace("-", ""))
+        }
+    }
+    return ByteArray(count) { i ->
+        val hi = Character.getNumericValue(hex[i * 2]).toByte()
+        val lo = Character.getNumericValue(hex[i * 2 + 1]).toByte()
+        ((hi.toInt() shl 4) or lo.toInt()).toByte()
+    }
+}
+
+@OptIn(ExperimentalForeignApi::class)
+actual fun sha256(data: ByteArray): ByteArray {
+    val digest = ByteArray(32)
+    memScoped {
+        val dataPtr = data.toUByteArray().toCValues().ptr
+        val outPtr = digest.toUByteArray().toCValues().ptr
+        platform.CommonCrypto.CC_SHA256(dataPtr, data.size.convert(), outPtr)
+        for (i in 0 until 32) {
+            digest[i] = outPtr[i].toByte()
+        }
+    }
+    return digest
+}
+
+actual fun sha512(data: ByteArray): ByteArray {
+    val digest = ByteArray(64)
+    memScoped {
+        val dataPtr = data.toUByteArray().toCValues().ptr
+        val outPtr = digest.toUByteArray().toCValues().ptr
+        platform.CommonCrypto.CC_SHA512(dataPtr, data.size.convert(), outPtr)
+        for (i in 0 until 64) {
+            digest[i] = outPtr[i].toByte()
+        }
+    }
+    return digest
+}
+
+actual fun sha256Base64Url(input: String): String =
+    base64UrlEncode(sha256(input.encodeToByteArray()))
+
+// TODO(ios-passkey): wire ASAuthorizationPlatformPublicKeyCredentialProvider
+// here — the passkey-auth server flow in SquidApi is platform-neutral and
+// only the system prompt is missing on iOS.
+// Same TS-site browser flow as Android (see PasskeyPage): availability
+// is decided by the browser, not a local check.
+actual fun isPasskeyAvailable(): Boolean = true
+
+actual object PhotoPicker {
+    actual fun launch(onResult: (ByteArray?) -> Unit) {
+        // TODO(ios-photo): PHPickerViewController behind the Swift host.
+        onResult(null)
+    }
+}
+
+actual fun pendingSharedFiles(): List<SharedFileInfo> = emptyList()
+
+@OptIn(ExperimentalForeignApi::class)
+@Composable
+actual fun PlatformImage(
+    bytes: ByteArray,
+    modifier: Modifier,
+    contentScale: androidx.compose.ui.layout.ContentScale
+) {
+    // TODO(ios-photo): decode via UIImage(data:) in the Swift host bridge.
+    androidx.compose.foundation.Box(modifier.background(androidx.compose.ui.graphics.Color.DarkGray))
+}

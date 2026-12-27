@@ -106,24 +106,26 @@ See [Accessibility](/help/docs/accessibility) for the full picture.
   {
     id: 'mobile-app',
     title: 'Mobile & Desktop Apps',
-    description: 'Capacitor-packaged native apps for Android, iOS, and desktop.',
+    description: 'Native apps for Android and iOS, plus desktop builds.',
     icon: Smartphone,
     category: 'guides',
-    tags: ['mobile', 'capacitor', 'android', 'ios'],
-    updated: '2026-07-18',
+    tags: ['mobile', 'android', 'ios'],
+    updated: '2026-12-27',
     content: `# Mobile & Desktop Apps
 
-The same React codebase is packaged with **Capacitor** to ship native apps for
-Android and iOS, plus desktop builds. Encryption runs entirely on-device using
-the Web Crypto API, so the mobile apps provide the same zero-knowledge guarantees
+The native apps live in \`native/\` as a Kotlin Multiplatform project: one
+shared Compose UI runs on Android and iOS, and every app talks to the same
+TypeScript backend (Supabase Auth, PostgREST, Storage and Edge Functions)
+that the web client uses. Zero-knowledge encryption stays on-device — file
+keys never leave the client — so the native apps provide the same guarantees
 as the web client.
 
 ## Notes
 
-- Android app versioning is tracked separately from the web build
-  (e.g. \`versionName "11.1.0"\` in the native shell).
-- Push, background sync, and file-provider integrations are layered on top of the
-  shared web bundle.
+- Native versioning is tracked separately from the web build.
+- The in-app vault operations (unlock, encrypt, decrypt) reuse the web
+  client's TypeScript crypto core through the bridge described in
+  \`native/README.md\`.
 `,
   },
   {

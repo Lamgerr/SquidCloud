@@ -45,7 +45,7 @@ import VaultPasskeyCard from '@/components/VaultPasskeyCard';
 import VaultHealthPanel from '@/components/VaultHealthPanel';
 import VaultRecoveryCard from '@/components/VaultRecoveryCard';
 import { isVaultUnlocked, lockVault } from '@/lib/zk-vault-session';
-import { Capacitor } from '@capacitor/core';
+import { isNativePlatform } from '@/utils/mobile';
 
 /* ═══════════════════════════════════════════════════════════════
    SQUIDCLOUD · tvOS LIQUID GLASS ACCOUNT SETTINGS
@@ -978,7 +978,7 @@ const AccountSettings = () => {
   const [paymentLogs, setPaymentLogs] = useState<any[]>([]);
   const [paymentLogsLoading, setPaymentLogsLoading] = useState(false);
   const [selectedPayment, setSelectedPayment] = useState<any | null>(null);
-  const isNativeApp = Capacitor.isNativePlatform();
+  const isNativeApp = isNativePlatform();
   const [buildInfo, setBuildInfo] = useState<{ version?: string; buildDate?: string } | null>(null);
   const [notifPrefs, setNotifPrefs] = useState({
     email_enabled: true,

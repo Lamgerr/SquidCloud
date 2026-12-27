@@ -1,0 +1,1112 @@
+package live.squidcloud.app.data
+
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
+
+/**
+ * The universal contract every SquidCloud client speaks. On the web this is
+ * `src/lib/api.ts` + the Supabase JS client; here it is the same backend —
+ * Supabase Auth, PostgREST tables, and TypeScript Edge Functions — reached
+ * over plain HTTPS. No backend code changes: `support-ops` and
+ * `api-key-management` are Deno/TypeScript functions the web already calls,
+ * and the native app calls them identically.
+ *
+ * Zero-knowledge note: none of these calls move file keys. Vault unlock /
+ * encrypt / decrypt stay client-side in the TS core bridge (TsCoreBridge)
+ * exactly as they do in the browser; this API only ever sees ciphertext
+ * metadata, mirroring the web client's rules of engagement.
+ */
+interface SquidApi {
+    // Auth (Supabase Auth REST)
+    suspend fun signIn(email: String, password: String): AuthSession
+    suspend fun signUp(email: String, password: String, fullName: String): AuthSession
+    suspend fun signOut(session: AuthSession)
+    suspend fun refreshSession(refreshToken: String): AuthSession
+    suspend fun requestPasswordReset(email: String)
+    suspend fun updatePassword(session: AuthSession, newPassword: String)
+
+    // Profile + onboarding
+    suspend fun getProfile(session: AuthSession): Profile
+    suspend fun completeOnboarding(
+        session: AuthSession,
+        username: String,
+        workspaceName: String,
+        photoBytes: ByteArray? = null
+    ): Profile
+
+    // Files (PostgREST `files` / `folders`, same queries as src/lib/api.ts)
+    suspend fun listFiles(session: AuthSession, parentFolder: String?): List<FileItem>
+    suspend fun listFolders(session: AuthSession, parentFolder: String?): List<FolderItem>
+
+    // Developer API keys (edge fn mints, PostgREST lists/deletes)
+    suspend fun listApiKeys(session: AuthSession): List<ApiKey>
+
+    /** Returns the full secret exactly once, like the web dialog. */
+    suspend fun createApiKey(session: AuthSession, name: String): String
+    suspend fun deleteApiKey(session: AuthSession, keyId: String)
+
+    /** TOTP second step (web: mfaService.challengeAndVerify). Returns aal2 session. */
+    suspend fun verifyMfa(session: AuthSession, code: String): AuthSession
+
+    /** Success-only security-event via the BFF (web: securityService.trackLogin). */
+    suspend fun trackLoginSuccess(session: AuthSession)
+
+    /** Builds the PKCE authorize URL and stores the verifier (web: signInWithOAuth). */
+    suspend fun startOAuth(provider: String): String
+
+    /** Validates implicit-flow tokens from a deep link (legacy recovery links). */
+    suspend fun exchangeImplicitTokens(accessToken: String, refreshToken: String): AuthSession
+
+    /** Exchanges the deep-link ?code= for a session (web: exchangeCodeForSession). */
+    suspend fun exchangeOAuthCode(code: String): AuthSession
+
+    /** Master-key metadata via the BFF (web: POST /api/internal/vault vault-master-meta). */
+    suspend fun getVaultMeta(session: AuthSession): VaultMeta?
+
+    /** Persists re-wrapped master key fields (web: master_keys update in Auth.tsx). */
+    suspend fun updateMasterKey(session: AuthSession, meta: VaultMeta, rewrapped: RewrappedKey)
+
+    /** Web onboarding security check: a user_passkeys row exists. */
+    suspend fun hasRegisteredPasskey(session: AuthSession): Boolean
+
+    /** Web onboarding security check: settings.byok_enabled is true. */
+    suspend fun isByokEnabled(session: AuthSession): Boolean
+
+    /**
+     * BYOK account-key setup, byte-identical to web setupAccountKey:
+     * PBKDF2-HMAC-SHA256 (600k, 32-byte salt) → verification hash stored
+     * in user_encryption_settings; the derived key itself never leaves
+     * the device (re-derived from the passphrase at unlock time).
+     */
+    suspend fun setupByokAccountKey(session: AuthSession, password: String)
+
+    /**
+     * Vault creation mirroring vault-setup.createVault: writes the wrapped
+     * master key (or unwraps the existing one), then derives the zk vault
+     * key into VaultSession. False from unlock means no vault exists yet.
+     */
+    suspend fun createVault(session: AuthSession, password: String)
+
+    /** Unlocks master + vault keys with [password]. Throws "Incorrect vault password". */
+    suspend fun unlockVaultWithPassword(session: AuthSession, password: String): Boolean
+
+    /** Rewrap derivation for password reset (master-key-rewrap.ts Auth.tsx path). */
+    suspend fun rewrapMasterKeyFromPhrase(
+        session: AuthSession,
+        meta: VaultMeta,
+        phrase: String,
+        newPassword: String
+    ): RewrappedKey
+
+    /** Best-effort password_changed signal (web: emitSignal in Auth.tsx reset). */
+    suspend fun emitPasswordChangedSignal(session: AuthSession)
+
+    // Support (support-ops edge function)
+    suspend fun listTickets(session: AuthSession): List<SupportTicket>
+    suspend fun getTicketMessages(session: AuthSession, ticketId: String): List<SupportMessage>
+    suspend fun replyToTicket(session: AuthSession, ticketId: String, message: String)
+    suspend fun createTicket(
+        session: AuthSession,
+        title: String,
+        description: String,
+        category: String,
+        priority: String
+    ): SupportTicket
+}
+
+data class SquidConfig(
+    val supabaseUrl: String,
+    val anonKey: String,
+    /** Public web origin — OAuth/recovery returns and the vault BFF live here. */
+    val publicAppUrl: String = "https://squidcloud.vercel.app"
+) {
+    /** Without backend config the app runs on [FakeSquidApi] so every screen renders. */
+    val isConfigured: Boolean get() = supabaseUrl.isNotBlank() && anonKey.isNotBlank()
+}
+
+class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private fun headers(session: AuthSession? = null, jsonBody: Boolean = false): Map<String, String> {
+        val h = mutableMapOf("apikey" to config.anonKey)
+        if (session != null) h["Authorization"] = "Bearer ${session.accessToken}"
+        if (jsonBody) h["Content-Type"] = "application/json"
+        return h
+    }
+
+    private suspend fun call(request: HttpRequest): HttpResponse {
+        val response = HttpTransport.execute(request)
+        if (response.statusCode !in 200..299) {
+            val msg = runCatching {
+                json.parseToJsonElement(response.body).jsonObject["msg"]?.jsonPrimitive?.contentOrNull
+                    ?: json.parseToJsonElement(response.body).jsonObject["error_description"]?.jsonPrimitive?.contentOrNull
+                    ?: json.parseToJsonElement(response.body).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            throw SquidApiException(msg ?: "Request failed (${response.statusCode})", response.statusCode)
+        }
+        return response
+    }
+
+    private fun parseSession(body: String, fallbackEmail: String = ""): AuthSession {
+        val root = json.parseToJsonElement(body).jsonObject
+        val user = root["user"]?.jsonObject
+        val expiresIn = root.prim("expires_in")?.contentOrNull?.toLongOrNull()
+        return AuthSession(
+            accessToken = root.str("access_token"),
+            refreshToken = root.str("refresh_token"),
+            userId = user?.str("id").orEmpty(),
+            email = user?.str("email")?.ifBlank { fallbackEmail } ?: fallbackEmail,
+            expiresAtEpochSec = expiresIn?.let { (nowSec() + it) },
+            fullName = user?.let { (it["user_metadata"] as? JsonObject)?.str("full_name").orEmpty() }
+                ?.ifBlank { user.str("full_name") }.orEmpty()
+        )
+    }
+
+    override suspend fun signIn(email: String, password: String): AuthSession {
+        val body = buildJsonObject {
+            put("email", email); put("password", password)
+        }.toString()
+        val res = try {
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/auth/v1/token?grant_type=password",
+                    headers(jsonBody = true), body
+                )
+            )
+        } catch (e: SquidApiException) {
+            // AuthContext maps GoTrue's wording to the friendlier one.
+            if (e.message?.contains("Invalid login credentials") == true) {
+                throw SquidApiException("Invalid email or password", e.statusCode)
+            }
+            throw e
+        }
+        val session = parseSession(res.body, email).withAal()
+        // login_sessions insert (AuthContext.signIn) — best effort.
+        runCatching { insertLoginSession(session) }
+        return session
+    }
+
+    private suspend fun insertLoginSession(session: AuthSession) {
+        val ua = platformUserAgent()
+        val deviceName = if (ua.contains("Android") || ua.contains("iPhone") || ua.contains("iPad")) {
+            "Mobile Device"
+        } else {
+            "Desktop"
+        }
+        val body = buildJsonObject {
+            put("user_id", session.userId)
+            put("user_agent", ua)
+            put("device_name", deviceName)
+            put("last_active", nowIsoUtc())
+        }.toString()
+        call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/login_sessions",
+                headers(session, jsonBody = true) + ("Prefer" to "return=minimal"),
+                body
+            )
+        )
+    }
+
+    /** aal2 gate: current level aal1 with a verified TOTP factor (getAuthenticatorAssuranceLevel). */
+    private suspend fun AuthSession.withAal(): AuthSession {
+        val required = runCatching {
+            val res = call(
+                HttpRequest("GET", "${config.supabaseUrl}/auth/v1/user", headers(this))
+            )
+            val user = json.parseToJsonElement(res.body).jsonObject
+            val aal = user.str("aal")
+            val factors = user["factors"] as? JsonArray
+            val hasTotp = factors?.any { f ->
+                val o = f as? JsonObject
+                o?.str("factor_type") == "totp" && o.str("status") == "verified"
+            } == true
+            aal != "aal2" && hasTotp
+        }.getOrDefault(false)
+        return if (required) copy(aal2Required = true) else this
+    }
+
+    override suspend fun signUp(email: String, password: String, fullName: String): AuthSession {
+        // Server-side abuse gate first (AuthContext.signUp; fails open).
+        runCatching {
+            val guardBody = buildJsonObject { put("email", email) }.toString()
+            val guardRes = HttpTransport.execute(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/functions/v1/kza-signup-guard",
+                    headers(jsonBody = true), guardBody
+                )
+            )
+            if (guardRes.statusCode in 200..299) {
+                val guard = json.parseToJsonElement(guardRes.body).jsonObject
+                if (guard["allowed"]?.let { it is JsonPrimitive && it.content == "false" } == true) {
+                    val reasons = (guard["reasons"] as? JsonArray)?.mapNotNull { el ->
+                        (el as? JsonPrimitive)?.contentOrNull
+                            ?: (el as? JsonObject)?.let { it.str("reason").ifBlank { it.str("code") } }
+                    }?.filter { it.isNotBlank() } ?: emptyList()
+                    throw SquidApiException(guardMessage(reasons))
+                }
+            }
+        }.onFailure { e ->
+            // Explicit denies always block; transport errors fail open.
+            if (e is SquidApiException && e.message?.startsWith("Signup blocked") == true) throw e
+        }
+        val body = buildJsonObject {
+            put("email", email); put("password", password)
+            put("data", buildJsonObject { put("full_name", fullName) })
+            put("email_redirect_to", "${config.publicAppUrl}/dashboard")
+        }.toString()
+        val res = call(
+            HttpRequest("POST", "${config.supabaseUrl}/auth/v1/signup", headers(jsonBody = true), body)
+        )
+        // Email-confirmation projects answer 200 with no session — the caller
+        // shows the "Account created" verification message and keeps no session.
+        return runCatching { parseSession(res.body, email).withAal() }
+            .getOrElse { AuthSession("", "", "", email) }
+    }
+
+    override suspend fun signOut(session: AuthSession) {
+        runCatching {
+            call(HttpRequest("POST", "${config.supabaseUrl}/auth/v1/logout", headers(session)))
+        }
+    }
+
+    override suspend fun requestPasswordReset(email: String) {
+        val body = buildJsonObject { put("email", email) }.toString()
+        val redirect = encode("live.squidcloud.app://auth?type=recovery")
+        call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/auth/v1/recover?redirect_to=$redirect",
+                headers(jsonBody = true), body
+            )
+        )
+    }
+
+    override suspend fun updatePassword(session: AuthSession, newPassword: String) {
+        val body = buildJsonObject { put("password", newPassword) }.toString()
+        call(
+            HttpRequest(
+                "PUT", "${config.supabaseUrl}/auth/v1/user",
+                headers(session, jsonBody = true), body
+            )
+        )
+    }
+
+    override suspend fun verifyMfa(session: AuthSession, code: String): AuthSession {
+        val userRes = call(
+            HttpRequest("GET", "${config.supabaseUrl}/auth/v1/user", headers(session))
+        )
+        val user = json.parseToJsonElement(userRes.body).jsonObject
+        val factors = user["factors"] as? JsonArray
+        val factorId = factors?.firstNotNullOfOrNull { f ->
+            val o = f as? JsonObject
+            if (o?.str("factor_type") == "totp" && o.str("status") == "verified") o.str("id") else null
+        } ?: throw SquidApiException("No authenticator factor found for this account.")
+        val challengeBody = buildJsonObject {}.toString()
+        val challengeRes = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/auth/v1/factors/$factorId/challenge",
+                headers(session, jsonBody = true), challengeBody
+            )
+        )
+        val challengeId = json.parseToJsonElement(challengeRes.body).jsonObject.str("id")
+        if (challengeId.isBlank()) throw SquidApiException("Could not start verification. Try again.")
+        val verifyBody = buildJsonObject {
+            put("challenge_id", challengeId); put("code", code)
+        }.toString()
+        val verifyRes = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/auth/v1/factors/$factorId/verify",
+                headers(session, jsonBody = true), verifyBody
+            )
+        )
+        return parseSession(verifyRes.body, session.email)
+    }
+
+    override suspend fun trackLoginSuccess(session: AuthSession) {
+        if (session.accessToken.isBlank()) return
+        // Best-effort client IP for audit logging (web: cloudflare trace, 3s).
+        val ip = runCatching {
+            val res = HttpTransport.execute(
+                HttpRequest("GET", "https://www.cloudflare.com/cdn-cgi/trace")
+            )
+            res.body.lineSequence().firstOrNull { it.startsWith("ip=") }?.removePrefix("ip=")?.trim()
+        }.getOrNull()?.takeIf { it.isNotBlank() } ?: "unknown"
+        val body = buildJsonObject {
+            put("op", "security-event")
+            put("event", buildJsonObject {
+                put("event_type", "login_attempt")
+                put("ip_address", ip)
+                put("user_agent", platformUserAgent())
+                put("metadata", buildJsonObject { put("success", true) })
+                put("risk_level", "low")
+                put("status", "success")
+                put("user_id", session.userId)
+                put("timestamp", nowIsoUtc())
+            })
+        }.toString()
+        runCatching {
+            call(
+                HttpRequest(
+                    "POST", "${config.publicAppUrl}/api/internal/vault",
+                    headers(session, jsonBody = true), body
+                )
+            )
+        }
+    }
+
+    override suspend fun startOAuth(provider: String): String {
+        val verifier = base64UrlEncode(randomBytes(32))
+        SessionStore.savePkceVerifier(verifier)
+        val challenge = sha256Base64Url(verifier)
+        return "${config.supabaseUrl}/auth/v1/authorize?provider=$provider" +
+            "&code_challenge=$challenge&code_challenge_method=s256" +
+            "&redirect_to=${encode("${config.publicAppUrl}/oauth/callback")}"
+    }
+
+    override suspend fun exchangeOAuthCode(code: String): AuthSession {
+        val verifier = SessionStore.loadPkceVerifier()
+            ?: throw SquidApiException("Sign-in expired. Please try signing in again.")
+        val body = buildJsonObject {
+            put("auth_code", code); put("code_verifier", verifier)
+        }.toString()
+        return try {
+            val res = call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/auth/v1/token?grant_type=pkce",
+                    headers(jsonBody = true), body
+                )
+            )
+            parseSession(res.body).withAal()
+        } finally {
+            SessionStore.clearPkceVerifier()
+        }
+    }
+
+    override suspend fun getVaultMeta(session: AuthSession): VaultMeta? {
+        val body = buildJsonObject { put("op", "vault-master-meta") }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.publicAppUrl}/api/internal/vault",
+                headers(session, jsonBody = true), body
+            )
+        )
+        val root = json.parseToJsonElement(res.body).jsonObject
+        val wrapped = root.str("encrypted_master_key")
+        val salt = root.str("kdf_salt")
+        if (wrapped.isBlank() || salt.isBlank()) return null
+        return VaultMeta(
+            encryptedMasterKey = wrapped,
+            kdfSalt = salt,
+            kdfIterations = root.prim("kdf_iterations")?.contentOrNull?.toIntOrNull() ?: 100000,
+            keyVersion = root.prim("key_version")?.contentOrNull?.toIntOrNull() ?: 1
+        )
+    }
+
+    override suspend fun updateMasterKey(session: AuthSession, meta: VaultMeta, rewrapped: RewrappedKey) {
+        val body = buildJsonObject {
+            put("encrypted_master_key", "${rewrapped.wrapped}:${rewrapped.iv}")
+            put("kdf_salt", rewrapped.salt)
+            put("kdf_iterations", rewrapped.iterations)
+            put("key_version", rewrapped.version)
+            put("last_rotated", nowIsoUtc())
+        }.toString()
+        call(
+            HttpRequest(
+                "PATCH",
+                "${config.supabaseUrl}/rest/v1/master_keys?user_id=eq.${session.userId}&key_version=eq.${meta.keyVersion}",
+                headers(session, jsonBody = true) + ("Prefer" to "return=minimal"),
+                body
+            )
+        )
+    }
+
+    override suspend fun hasRegisteredPasskey(session: AuthSession): Boolean {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/user_passkeys?select=id&user_id=eq.${session.userId}&limit=1",
+                headers(session)
+            )
+        )
+        return runCatching { json.parseToJsonElement(res.body).jsonArray.isNotEmpty() }
+            .getOrDefault(false)
+    }
+
+    override suspend fun isByokEnabled(session: AuthSession): Boolean {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/user_encryption_settings?select=settings&user_id=eq.${session.userId}",
+                headers(session)
+            )
+        )
+        val row = runCatching {
+            json.parseToJsonElement(res.body).jsonArray.firstOrNull()?.jsonObject
+        }.getOrNull() ?: return false
+        val settings = row["settings"] as? JsonObject ?: return false
+        return settings.prim("byok_enabled")?.contentOrNull == "true"
+    }
+
+    override suspend fun setupByokAccountKey(session: AuthSession, password: String) {
+        // Mirror createKeyVerificationHash + deriveKeyWithArgon2id exactly:
+        // random 32-byte salt, PBKDF2-HMAC-SHA256 600k → 32-byte key,
+        // verification hash = base64(sha256("SQUID_BYOK_V1" + base64(key))).
+        val salt = randomBytes(32)
+        val derived = pbkdf2Sha256(password.encodeToByteArray(), salt, 600_000, 32)
+        val verificationData = ("SQUID_BYOK_V1" + base64Encode(derived)).encodeToByteArray()
+        val hash = base64Encode(sha256(verificationData))
+        derived.fill(0)
+        val saltB64 = base64Encode(salt)
+        val body = buildJsonObject {
+            put("user_id", session.userId)
+            put(
+                "settings", buildJsonObject {
+                    put("byok_enabled", true)
+                    put("encryption_mode", "account")
+                    put("account_key_hash", hash)
+                    put("account_key_salt", saltB64)
+                    put("strict_mode", true)
+                    put("allow_default_fallback", true)
+                    put("prompt_every_decrypt", true)
+                    put("created_at", nowIsoUtc())
+                }
+            )
+        }.toString()
+        call(
+            HttpRequest(
+                "POST",
+                "${config.supabaseUrl}/rest/v1/user_encryption_settings?on_conflict=user_id",
+                headers(session, jsonBody = true) +
+                    ("Prefer" to "resolution=merge-duplicates,return=minimal"),
+                body
+            )
+        )
+    }
+
+
+    override suspend fun createVault(session: AuthSession, password: String) {
+        if (password.length < 8) {
+            throw SquidApiException("Master password must be at least 8 characters")
+        }
+        val meta = getVaultMeta(session)
+        val master: ByteArray
+        if (meta == null) {
+            // initializeMasterKey: random master wrapped with PBKDF2(password, salt32, 600k).
+            val salt = randomBytes(32)
+            val iv = randomBytes(12)
+            master = randomBytes(32)
+            val key = pbkdf2Sha256(password.encodeToByteArray(), salt, 600_000, 32)
+            val wrapped = try {
+                AesGcm.encrypt(key, iv, master)
+            } finally {
+                key.fill(0)
+            }
+            val body = buildJsonObject {
+                put("user_id", session.userId)
+                put("encrypted_master_key", "${base64Encode(wrapped)}:${base64Encode(iv)}")
+                put("kdf_salt", base64Encode(salt))
+                put("kdf_iterations", 600_000)
+                put("key_version", 1)
+            }.toString()
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/rest/v1/master_keys",
+                    headers(session, jsonBody = true) + ("Prefer" to "return=minimal"),
+                    body
+                )
+            )
+            runCatching {
+                val rpcBody = buildJsonObject {
+                    put("p_key_type", "master_key")
+                    put("p_key_id", session.userId)
+                    put("p_action", "create")
+                    put("p_success", true)
+                }.toString()
+                call(
+                    HttpRequest(
+                        "POST", "${config.supabaseUrl}/rest/v1/rpc/log_key_access",
+                        headers(session, jsonBody = true), rpcBody
+                    )
+                )
+            }
+        } else {
+            master = unwrapMaster(password, meta)
+        }
+        VaultSession.setMaster(master)
+        master.fill(0)
+        unlockVaultKey(session, password)
+    }
+
+    override suspend fun unlockVaultWithPassword(session: AuthSession, password: String): Boolean {
+        val meta = getVaultMeta(session) ?: return false
+        val master = unwrapMaster(password, meta)
+        VaultSession.setMaster(master)
+        master.fill(0)
+        unlockVaultKey(session, password)
+        return true
+    }
+
+    override suspend fun rewrapMasterKeyFromPhrase(
+        session: AuthSession,
+        meta: VaultMeta,
+        phrase: String,
+        newPassword: String
+    ): RewrappedKey {
+        // Auth.tsx calls rewrapMasterKey(null, "", newPassword, master), so the
+        // stored version is always (null?.version || 1) + 1 = 2 (web parity).
+        val master = masterFromRecoveryPhrase(phrase)
+        try {
+            val salt = randomBytes(32)
+            val iv = randomBytes(12)
+            val key = pbkdf2Sha256(newPassword.encodeToByteArray(), salt, 310_000, 32)
+            val wrapped = try {
+                AesGcm.encrypt(key, iv, master)
+            } finally {
+                key.fill(0)
+            }
+            VaultSession.setMaster(master)
+            return RewrappedKey(
+                wrapped = base64Encode(wrapped),
+                iv = base64Encode(iv),
+                salt = base64Encode(salt),
+                iterations = 310_000,
+                version = 2
+            )
+        } finally {
+            master.fill(0)
+        }
+    }
+
+    override suspend fun exchangeImplicitTokens(accessToken: String, refreshToken: String): AuthSession {
+        val res = call(
+            HttpRequest(
+                "GET", "${config.supabaseUrl}/auth/v1/user",
+                mapOf("apikey" to config.anonKey, "Authorization" to "Bearer $accessToken")
+            )
+        )
+        val user = json.parseToJsonElement(res.body).jsonObject
+        val session = AuthSession(
+            accessToken = accessToken,
+            refreshToken = refreshToken,
+            userId = user.str("id"),
+            email = user.str("email"),
+            fullName = (user["user_metadata"] as? JsonObject)?.str("full_name").orEmpty()
+        )
+        return session.withAal()
+    }
+
+    private fun unwrapMaster(password: String, meta: VaultMeta): ByteArray {
+        val parts = meta.encryptedMasterKey.split(":")
+        if (parts.size != 2) throw SquidApiException("Incorrect vault password")
+        val key = pbkdf2Sha256(
+            password.encodeToByteArray(),
+            base64UrlDecode(meta.kdfSalt),
+            meta.kdfIterations,
+            32
+        )
+        val plain = try {
+            AesGcm.decrypt(key, base64UrlDecode(parts[1]), base64UrlDecode(parts[0]))
+        } finally {
+            key.fill(0)
+        }
+        return plain ?: throw SquidApiException("Incorrect vault password")
+    }
+
+    private suspend fun getEncryptionSettings(session: AuthSession): JsonObject {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/user_encryption_settings?select=settings&user_id=eq.${session.userId}",
+                headers(session)
+            )
+        )
+        val row = runCatching {
+            json.parseToJsonElement(res.body).jsonArray.firstOrNull()?.jsonObject
+        }.getOrNull() ?: return JsonObject(emptyMap())
+        return row["settings"] as? JsonObject ?: JsonObject(emptyMap())
+    }
+
+    private suspend fun upsertEncryptionSettings(session: AuthSession, settings: JsonObject) {
+        val body = buildJsonObject {
+            put("user_id", session.userId)
+            put("settings", settings)
+        }.toString()
+        call(
+            HttpRequest(
+                "POST",
+                "${config.supabaseUrl}/rest/v1/user_encryption_settings?on_conflict=user_id",
+                headers(session, jsonBody = true) +
+                    ("Prefer" to "resolution=merge-duplicates,return=minimal"),
+                body
+            )
+        )
+    }
+
+    /** zk-vault-session.unlockVault: legacy salt @310k, v2 random salt @600k provisioned on first unlock. */
+    private suspend fun unlockVaultKey(session: AuthSession, password: String) {
+        val pw = password.encodeToByteArray()
+        val settings = runCatching { getEncryptionSettings(session) }
+            .getOrDefault(JsonObject(emptyMap()))
+        val legacy = pbkdf2Sha256(pw, "squidcloud-vault|${session.userId}".encodeToByteArray(), 310_000, 32)
+        val storedSalt = (settings["vault_kdf_salt"] as? JsonPrimitive)?.contentOrNull
+            ?.takeIf { it.isNotBlank() }
+        var primary: ByteArray
+        var fallback: ByteArray? = null
+        if (storedSalt != null) {
+            primary = pbkdf2Sha256(pw, base64UrlDecode(storedSalt), 600_000, 32)
+            fallback = legacy
+        } else {
+            val newSalt = randomBytes(16)
+            val upgraded = buildJsonObject {
+                for ((k, v) in settings) put(k, v)
+                put("vault_kdf_salt", base64Encode(newSalt))
+                put("vault_kdf_iterations", 600_000)
+                put("vault_kdf_version", 2)
+            }
+            val ok = runCatching { upsertEncryptionSettings(session, upgraded) }.isSuccess
+            if (ok) {
+                primary = pbkdf2Sha256(pw, newSalt, 600_000, 32)
+                fallback = legacy
+            } else {
+                primary = legacy
+            }
+        }
+        VaultSession.setVaultKey(primary, fallback)
+        primary.fill(0)
+        fallback?.fill(0)
+        if (fallback == null) legacy.fill(0)
+        pw.fill(0)
+    }
+
+    override suspend fun emitPasswordChangedSignal(session: AuthSession) {
+        val body = buildJsonObject {
+            put("type", "password_changed")
+            put("severity", "warning")
+            put("title", "Password changed")
+            put("body", "Your account password was changed. If this wasn't you, contact support immediately.")
+            put("link", "/settings/account")
+        }.toString()
+        runCatching {
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/functions/v1/emit-signal",
+                    headers(session, jsonBody = true), body
+                )
+            )
+        }
+    }
+
+    override suspend fun refreshSession(refreshToken: String): AuthSession {
+        val body = buildJsonObject { put("refresh_token", refreshToken) }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/auth/v1/token?grant_type=refresh_token",
+                headers(jsonBody = true), body
+            )
+        )
+        return parseSession(res.body).withAal()
+    }
+
+    override suspend fun getProfile(session: AuthSession): Profile {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/profiles?select=*&id=eq.${session.userId}",
+                headers(session)
+            )
+        )
+        val row = json.parseToJsonElement(res.body).jsonArray.firstOrNull()?.jsonObject
+            ?: return Profile(id = session.userId, email = session.email)
+        return row.toProfile(session)
+    }
+
+    override suspend fun completeOnboarding(
+        session: AuthSession,
+        username: String,
+        workspaceName: String,
+        photoBytes: ByteArray?
+    ): Profile {
+        // Avatar first, best-effort (web: storage upload, failures logged only).
+        var avatarUrl: String? = null
+        if (photoBytes != null) {
+            avatarUrl = runCatching {
+                call(
+                    HttpRequest(
+                        "POST",
+                        "${config.supabaseUrl}/storage/v1/object/avatars/${session.userId}",
+                        headers(session, jsonBody = false) + mapOf(
+                            "Content-Type" to "image/png",
+                            "x-upsert" to "true"
+                        ),
+                        bodyBytes = photoBytes
+                    )
+                )
+                "${config.supabaseUrl}/storage/v1/object/public/avatars/${session.userId}"
+            }.getOrNull()
+        }
+        val body = buildJsonObject {
+            put("p_username", username)
+            put("p_full_name", username)
+            if (avatarUrl != null) put("p_avatar_url", avatarUrl) else put("p_avatar_url", JsonNull)
+            put("p_workspace_name", workspaceName)
+            put("p_storage_provider", "squidcloud")
+            put("p_onboarding_complete", true)
+        }.toString()
+        call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/complete_onboarding",
+                headers(session, jsonBody = true), body
+            )
+        )
+        return getProfile(session)
+    }
+
+    override suspend fun listFiles(session: AuthSession, parentFolder: String?): List<FileItem> {
+        // Same filter shape as getFiles() in src/lib/api.ts.
+        val parentFilter = if (parentFolder.isNullOrEmpty()) {
+            "&or=(parent_folder.is.null,parent_folder.eq.)"
+        } else {
+            "&parent_folder=eq.${encode(parentFolder)}"
+        }
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/files?select=*&user_id=eq.${session.userId}" +
+                    "&order=created_at.desc$parentFilter",
+                headers(session)
+            )
+        )
+        return json.parseToJsonElement(res.body).jsonArray.mapNotNull { el ->
+            runCatching { el.jsonObject.toFile() }.getOrNull()
+        }
+    }
+
+    override suspend fun listFolders(session: AuthSession, parentFolder: String?): List<FolderItem> {
+        val parentFilter = if (parentFolder.isNullOrEmpty()) "" else "&parent_folder=eq.${encode(parentFolder)}"
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/folders?select=*&user_id=eq.${session.userId}" +
+                    "&order=created_at.desc$parentFilter",
+                headers(session)
+            )
+        )
+        return json.parseToJsonElement(res.body).jsonArray.mapNotNull { el ->
+            runCatching { el.jsonObject.toFolder() }.getOrNull()
+        }
+    }
+
+    override suspend fun listApiKeys(session: AuthSession): List<ApiKey> {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/api_keys?select=id,name,key_prefix,last_used_at,created_at,is_active" +
+                    "&user_id=eq.${session.userId}&order=created_at.desc",
+                headers(session)
+            )
+        )
+        return json.parseToJsonElement(res.body).jsonArray.mapNotNull { el ->
+            runCatching {
+                val o = el.jsonObject
+                ApiKey(
+                    id = o.str("id"),
+                    name = o.str("name").ifBlank { "Untitled key" },
+                    keyPrefix = o.str("key_prefix"),
+                    lastUsedAt = o.strOrNull("last_used_at"),
+                    createdAt = o.str("created_at"),
+                    isActive = o.prim("is_active")?.contentOrNull?.toBooleanStrictOrNull() ?: true
+                )
+            }.getOrNull()
+        }
+    }
+
+    override suspend fun createApiKey(session: AuthSession, name: String): String {
+        val body = buildJsonObject {
+            put("action", "generate"); put("name", name); put("user_id", session.userId)
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/api-key-management",
+                headers(session, jsonBody = true), body
+            )
+        )
+        val root = json.parseToJsonElement(res.body).jsonObject
+        return root["apiKey"]?.jsonPrimitive?.contentOrNull
+            ?: throw SquidApiException("The server did not return a key.")
+    }
+
+    override suspend fun deleteApiKey(session: AuthSession, keyId: String) {
+        call(
+            HttpRequest(
+                "DELETE",
+                "${config.supabaseUrl}/rest/v1/api_keys?id=eq.$keyId",
+                headers(session)
+            )
+        )
+    }
+
+    private suspend fun invokeFunction(
+        session: AuthSession,
+        name: String,
+        body: JsonObject
+    ): JsonObject {
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/$name",
+                headers(session, jsonBody = true), body.toString()
+            )
+        )
+        return runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrDefault(JsonObject(emptyMap()))
+    }
+
+    override suspend fun listTickets(session: AuthSession): List<SupportTicket> {
+        val root = invokeFunction(session, "support-ops", buildJsonObject { put("action", "list_tickets") })
+        val arr = root["tickets"] as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { el ->
+            runCatching {
+                val o = el.jsonObject
+                SupportTicket(
+                    id = o.str("id"), title = o.str("title"),
+                    category = o.str("category").ifBlank { "general" },
+                    priority = o.strOrNull("priority"), status = o.strOrNull("status"),
+                    createdAt = o.strOrNull("created_at"), updatedAt = o.strOrNull("updated_at")
+                )
+            }.getOrNull()
+        }
+    }
+
+    override suspend fun getTicketMessages(session: AuthSession, ticketId: String): List<SupportMessage> {
+        val root = invokeFunction(
+            session, "support-ops",
+            buildJsonObject { put("action", "get_ticket"); put("ticket_id", ticketId) }
+        )
+        val arr = root["messages"] as? JsonArray ?: return emptyList()
+        return arr.mapNotNull { el ->
+            runCatching {
+                val o = el.jsonObject
+                SupportMessage(
+                    id = o.str("id"), message = o.str("message"),
+                    senderType = o.str("sender_type"), createdAt = o.strOrNull("created_at")
+                )
+            }.getOrNull()
+        }
+    }
+
+    override suspend fun replyToTicket(session: AuthSession, ticketId: String, message: String) {
+        invokeFunction(
+            session, "support-ops",
+            buildJsonObject {
+                put("action", "reply"); put("ticket_id", ticketId); put("message", message)
+            }
+        )
+    }
+
+    override suspend fun createTicket(
+        session: AuthSession,
+        title: String,
+        description: String,
+        category: String,
+        priority: String
+    ): SupportTicket {
+        val root = invokeFunction(
+            session, "support-ops",
+            buildJsonObject {
+                put("action", "create_ticket"); put("title", title)
+                put("description", description); put("category", category); put("priority", priority)
+            }
+        )
+        val o = (root["ticket"] as? JsonObject) ?: root
+        val ticket = SupportTicket(
+            id = o.str("id"), title = o.str("title").ifBlank { title },
+            category = category, priority = priority, status = o.strOrNull("status") ?: "open",
+            createdAt = o.strOrNull("created_at"), updatedAt = o.strOrNull("updated_at")
+        )
+        if (ticket.id.isBlank()) throw SquidApiException("Ticket created, but the server returned no id.")
+        return ticket
+    }
+
+    // -- decoders ---------------------------------------------------------
+
+    private fun JsonObject.toProfile(session: AuthSession): Profile = Profile(
+        id = str("id").ifBlank { session.userId },
+        email = str("email").ifBlank { session.email },
+        username = str("username").ifBlank { str("full_name") },
+        avatarUrl = strOrNull("avatar_url"),
+        onboardingComplete = prim("onboarding_complete")?.contentOrNull == "true"
+    )
+
+    private fun JsonObject.toFile(): FileItem = FileItem(
+        id = str("id"),
+        name = str("name"),
+        type = str("type"),
+        sizeBytes = prim("size")?.contentOrNull?.toLongOrNull() ?: 0L,
+        createdAt = str("created_at"),
+        parentFolder = strOrNull("parent_folder"),
+        encrypted = boolOrFalse("encrypted"),
+        shared = boolOrFalse("shared"),
+        isFolder = boolOrFalse("is_folder")
+    )
+
+    private fun JsonObject.toFolder(): FolderItem = FolderItem(
+        id = str("id"),
+        name = str("name"),
+        parentFolder = strOrNull("parent_folder"),
+        createdAt = str("created_at")
+    )
+}
+
+// -- tiny JSON helpers (tolerant of the server's loose typing) -------------
+
+private fun JsonObject.prim(key: String): JsonPrimitive? = this[key] as? JsonPrimitive
+
+private fun JsonObject.str(key: String): String = prim(key)?.contentOrNull ?: ""
+private fun JsonObject.strOrNull(key: String): String? =
+    prim(key)?.contentOrNull?.takeIf { it.isNotBlank() && it != "null" }
+
+private fun JsonObject.boolOrFalse(key: String): Boolean =
+    prim(key)?.contentOrNull?.toBooleanStrictOrNull() ?: false
+
+private val GUARD_MESSAGES: Map<String, String> = mapOf(
+    "disposable_email" to "Please use a permanent email address, not a temporary inbox.",
+    "duplicate_identity" to "An account already exists for this email address.",
+    "vpn_or_proxy" to "Please turn off your VPN or proxy and try again.",
+    "datacenter_ip" to "Please sign up from a normal internet connection.",
+    "region_blocked" to "SquidCloud is not available in your region yet.",
+    "rate_limited" to "Too many attempts. Please wait a few minutes and try again.",
+    "invalid_email" to "Please enter a valid email address."
+)
+
+private fun guardMessage(reasons: List<String>): String =
+    "Signup blocked: ${GUARD_MESSAGES[reasons.firstOrNull() ?: ""] ?: "this request was blocked for security reasons."}"
+
+private fun encode(value: String): String =
+    value.replace("%", "%25").replace(" ", "%20").replace("&", "%26")
+
+private fun nowSec(): Long = nowEpochSec()
+
+/** Offline/preview implementation: every screen renders with fixture data. */
+class FakeSquidApi : SquidApi {
+    private var tickets = listOf(
+        SupportTicket("t1", "Cannot unlock vault on a second device", "account", "high", "in_progress", "2026-12-26T10:00:00Z", "2026-12-27T09:00:00Z"),
+        SupportTicket("t2", "Question about v4 previews", "general", "low", "open", "2026-12-27T08:00:00Z", "2026-12-27T08:00:00Z")
+    )
+    private val messages = mutableMapOf(
+        "t1" to listOf(SupportMessage("m1", "Hi — when I open SquidCloud on my phone it asks for a vault password I never set.", "user", "2026-12-26T10:00:00Z"))
+    )
+
+    override suspend fun signIn(email: String, password: String): AuthSession =
+        AuthSession("fake-access", "fake-refresh", "fake-user", email.ifBlank { "you@example.com" })
+
+    override suspend fun signUp(email: String, password: String, fullName: String): AuthSession =
+        AuthSession("fake-access", "fake-refresh", "fake-user", email.ifBlank { "you@example.com" })
+
+    override suspend fun signOut(session: AuthSession) = Unit
+
+    override suspend fun refreshSession(refreshToken: String): AuthSession =
+        AuthSession("fake-access", "fake-refresh", "fake-user", "you@example.com")
+
+    override suspend fun requestPasswordReset(email: String) = Unit
+
+    override suspend fun verifyMfa(session: AuthSession, code: String): AuthSession =
+        session.copy(aal2Required = false)
+
+    override suspend fun trackLoginSuccess(session: AuthSession) = Unit
+
+    override suspend fun startOAuth(provider: String): String =
+        "https://squidcloud.vercel.app/oauth/callback?provider=$provider"
+
+    override suspend fun exchangeOAuthCode(code: String): AuthSession =
+        AuthSession("fake-access", "fake-refresh", "fake-user", "you@example.com")
+
+    override suspend fun getVaultMeta(session: AuthSession): VaultMeta? = null
+
+    override suspend fun updateMasterKey(session: AuthSession, meta: VaultMeta, rewrapped: RewrappedKey) = Unit
+
+    override suspend fun hasRegisteredPasskey(session: AuthSession): Boolean = false
+
+    override suspend fun isByokEnabled(session: AuthSession): Boolean = false
+
+    override suspend fun setupByokAccountKey(session: AuthSession, password: String) = Unit
+
+    override suspend fun createVault(session: AuthSession, password: String) {
+        if (password.length < 8) throw SquidApiException("Master password must be at least 8 characters")
+        VaultSession.setMaster(randomBytes(32))
+        VaultSession.setVaultKey(randomBytes(32), null)
+    }
+
+    override suspend fun unlockVaultWithPassword(session: AuthSession, password: String): Boolean = false
+
+    override suspend fun rewrapMasterKeyFromPhrase(
+        session: AuthSession,
+        meta: VaultMeta,
+        phrase: String,
+        newPassword: String
+    ): RewrappedKey = RewrappedKey("fake-wrapped", "fake-iv", "fake-salt", 310_000, 2)
+
+    override suspend fun exchangeImplicitTokens(accessToken: String, refreshToken: String): AuthSession =
+        AuthSession(accessToken, refreshToken, "fake-user", "you@example.com")
+
+    override suspend fun emitPasswordChangedSignal(session: AuthSession) = Unit
+
+    override suspend fun updatePassword(session: AuthSession, newPassword: String) = Unit
+
+    override suspend fun getProfile(session: AuthSession): Profile =
+        Profile(session.userId, session.email, username = "ada")
+
+    override suspend fun completeOnboarding(session: AuthSession, username: String, workspaceName: String, photoBytes: ByteArray?): Profile =
+        Profile(session.userId, session.email, username = username.ifBlank { "ada" })
+
+    override suspend fun listFiles(session: AuthSession, parentFolder: String?): List<FileItem> = listOf(
+        FileItem("f1", "field-notes.md", "text/markdown", 12_480, "2026-12-27T09:12:00Z", encrypted = true),
+        FileItem("f2", "studio-archive.zip", "application/zip", 84_000_000, "2026-12-25T18:40:00Z", encrypted = true),
+        FileItem("f3", "harbor-light.png", "image/png", 2_400_000, "2026-12-24T07:03:00Z", shared = true)
+    )
+
+    override suspend fun listFolders(session: AuthSession, parentFolder: String?): List<FolderItem> = listOf(
+        FolderItem("d1", "Personal", createdAt = "2026-12-20T00:00:00Z"),
+        FolderItem("d2", "Client work", createdAt = "2026-12-21T00:00:00Z")
+    )
+
+    override suspend fun listApiKeys(session: AuthSession): List<ApiKey> = listOf(
+        ApiKey("k1", "cli-laptop", "sq_live_9f2…", "2026-12-27T08:00:00Z", "2026-12-18T00:00:00Z"),
+        ApiKey("k2", "ci-backup", "sq_live_41a…", null, "2026-12-22T00:00:00Z")
+    )
+
+    override suspend fun createApiKey(session: AuthSession, name: String): String = "sq_live_fake_${name.hashCode()}"
+
+    override suspend fun deleteApiKey(session: AuthSession, keyId: String) = Unit
+
+    override suspend fun listTickets(session: AuthSession): List<SupportTicket> = tickets
+
+    override suspend fun getTicketMessages(session: AuthSession, ticketId: String): List<SupportMessage> =
+        messages[ticketId].orEmpty()
+
+    override suspend fun replyToTicket(session: AuthSession, ticketId: String, message: String) {
+        val existing = messages[ticketId].orEmpty()
+        messages[ticketId] = existing + SupportMessage("m${existing.size + 1}", message, "user")
+    }
+
+    override suspend fun createTicket(
+        session: AuthSession,
+        title: String,
+        description: String,
+        category: String,
+        priority: String
+    ): SupportTicket {
+        val ticket = SupportTicket("t${tickets.size + 1}", title, category, priority, "open")
+        tickets = listOf(ticket) + tickets
+        messages[ticket.id] = listOf(SupportMessage("m1", description, "user"))
+        return ticket
+    }
+}

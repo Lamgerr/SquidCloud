@@ -1,0 +1,16 @@
+{
+  "applinks": {
+    "apps": [],
+    "details": [
+      {
+        "appIDs": ["REPLACE_TEAM_ID.live.squidcloud.app"],
+        "paths": ["/oauth/*", "/dashboard*", "/auth*"],
+        "components": [
+          { "#": "/oauth/*" },
+          { "#": "/dashboard*" },
+          { "#": "/auth*" }
+        ]
+      }
+    ]
+  }
+}

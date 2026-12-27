@@ -1,76 +1,84 @@
 name: Build SquidCloud Android APK
 
+# Builds a testing (debug) APK of the native Compose app in native/
+# and uploads it as a run artifact. Replaces the old Capacitor release
+# workflow (android/ shell + build-android-local.sh were removed).
+# An optional SQUID_SUPABASE_ANON_KEY repo secret is forwarded into
+# BuildConfig; without it the APK runs on the built-in fake API.
+
 on:
   workflow_dispatch:
   push:
     branches:
-      - main
+      - fresh-main
+      - feat/native-android-apk-ci
     paths:
-      - "src/**"
-      - "public/**"
-      - "android/**"
-      - "scripts/generate-android-icons.sh"
-      - "capacitor.config.ts"
-      - "package.json"
-      - "package-lock.json"
+      - "native/**"
       - ".github/workflows/build-squidcloud-android-apk.yml"
 
 permissions:
   contents: read
 
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
-  build-android-apk:
+  build-debug-apk:
     runs-on: ubuntu-latest
-    env:
-      SQUIDCLOUD_STORE_PASSWORD: ${{ secrets.SQUIDCLOUD_STORE_PASSWORD }}
-      SQUIDCLOUD_KEY_ALIAS: ${{ secrets.SQUIDCLOUD_KEY_ALIAS }}
-      SQUIDCLOUD_KEY_PASSWORD: ${{ secrets.SQUIDCLOUD_KEY_PASSWORD }}
-      SQUIDCLOUD_KEYSTORE_BASE64: ${{ secrets.SQUIDCLOUD_KEYSTORE_BASE64 }}
+    timeout-minutes: 45
 
     steps:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v4
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
         with:
-          node-version: "20"
-          cache: "npm"
+          distribution: temurin
+          java-version: "17"
 
-      - name: Install dependencies
-        run: npm i
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.10.2"
 
-      - name: Restore SquidCloud keystore from env
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK packages
         run: |
           set -euo pipefail
-          if [ -z "$SQUIDCLOUD_KEYSTORE_BASE64" ]; then
-            echo "::error::Missing required env var: SQUIDCLOUD_KEYSTORE_BASE64"
-            exit 1
-          fi
-          mkdir -p android
-          # Remove any accidental whitespace/newlines from pasted base64 and decode safely.
-          printf '%s' "$SQUIDCLOUD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > android/squidcloud.keystore
-          if [ ! -s android/squidcloud.keystore ]; then
-            echo "::error::Decoded keystore file is empty"
-            exit 1
-          fi
-          echo "SQUIDCLOUD_KEYSTORE_PATH=$GITHUB_WORKSPACE/android/squidcloud.keystore" >> "$GITHUB_ENV"
+          SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
+          "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
+            "platforms;android-35" "build-tools;35.0.0" "platform-tools"
 
-      - name: Build Android APK using Local Script
+      - name: Generate Gradle wrapper
+        working-directory: native
+        run: gradle wrapper --gradle-version 8.10.2 --distribution-type bin
+
+      - name: Build testing (debug) APK
+        working-directory: native
+        env:
+          SQUID_SUPABASE_ANON_KEY: ${{ secrets.SQUID_SUPABASE_ANON_KEY }}
         run: |
-          sudo bash scripts/build-android-local.sh
+          set -euo pipefail
+          args=()
+          if [ -n "${SQUID_SUPABASE_ANON_KEY:-}" ]; then
+            args+=("-Psquid.supabase.anonKey=$SQUID_SUPABASE_ANON_KEY")
+          fi
+          ./gradlew :androidApp:assembleDebug "${args[@]}" --stacktrace
 
-      - name: Upload APK artifact
+      - name: Upload testing APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: squidcloud-release-apk
-          path: android/app/build/outputs/apk/release/app-release.apk
+          name: squidcloud-test-apk
+          path: native/androidApp/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+          retention-days: 14
 
-      - name: Push APK to SquidCloud Dev API
+      - name: Summarize APK
         run: |
-          curl -X POST "https://aouqcwbdoyrccjcrhzzi.supabase.co/functions/v1/cloudbliss-api/files/upload" \
-            -H "X-SquidCloud-Key: $SQUIDCLOUD_API_KEY" \
-            -F "file=@android/app/build/outputs/apk/release/app-release.apk"
-        env:
-          SQUIDCLOUD_API_KEY: ${{ secrets.SQUIDCLOUD_API_KEY }}
+          ls -lh native/androidApp/build/outputs/apk/debug/
+          sha256sum native/androidApp/build/outputs/apk/debug/app-debug.apk

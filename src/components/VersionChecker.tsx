@@ -1,10 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useToast } from '@/hooks/use-toast';
-import { App as CapacitorApp } from '@capacitor/app';
-import { Capacitor } from '@capacitor/core';
-import { Loader2, ShieldCheck, Smartphone, Download } from '@/lib/icon-map';
+import { Loader2, ShieldCheck, Download } from '@/lib/icon-map';
 import { supabase } from '@/integrations/supabase/client';
-import NativeDownloader from '@/capacitor-plugins/native-downloader';
 
 type UpdateStage =
   | 'idle'
@@ -33,8 +30,6 @@ export const VersionChecker = () => {
   const [statusMessage, setStatusMessage] = useState('Checking for updates…');
   const { toast } = useToast();
 
-  const isNative = Capacitor.isNativePlatform();
-  const isAndroidNative = isNative && Capacitor.getPlatform() === 'android';
 
   const compareVersions = (a: string, b: string): number => {
     const parse = (v: string) => v.split('.').map((part) => Number(part.replace(/[^\d]/g, '')) || 0);
@@ -51,15 +46,6 @@ export const VersionChecker = () => {
   };
 
   const getRuntimeVersion = async (): Promise<string | null> => {
-    if (isNative) {
-      try {
-        const info = await CapacitorApp.getInfo();
-        return info.version ?? null;
-      } catch {
-        return null;
-      }
-    }
-
     try {
       const res = await fetch(`/version.json?t=${Date.now()}`, { cache: 'no-cache' });
       const versionData = await res.json();
@@ -69,75 +55,9 @@ export const VersionChecker = () => {
     }
   };
 
-  const getUpdatePlatform = (): string => {
-    if (isAndroidNative) return 'android';
-    return 'windows';
-  };
-
-  const runAndroidForcedUpdate = async (update: AppUpdateInfo): Promise<void> => {
-    setStage('requesting-permission');
-    setStatusMessage('Requesting install permissions…');
-
-    const waitForInstallPermission = async (timeoutMs = 120000, intervalMs = 1500): Promise<boolean> =>
-      new Promise((resolve) => {
-        const startedAt = Date.now();
-        const timer = setInterval(async () => {
-          const elapsed = Date.now() - startedAt;
-          if (elapsed >= timeoutMs) {
-            clearInterval(timer);
-            resolve(false);
-            return;
-          }
-          try {
-            const nextPermission = await NativeDownloader.canRequestPackageInstalls();
-            if (nextPermission.allowed) {
-              clearInterval(timer);
-              resolve(true);
-            }
-          } catch {
-            // keep polling until timeout
-          }
-        }, intervalMs);
-      });
-
-    let permission = await NativeDownloader.canRequestPackageInstalls();
-    if (!permission.allowed) {
-      await NativeDownloader.openInstallPermissionSettings();
-      setStatusMessage('Enable install permission and return to continue…');
-      const granted = await waitForInstallPermission();
-      permission = { allowed: granted };
-    }
-
-    if (!permission.allowed) {
-      throw new Error('Install permission not granted');
-    }
-
-    setStage('downloading');
-    setStatusMessage('Pulling secure app update package…');
-    const fileName = `squidcloud-update-${update.version}.apk`;
-    const apkDownload = await NativeDownloader.downloadApkFromUrl({
-      url: update.download_url,
-      filename: fileName,
-    });
-
-    setStage('verifying');
-    setStatusMessage('Verifying APK signature against installed app…');
-    const verification = await NativeDownloader.verifyAndInstallApk({
-      apkPath: apkDownload.apkPath,
-    });
-
-    if (!verification.verified) {
-      throw new Error('APK signature verification failed');
-    }
-
-    if (verification.installIntentStarted) {
-      setStage('installing');
-      setStatusMessage('Installer opened. Complete installation to continue.');
-    } else {
-      setStage('awaiting-user-install');
-      setStatusMessage('Install permission required. Please enable and return.');
-    }
-  };
+  // The web/Electron build asks the update service as 'windows'; the native
+  // apps in `native/` update through their stores and ask as their platform.
+  const getUpdatePlatform = (): string => 'windows';
 
   const runDesktopForcedUpdate = async (update: AppUpdateInfo): Promise<void> => {
     setStage('downloading');
@@ -178,11 +98,7 @@ export const VersionChecker = () => {
         duration: 5000,
       });
 
-      if (isAndroidNative) {
-        await runAndroidForcedUpdate(latest);
-      } else {
-        await runDesktopForcedUpdate(latest);
-      }
+      await runDesktopForcedUpdate(latest);
     } catch (error: any) {
       console.error('Forced update flow failed:', error);
       setStage('failed');
@@ -345,11 +261,7 @@ export const VersionChecker = () => {
           <div className="flex h-full w-full items-center justify-center p-6">
             <div className="w-full max-w-lg rounded-2xl border bg-card p-6 shadow-2xl">
               <div className="mb-4 flex items-center gap-3">
-                {isAndroidNative ? (
-                  <Smartphone className="h-6 w-6 text-primary" />
-                ) : (
-                  <Download className="h-6 w-6 text-primary" />
-                )}
+                <Download className="h-6 w-6 text-primary" />
                 <h2 className="text-xl font-semibold">App update in progress</h2>
               </div>
 
