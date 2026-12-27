@@ -7,9 +7,9 @@ import { revokeFileShare, type FileItem } from '@/lib/api';
 import { useToast } from '@/hooks/use-toast';
 import { formatDistanceToNow } from 'date-fns';
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator,
-  DropdownMenuTrigger,
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
+import { ItemContextMenu, type MenuState } from '@/components/ItemContextMenu';
 import {
   Share2, RefreshCw, Loader2, X, Check, ChevronsUpDown, Search,
   MoreVertical, Link2, ExternalLink, Eye, Download,
@@ -90,6 +90,7 @@ const SharedView: React.FC<SharedViewProps> = ({
   const [searchQuery, setSearchQuery] = useState('');
   const [sortKey, setSortKey] = useState<SortKey>('date-desc');
   const [confirmKey, setConfirmKey] = useState<string | null>(null);
+  const [menu, setMenu] = useState<MenuState | null>(null);
   const [busyKey, setBusyKey] = useState<string | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -368,41 +369,33 @@ const SharedView: React.FC<SharedViewProps> = ({
                           </button>
                         </span>
                       ) : (
-                        <DropdownMenu>
-                          <DropdownMenuTrigger asChild>
-                            <button type="button" className="sh-kebab" aria-label={`Actions for ${row.name}`}>
-                              <MoreVertical size={15} />
-                            </button>
-                          </DropdownMenuTrigger>
-                          <DropdownMenuContent align="end" className="w-44">
-                            {row.shareId && (
-                              <>
-                                <DropdownMenuItem className="text-[12px]" onClick={() => void copyLink(row)}>
-                                  <Link2 className="w-3.5 h-3.5" />
-                                  <span className="flex-1">Copy link</span>
-                                </DropdownMenuItem>
-                                <DropdownMenuItem className="text-[12px]" onClick={() => openLink(row)}>
-                                  <ExternalLink className="w-3.5 h-3.5" />
-                                  <span className="flex-1">Open link</span>
-                                </DropdownMenuItem>
-                              </>
-                            )}
-                            {row.kind === 'file' && row.file && (
-                              <DropdownMenuItem className="text-[12px]" onClick={() => onFileClick(row.file!)}>
-                                <Eye className="w-3.5 h-3.5" />
-                                <span className="flex-1">Preview file</span>
-                              </DropdownMenuItem>
-                            )}
-                            <DropdownMenuSeparator />
-                            <DropdownMenuItem
-                              className="text-[12px]"
-                              onSelect={(e) => { e.preventDefault(); setConfirmKey(row.key); }}
-                            >
-                              <X className="w-3.5 h-3.5" />
-                              <span className="flex-1">Stop sharing</span>
-                            </DropdownMenuItem>
-                          </DropdownMenuContent>
-                        </DropdownMenu>
+                        <button
+                          type="button"
+                          className="sh-kebab"
+                          aria-label={`Actions for ${row.name}`}
+                          aria-haspopup="menu"
+                          onClick={(e) => {
+                            const box = e.currentTarget.getBoundingClientRect();
+                            const items = [];
+                            if (row.shareId) {
+                              items.push({ label: 'Copy link', icon: <Link2 size={14} />, run: () => void copyLink(row) });
+                              items.push({ label: 'Open link', icon: <ExternalLink size={14} />, run: () => openLink(row) });
+                            }
+                            if (row.kind === 'file' && row.file) {
+                              items.push({ label: 'Preview file', icon: <Eye size={14} />, run: () => onFileClick(row.file!) });
+                            }
+                            items.push({
+                              label: 'Stop sharing',
+                              icon: <X size={14} />,
+                              tone: 'danger' as const,
+                              divider: items.length > 0,
+                              run: () => setConfirmKey(row.key),
+                            });
+                            setMenu({ x: box.left, y: box.bottom, title: row.name, items });
+                          }}
+                        >
+                          <MoreVertical size={15} />
+                        </button>
                       )}
                     </span>
                   </motion.div>
@@ -412,6 +405,8 @@ const SharedView: React.FC<SharedViewProps> = ({
           </div>
         )}
       </div>
+
+      <ItemContextMenu menu={menu} onClose={() => setMenu(null)} />
     </div>
   );
 };
