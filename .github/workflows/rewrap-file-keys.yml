@@ -1,0 +1,62 @@
+name: Rewrap file keys
+
+# Moves escrowed file keys off the service-role-derived master key onto
+# SQUIDVEIL_MASTER_KEY. Dry run by default. The edge worker is CPU capped, so
+# work is drained one cursor page at a time rather than in a single pass.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run or apply'
+        required: true
+        default: dry-run
+        type: choice
+        options: [dry-run, apply]
+      page:
+        description: 'rows per request (1-200)'
+        required: false
+        default: '150'
+
+jobs:
+  rewrap:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Drain rewrap cursor
+        env:
+          REWRAP_TOKEN: ${{ secrets.REWRAP_TOKEN }}
+          DRY_RUN: ${{ inputs.mode == 'apply' && 'false' || 'true' }}
+          PAGE: ${{ inputs.page }}
+        run: |
+          set -uo pipefail
+          if [ -z "${REWRAP_TOKEN:-}" ]; then
+            echo "::error::REWRAP_TOKEN is not set. Add it under Settings > Secrets > Actions."
+            exit 1
+          fi
+          URL="https://aouqcwbdoyrccjcrhzzi.supabase.co/functions/v1/rewrap-file-keys"
+          cursor=""
+          rewrapped=0
+          already=0
+          for i in $(seq 1 60); do
+            body=$(jq -n --arg t "$REWRAP_TOKEN" --argjson d "$DRY_RUN" --argjson b "${PAGE:-150}" \
+                          --arg c "$cursor" \
+              '{token:$t, dry_run:$d, batch:$b, max_rows:$b} + (if $c == "" then {} else {cursor:$c} end)')
+            resp=$(curl -sS -m 300 -X POST "$URL" -H "Content-Type: application/json" --data-binary "$body")
+            echo "$resp" | jq -c '{scanned, already_v2, would_rewrap, rewrapped, unreadable, failed, done}'
+            if ! echo "$resp" | jq -e '.ok == true' >/dev/null; then
+              echo "::error::rewrap call failed: $resp"
+              exit 1
+            fi
+            unreadable=$(echo "$resp" | jq -r '.unreadable')
+            failed=$(echo "$resp" | jq -r '.failed')
+            if [ "$unreadable" != "0" ] || [ "$failed" != "0" ]; then
+              echo "::error::$unreadable unreadable and $failed failed rows - stop and investigate"
+              exit 1
+            fi
+            rewrapped=$((rewrapped + $(echo "$resp" | jq -r '.rewrapped')))
+            already=$((already + $(echo "$resp" | jq -r '.already_v2')))
+            cursor=$(echo "$resp" | jq -r '.next_cursor // ""')
+            if [ "$(echo "$resp" | jq -r '.done')" = "true" ] || [ -z "$cursor" ]; then
+              break
+            fi
+          done
+          echo "total rewrapped=$rewrapped already_v2=$already"
