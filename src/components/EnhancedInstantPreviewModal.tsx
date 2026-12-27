@@ -17,7 +17,6 @@ import { useIsMobile } from '@/hooks/use-mobile';
 import { isVaultUnlocked, getVaultFileMeta, decryptVaultBytes } from '@/lib/zk-vault-session';
 import { supabase } from '@/integrations/supabase/client';
 
-import VaultUnlockDialog from './VaultUnlockDialog';
 import SealedMediaFrame from './SealedMediaFrame';
 import { FileUpdateService } from '@/services/FileUpdateService';
 
@@ -165,8 +164,8 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
   const [decodedBlob, setDecodedBlob] = useState<Blob | null>(null);
   const v4PreviewRef = useRef(false);
   const [blobUrl, setBlobUrl] = useState<string | null>(null);
-  const [vaultUnlockOpen, setVaultUnlockOpen] = useState(false);
   const [vaultUnlockTick, setVaultUnlockTick] = useState(0);
+  const vaultRequestedFor = useRef(0);
   const loadGen = useRef(0);
   const closing = useRef(false);
   const kind: PreviewKind = file ? detectKind(file) : 'other';
@@ -226,6 +225,16 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
     return () => window.removeEventListener('squidcloud:vault-unlocked-for-file', retry);
   }, []);
 
+  /* One vault prompt per attempt: the dashboard owns the dialog, so a locked
+     vault is a single request rather than one per caller. */
+  const requestVaultUnlock = useCallback(() => {
+    if (vaultRequestedFor.current === loadGen.current) return;
+    vaultRequestedFor.current = loadGen.current;
+    window.dispatchEvent(new CustomEvent('squidcloud:vault-unlock-for-file', {
+      detail: { reason: 'Unlock your vault to view this encrypted file' },
+    }));
+  }, []);
+
   // Decrypt (skip for streaming video/3D handled by their own loaders)
   useEffect(() => {
     if (!isOpen || !file?.id) return;
@@ -236,10 +245,11 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
     if (kind === 'model') { setLoading(false); return; }
     setLoading(true); setError(null);
     /* Vault-sealed files must be decrypted before any viewer sees them. */
+    const vaultLocked = (message: string) => Object.assign(new Error(message), { vaultLocked: true });
     const sealVaultBlob = async (b: Blob): Promise<Blob | null> => {
       const meta = await getVaultFileMeta(file.id);
       if (!meta) return b;
-      if (!isVaultUnlocked()) { setVaultUnlockOpen(true); setLoading(false); return null; }
+      if (!isVaultUnlocked()) { requestVaultUnlock(); setLoading(false); return null; }
       const { data: { user } } = await supabase.auth.getUser();
       const plain = await decryptVaultBytes(
         await b.arrayBuffer(), user?.id || file.user_id || '', meta.salt, meta.iv,
@@ -253,10 +263,8 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
         const v4Meta = readV4Meta(file);
         if (v4Meta) {
           if (!hasV4Master()) {
-            window.dispatchEvent(new CustomEvent('squidcloud:vault-unlock-for-file', {
-              detail: { reason: 'Unlock your vault to view this encrypted file' },
-            }));
-            throw new Error('Unlock your vault to view this file');
+            requestVaultUnlock();
+            throw vaultLocked('Unlock your vault to view this file');
           }
           const { downloadV4Preview } = await import('@/lib/res54');
           const { data: { user } } = await supabase.auth.getUser();
@@ -281,7 +289,7 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
                 const m = await getVaultFileMeta(file.id);
                 let out = full;
                 if (m) {
-                  if (!isVaultUnlocked()) return;
+                  if (!isVaultUnlocked()) { requestVaultUnlock(); return; }
                   const { data: { user } } = await supabase.auth.getUser();
                   const plain = await decryptVaultBytes(await full.arrayBuffer(), user?.id || file.user_id || '', m.salt, m.iv);
                   out = new Blob([plain], { type: file.type || 'application/octet-stream' });
@@ -310,10 +318,13 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
         });
         setDecodedBlob(finalBlob); setLoading(false);
       } catch (e: any) {
+        const needsVault = e?.vaultLocked === true || /vault locked|unlock (your|the) vault/i.test(String(e?.message || ''));
         /* A chunk-limited preview can fail where a full download succeeds —
            older chunk indexes, or a provider that rejects ranged reads. Try
-           the whole file once before telling the user anything. */
-        if (kind !== 'model' && loadGen.current === gen) {
+           the whole file once before telling the user anything. A locked vault
+           is not that: the full download cannot decrypt it either, and asking
+           it for one raises a BYOK prompt that cannot succeed. */
+        if (!needsVault && kind !== 'model' && loadGen.current === gen) {
           try {
             const full = await smartDownload(file.id, { reason: 'preview-fallback', fileName: file.name, shareId });
             const sealed = await sealVaultBlob(full);
@@ -328,18 +339,14 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
           } catch { /* keep the original failure */ }
         }
         void reportClientError('preview', e, file?.id);
-        if (/vault locked|unlock your vault/i.test(String(e?.message || ''))) {
-          window.dispatchEvent(new CustomEvent('squidcloud:vault-unlock-for-file', {
-            detail: { reason: 'Unlock your vault to view this encrypted file' },
-          }));
-        }
+        if (needsVault) requestVaultUnlock();
         if (loadGen.current === gen) {
           setError(describePreviewError(e, file));
           setLoading(false);
         }
       }
     })();
-  }, [isOpen, file?.id, kind, shareId, vaultUnlockTick]);
+  }, [isOpen, file?.id, kind, shareId, vaultUnlockTick, requestVaultUnlock]);
 
   const handleDownload = useCallback(async () => {
     if (onDownload) { onDownload(); return; }
@@ -353,7 +360,10 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
       if (!decodedBlob || v4PreviewRef.current) {
         const m = await getVaultFileMeta(file.id);
         if (m) {
-          if (!isVaultUnlocked()) throw new Error('Unlock the vault to download this file');
+          if (!isVaultUnlocked()) {
+            requestVaultUnlock();
+            throw Object.assign(new Error('Unlock the vault to download this file'), { vaultLocked: true });
+          }
           const { data: { user } } = await supabase.auth.getUser();
           const plain = await decryptVaultBytes(await blob.arrayBuffer(), user?.id || file.user_id || '', m.salt, m.iv);
           out = new Blob([plain], { type: file.type || 'application/octet-stream' });
@@ -362,8 +372,11 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
       const url = URL.createObjectURL(out);
       const a = document.createElement('a'); a.href = url; a.download = file.name;
       document.body.appendChild(a); a.click(); a.remove();
-    } catch (e: any) { toast({ title: 'Download failed', description: e?.message, variant: 'destructive' }); }
-  }, [onDownload, decodedBlob, file?.id, file?.name, shareId, toast]);
+    } catch (e: any) {
+      if (e?.vaultLocked) { toast({ title: 'Unlock your vault', description: 'Unlock the vault to download this file.' }); return; }
+      toast({ title: 'Download failed', description: e?.message, variant: 'destructive' });
+    }
+  }, [onDownload, decodedBlob, file?.id, file?.name, shareId, toast, requestVaultUnlock]);
 
   const handleShare = useCallback(async () => {
     if (onShare) { await onShare(); onShareChange?.(); return; }
@@ -465,9 +478,6 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
           </div>
           <FloatingDock reduce={reduce} side={isCbVideo ? 'edge' : 'corner'} resetKey={file.id} onMinimize={close} onClose={() => leave(true)} />
         </div>
-        <VaultUnlockDialog open={vaultUnlockOpen} userId={file.user_id || ''}
-          onClose={() => setVaultUnlockOpen(false)}
-          onUnlocked={() => setVaultUnlockTick(t => t + 1)} />
       </CustomDialogContent>
     </Dialog>
   );

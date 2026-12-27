@@ -34,13 +34,12 @@ function notify(): void {
   listeners.forEach((l) => l());
 }
 
+/* Newest first. Severity is an attribute of a signal, not its position:
+   a feed that reorders by severity reads as shuffling, and any date grouping
+   built on top of it comes out interleaved. */
 function sortAndCap(list: Signal[]): Signal[] {
   return [...list]
-    .sort((a, b) => {
-      const sev = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity];
-      if (sev !== 0) return sev;
-      return b.created_at.localeCompare(a.created_at);
-    })
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))
     .slice(0, MAX_SIGNALS);
 }
 

@@ -7,6 +7,23 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), section
 being `Added`, `Changed`, `Fixed` and `Security`. Older releases (13.0.119 and
 below) are catalogued on the patch notes page.
 
+## [14.0.34] - 2026-12-27
+
+### Changed
+
+- **Signals** is rebuilt. The bell opens a panel that stays in the window at
+  any width, with an unread count, a mark-all-read action and per-row clear.
+  The Signals page groups by day, tags each row with its type, and filters by
+  All, Unread and Urgent with live counts.
+- Opening a file shows one vault prompt, not three. A locked vault no longer
+  queues a BYOK key prompt behind it, and closing the prompt no longer opens a
+  second copy of it.
+
+### Fixed
+
+- The dashboard no longer shows two scrollbars side by side: the document
+  hands scrolling to the app shell.
+
 ## [13.0.133] - 2026-12-27
 
 ### Changed

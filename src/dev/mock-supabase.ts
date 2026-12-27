@@ -68,6 +68,28 @@ const FILES: Row[] = FILE_NAMES.map(([name, type, size], i) => ({
   updated_at: iso((i * 2) % 30, i),
 }));
 
+/* One v4-sealed row so the vault-locked preview path can be exercised. */
+FILES.push({
+  id: fid(999),
+  name: 'vault-sealed.pdf',
+  type: 'application/pdf',
+  size: 480000,
+  storage_path: `${UID}/vault-sealed.pdf`,
+  parent_id: null,
+  user_id: UID,
+  workspace_id: WS,
+  encrypted: true,
+  encryption_key: 'e2e_v4',
+  shared: false,
+  is_deleted: false,
+  deleted_at: null,
+  tags: [JSON.stringify({
+    v4: { fileId: fid(999), saltB64: 'AAAAAAAAAAAAAAAAAAAAAA==', originalSize: 480000, originalName: 'vault-sealed.pdf', originalType: 'application/pdf', version: 4, userId: UID },
+  })],
+  created_at: iso(0, 1),
+  updated_at: iso(0, 1),
+});
+
 const TRASHED: Row[] = ['Old contract.pdf', 'Screenshot 2025-11-02.png', 'draft.docx', 'temp.zip'].map((name, i) => ({
   id: fid(100 + i + 1),
   name,
@@ -128,7 +150,23 @@ const TABLE: Record<string, Row[]> = {
   file_request_submissions: [],
   activity_log: [],
   notifications: [],
-  signals: [],
+  signals: [
+    { id: id('sg'), user_id: UID, service_id: 'cloudbliss', type: 'share_downloaded', severity: 'info',
+      title: "Shared file downloaded: 'a.png'", body: 'Someone downloaded your shared file.',
+      link: '/dashboard?tab=shared', data: {}, read_at: null, created_at: iso(-0.2) },
+    { id: id('sg'), user_id: UID, service_id: 'cloudbliss', type: 'share_viewed', severity: 'info',
+      title: "Shared file viewed: 'a.png'", body: 'Someone opened your shared link.',
+      link: '/dashboard?tab=shared', data: {}, read_at: null, created_at: iso(-0.4) },
+    { id: id('sg'), user_id: UID, service_id: 'cloudbliss', type: 'file_shared', severity: 'info',
+      title: 'Share link created', body: 'Your file share link is ready to send.',
+      link: '/dashboard?tab=shared', data: {}, read_at: null, created_at: iso(-0.6) },
+    { id: id('sg'), user_id: UID, service_id: 'squidveil', type: 'password_changed', severity: 'warning',
+      title: 'Password changed', body: 'Your account password was changed from a new device.',
+      link: '/security', data: {}, read_at: iso(-25), created_at: iso(26) },
+    { id: id('sg'), user_id: UID, service_id: 'cloudbliss', type: 'import_completed', severity: 'info',
+      title: 'Import completed', body: '12 files imported from CloudBliss.',
+      link: '/dashboard', data: {}, read_at: iso(-70), created_at: iso(72) },
+  ],
 };
 
 type Mode = 'many' | 'single' | 'maybeSingle';

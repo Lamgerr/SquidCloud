@@ -1,5 +1,7 @@
 import { useEffect, useSyncExternalStore } from 'react';
-import { signalsStore } from '@/lib/signals-client';
+import { signalsStore, type Signal } from '@/lib/signals-client';
+
+export type SignalList = Signal[];
 
 export function useSignals(uid: string | null | undefined) {
   const signals = useSyncExternalStore(
