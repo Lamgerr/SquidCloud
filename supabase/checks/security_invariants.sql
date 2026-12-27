@@ -36,6 +36,18 @@ with checks(label, violations) as (
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef
      and has_function_privilege('anon', p.oid, 'execute')
+     -- The edge middleware must answer before a session exists, so exactly one
+     -- function keeps an anon grant. anon_definer_writes below is what makes
+     -- that grant safe: no anon-callable definer may write.
+     and p.proname <> 'kza_check_country_block'
+  union all
+  -- anon_definer_writes: an anon-callable SECURITY DEFINER function must be
+  -- read-only. The previous geo body inserted into kza_geo_events per call.
+  select 'anon_definer_writes', coalesce(array_agg(p.proname::text), '{}')
+    from pg_proc p join pg_namespace n on n.oid = p.pronamespace
+   where n.nspname = 'public' and p.prosecdef
+     and has_function_privilege('anon', p.oid, 'execute')
+     and p.prosrc ~* '\m(insert|update|delete)\M'
   union all
   -- public_buckets
   select 'public_buckets', coalesce(array_agg(id::text), '{}')

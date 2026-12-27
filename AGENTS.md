@@ -442,3 +442,27 @@ because the page CSS is scoped to `html.sq-app-root .tv-root` (set by
 Reference: `docs/ACCOUNT-SETTINGS-SYSTEM.md` (sections, primitives, embedding
 rules, and the table of removed preference toggles). Design rules:
 `docs/UI-UX-STANDARD.md` section 5.6.
+
+## Geo, edge middleware, and database objects
+
+`middleware.ts` runs at the edge and calls PostgREST directly with the anon key
+to decide whether to serve or show the region block page. Its only channel is
+`public.kza_check_country_block`, which delegates to `kza_geo_evaluate` with
+`p_context = 'session'`. Two consequences:
+
+- Before dropping or revoking any database object, search the whole repo, not
+  just `src/` and `supabase/functions/`. Dropping the geo function took
+  production down for every visitor: the middleware fails closed with
+  "Unable to verify region" whenever the RPC errors, so a 404 became a site-wide
+  403 within one deploy.
+- That function keeps the single anon grant in the project, so it must stay
+  read-only. The version that shipped before inserted into `kza_geo_events` on
+  every unauthenticated call. `supabase/checks/security_invariants.sql` now
+  enforces `anon_definer_writes`: no anon-executable `SECURITY DEFINER` function
+  may contain INSERT/UPDATE/DELETE.
+
+Geo semantics are intentionally split by context, and both callers must say
+which one they are: `signup` applies the allowlist when `geo_mode` is
+`allowlist` and fails closed on an unknown country; `session` honours explicit
+block rows only and fails open, so an existing user is never locked out by a
+country the allowlist simply has not listed yet.
