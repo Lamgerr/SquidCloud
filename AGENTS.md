@@ -483,6 +483,14 @@ throws `Cannot access 'x' before initialization` at mount, leaving a blank page.
 `npx vite --config vite.harness.config.mts` serves `harness.html` with mocked
 auth, and `?route=/dashboard&still` mounts the real dashboard.
 
+## Row menus in the dashboard
+
+Radix `DropdownMenu` opens off-screen for rows at the right edge of a wide
+dashboard table (only a sliver of the panel is visible). Table rows use
+`src/components/ItemContextMenu.tsx` instead: it portals to `document.body`,
+measures itself with `useLayoutEffect`, clamps to the viewport and restores
+focus. Sort/filter dropdowns in the page header still use Radix.
+
 ## Release notes
 
 `CHANGELOG.md` at the repo root is the only release list. Adding an entry ships it:

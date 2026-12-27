@@ -7,6 +7,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), section
 being `Added`, `Changed`, `Fixed` and `Security`. Older releases (13.0.119 and
 below) are catalogued on the patch notes page.
 
+## [13.0.133] - 2026-12-27
+
+### Changed
+
+- Shared is a real table now: each link shows its name, state, when it was
+  shared, and view/download counts, with the same row menu the file list uses.
+- Settings flattens the embedded encryption and developer panels into the page
+  instead of stacking a card inside a card.
+
+### Fixed
+
+- Shared row menus opened past the right edge of the window, leaving only a
+  sliver visible.
+- A shared folder showed the word "Folder" instead of its name when the folder
+  lookup was filtered out of the links query.
+
 ## [13.0.128] - 2026-12-27
 
 ### Added
