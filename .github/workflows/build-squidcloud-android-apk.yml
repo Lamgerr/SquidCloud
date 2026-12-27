@@ -43,13 +43,16 @@ jobs:
         with:
           gradle-version: "8.10.2"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
+      # ubuntu-latest runners ship the Android SDK + cmdline-tools;
+      # install the API 35 packages directly (setup-android@v3 tries to
+      # install the removed legacy "tools" package and fails).
       - name: Install Android SDK packages
         run: |
           set -euo pipefail
           SDK_ROOT="${ANDROID_SDK_ROOT:-$ANDROID_HOME}"
+          if [ -z "$SDK_ROOT" ]; then SDK_ROOT=/usr/local/lib/android/sdk; fi
+          echo "Using Android SDK at $SDK_ROOT"
+          ls "$SDK_ROOT/cmdline-tools" || true
           yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" --licenses > /dev/null || true
           "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK_ROOT" \
             "platforms;android-35" "build-tools;35.0.0" "platform-tools"
