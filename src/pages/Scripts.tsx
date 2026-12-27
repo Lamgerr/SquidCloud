@@ -94,6 +94,8 @@ function relTime(iso?: string | null): string {
   return d < 30 ? `${d}d ago` : new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
+/* The dashboard mounts this as a tab and already supplies page padding; the
+   /scripts route mounts it as a page and must supply its own. */
 const Scripts: React.FC = () => {
   const [scripts, setScripts] = useState<SquidScript[]>([]);
   const [loading, setLoading] = useState(true);
@@ -145,7 +147,6 @@ const Scripts: React.FC = () => {
       title="SquidActions"
       subtitle={`${scripts.length} pipelines · ${totalRuns} runs`}
       wide
-      bare
       actions={
         <button onClick={() => navigate('/scripts/new')} className="sc-new">
           <Plus />

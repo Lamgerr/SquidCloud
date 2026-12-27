@@ -743,6 +743,21 @@ html.sq-app-root .tv-root .tv-rail[role="tablist"]::before{display:none!importan
 .tv-embed button[class*="w-full"] { width: auto !important; }
 .tv-embed .tv-embed-primary { background: rgba(232, 231, 225, 0.11) !important; border-color: rgba(232, 231, 225, 0.24) !important; color: var(--tv-ink) !important; }
 .tv-embed .tv-embed-inner { display: grid; gap: 12px; }
+/* An embedded panel is one surface: its own nested cards collapse to hairline
+   sections so the pod does not read as a card inside a card. */
+html.sq-app-root .tv-root .tv-embed :is(div, section, li, ul)[class*="rounded"] {
+  border: 0 !important;
+  background: transparent !important;
+  background-image: none !important;
+  box-shadow: none !important;
+}
+.tv-embed > * > * + * { border-top: 1px solid var(--tv-line); padding-top: 14px; margin-top: 14px; }
+.tv-embed :is(div, section)[class*="px-"], .tv-embed :is(div, section)[class*="p-6"],
+.tv-embed :is(div, section)[class*="p-5"] { padding-left: 0 !important; padding-right: 0 !important; }
+html.sq-app-root .tv-root .tv-embed svg { color: var(--tv-ink-2) !important; }
+.tv-embed :is(h3, h4) { font-size: 12.5px !important; font-weight: 500 !important; color: var(--tv-ink) !important; }
+.tv-embed :is(ul, ol) { margin: 0 !important; padding: 0 !important; list-style: none !important; }
+.tv-embed li { padding: 6px 0 !important; font-size: 12px !important; color: var(--tv-ink-2) !important; }
 
 /* ── encryption settings: same glass, no cartoon colours ────────── */
 .tv-enc-card{background:var(--tv-glass)!important;background-image:none!important;
@@ -1927,7 +1942,12 @@ const AccountSettings = () => {
         </TvPod>
 
         {isPremium && (
-          <TvPod danger title="Cancel Plan">
+          <TvPod
+            danger
+            title="Cancel plan"
+            icon={<ShieldAlert className="h-4 w-4" />}
+            subtitle="Stops the renewal. Files stay readable until the period ends."
+          >
             <CancelSubscriptionFlow
               userId={user?.id || ''}
               planType={profile?.tier}

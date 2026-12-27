@@ -63,7 +63,6 @@ import { previewTabs } from '@/services/preview-tabs';
 import TrashTab from '@/components/TrashTab';
 import AnalyticsDashboard from '@/components/AnalyticsDashboard';
 import StorageTab from '@/components/StorageTab';
-import Scripts from '@/pages/Scripts';
 import MobileBottomNavbar from '@/components/MobileBottomNavbar';
 import MobileNavHeader from '@/components/MobileNavHeader';
 import { SignalsBell } from '@/components/SignalsBell';
@@ -280,11 +279,6 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   // Tab chords (`g` then a letter) live in the global shortcut provider; the
   // rail prints them on hover, so they have to actually work.
   const { on: onShortcut } = useKeyboardShortcutsContext();
-  useEffect(() => {
-    const tabs = ['files', 'shared', 'trash', 'scripts', 'file-requests', 'analytics', 'settings'];
-    const offs = tabs.map(t => onShortcut(`goto:${t}`, () => setActiveTab(t)));
-    return () => offs.forEach(off => off());
-  }, [onShortcut]);
   const mainScrollRef = useRef<HTMLElement>(null);
   const [shellScrolled, setShellScrolled] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() =>
@@ -410,6 +404,17 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   }, [user]);
   const { toast }                  = useToast();
   const navigate                   = useNavigate();
+  // SquidActions is a standalone route; the rail's entry and its G A chord both
+  // leave the dashboard instead of opening a second copy of the page in a tab.
+  const handleTabChange = useCallback((tab: string) => {
+    if (tab === 'scripts') { navigate('/scripts'); return; }
+    setActiveTab(tab);
+  }, [navigate]);
+  useEffect(() => {
+    const tabs = ['files', 'shared', 'trash', 'scripts', 'file-requests', 'analytics', 'settings'];
+    const offs = tabs.map(t => onShortcut(`goto:${t}`, () => handleTabChange(t)));
+    return () => offs.forEach(off => off());
+  }, [onShortcut, handleTabChange]);
   const isMobile                   = useIsMobile();
   const { verifyOperationNow }     = useBiometricAuthContext();
   const { bookmarks, isBookmarked, getColor, toggleBookmark, setColor } = useBookmarks();
@@ -2033,7 +2038,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
           {/* Sidebar */}
           <EnterpriseSidebar
             activeTab={activeTab}
-            onTabChange={setActiveTab}
+            onTabChange={handleTabChange}
             sidebarCollapsed={sidebarCollapsed}
             onToggleCollapse={handleToggleCollapse}
             user={user}
@@ -2179,7 +2184,7 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
               {activeTab === 'analytics' && <div className="sq-tab-enter"><AnalyticsDashboard /></div>}
               {activeTab === 'secrets'   && <div className="sq-tab-enter"><SquidVeilSecrets /></div>}
               {activeTab === 'storage'   && <div className="sq-tab-enter"><StorageTab /></div>}
-              {activeTab === 'scripts'   && <div className="sq-tab-enter"><Scripts /></div>}
+
               {activeTab === 'file-requests' && (
                 profile?.is_premium ? (
                   <div className="sq-tab-enter space-y-5">

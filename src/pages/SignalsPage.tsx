@@ -20,8 +20,9 @@ const SG_CSS = `
   color:var(--sa-mute,#8d8f89);font:400 12px/1 var(--sa-f,-apple-system,sans-serif);cursor:pointer}
 .sg-act:hover{color:var(--sa-text,#e8e7e1);background:var(--sa-bg-2,#0e1110)}
 .sg-act svg{width:14px;height:14px}
-.sg-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;
-  padding:72px 0;text-align:center;border:1px solid var(--sa-line,#1f2221);border-radius:16px}
+.sg-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;
+  max-width:480px;margin:0 auto;padding:48px 32px;text-align:center;
+  border:1px solid var(--sa-line,#1f2221);border-radius:16px}
 .sg-empty>svg{width:40px;height:40px;color:var(--sa-dim,#62655f)}
 .sg-empty-t{margin:0;font-size:13px;color:var(--sa-mute,#8d8f89)}
 .sg-empty-s{margin:4px 0 0;font-size:11px;color:var(--sa-dim,#62655f)}
@@ -48,10 +49,12 @@ const SG_CSS = `
   color:var(--sa-mute,#8d8f89);font:400 10px/1.3 var(--sa-f,-apple-system,sans-serif);
   text-transform:uppercase;letter-spacing:.04em}
 .sg-tag-urgent{color:var(--sa-text,#e8e7e1)}
-.sg-clear{opacity:0;align-self:center;padding:6px;border:0;border-radius:8px;
-  background:transparent;color:var(--sa-mute,#8d8f89);cursor:pointer;transition:opacity .18s}
-.sg-row:hover .sg-clear,.sg-clear:focus-visible{opacity:1}
-.sg-clear:hover{color:var(--sa-text,#e8e7e1);background:var(--sa-bg-3,#141816)}
+.sg-clear{align-self:center;padding:6px;border:0;border-radius:8px;
+  background:transparent;color:var(--sa-dim,#62655f);cursor:pointer;
+  transition:color .18s,background-color .18s}
+.sg-clear:hover,.sg-clear:focus-visible{color:var(--sa-text,#e8e7e1);background:var(--sa-bg-3,#141816)}
+.sg-clear:focus-visible{outline:2px solid var(--sa-line,#3a3d3a);outline-offset:1px}
+.sg-row:focus-visible{outline:2px solid var(--sa-line,#3a3d3a);outline-offset:-2px;border-radius:16px}
 .sg-clear svg{width:15px;height:15px}
 `;
 
@@ -96,26 +99,22 @@ export default function SignalsPage() {
       layoutId="signals-tabs"
     >
       <style>{SG_CSS}</style>
-      <div className="sg-actions">
-        {unreadCount > 0 && (
-          <button
-            onClick={() => void markAllRead()}
-            className="sg-act"
-          >
-            <Check />
-            Mark all read
-          </button>
-        )}
-        {signals.length > 0 && (
-          <button
-            onClick={() => void clearAll()}
-            className="sg-act"
-          >
-            <Trash2 />
-            Clear all
-          </button>
-        )}
-      </div>
+      {(unreadCount > 0 || signals.length > 0) && (
+        <div className="sg-actions">
+          {unreadCount > 0 && (
+            <button onClick={() => void markAllRead()} className="sg-act">
+              <Check />
+              Mark all read
+            </button>
+          )}
+          {signals.length > 0 && (
+            <button onClick={() => void clearAll()} className="sg-act">
+              <Trash2 />
+              Clear all
+            </button>
+          )}
+        </div>
+      )}
 
       {filtered.length === 0 ? (
         <div className="sg-empty">
@@ -132,8 +131,16 @@ export default function SignalsPage() {
           {filtered.map((s) => (
             <div
               key={s.id}
+              role="button"
+              tabIndex={0}
               className={cn('sg-row', !s.read_at && 'sg-row-unread')}
               onClick={() => void handleItemClick(s)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  void handleItemClick(s);
+                }
+              }}
             >
               <span className={cn('sg-dot', SEVERITY_DOT[s.severity])} />
               <div className="sg-main">
