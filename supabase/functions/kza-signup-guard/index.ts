@@ -100,10 +100,33 @@ serve(async (req: Request, info?: { remoteAddr?: { hostname?: string } }) => {
     }
   }
 
+  const emailHash = (await supabase.rpc("kza_email_norm_hash", { p_email: email }))?.data ?? null;
+
+  // Only hard bans stop a signup. Shadow bans stay invisible on purpose: they
+  // degrade quietly in sentinel rather than telling an abuser they were caught.
+  const hasHardBan = async (entityType: string, value: string | null) => {
+    if (!value) return false;
+    const { data } = await supabase
+      .from("kza_banned_entities")
+      .select("id")
+      .eq("is_active", true)
+      .eq("shadow", false)
+      .eq("entity_type", entityType)
+      .eq("entity_value", value)
+      .or("banned_until.is.null,banned_until.gt.now()")
+      .limit(1);
+    return (data?.length ?? 0) > 0;
+  };
+
+  if ((await hasHardBan("IP", ip)) || (await hasHardBan("EMAIL", emailHash))) {
+    reasons.push("banned_entity");
+    score = 100;
+  }
+
   const allowed = reasons.length === 0;
 
   await supabase.from("kza_signup_decisions").insert({
-    email_hash: (await supabase.rpc("kza_email_norm_hash", { p_email: email }))?.data ?? null,
+    email_hash: emailHash,
     email_domain: domain,
     ip,
     country,
