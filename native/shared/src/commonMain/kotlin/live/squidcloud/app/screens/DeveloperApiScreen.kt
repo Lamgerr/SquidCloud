@@ -1,5 +1,7 @@
 package live.squidcloud.app.screens
 
+import androidx.compose.ui.unit.sp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -109,7 +111,7 @@ fun DeveloperApiScreen(
                 ) {
                     Text(
                         label,
-                        style = SquidType.MonoData.copy(fontSize = androidx.compose.ui.unit.sp(11)),
+                        style = SquidType.MonoData.copy(fontSize = (11).sp),
                         color = if (active) Color.Black else SquidColor.Mute
                     )
                 }

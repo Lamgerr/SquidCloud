@@ -1,5 +1,7 @@
 package live.squidcloud.app.components
 
+import androidx.compose.ui.unit.sp
+
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -206,7 +208,7 @@ fun SquidField(
         }
         if (hint != null) {
             Spacer(Modifier.height(6.dp))
-            Text(hint, style = SquidType.BodySmall.copy(fontSize = androidx.compose.ui.unit.sp(11.5)), color = palette.faint)
+            Text(hint, style = SquidType.BodySmall.copy(fontSize = (11.5).sp), color = palette.faint)
         }
     }
 }

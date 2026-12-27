@@ -88,8 +88,8 @@ private fun pctDecode(value: String): String {
  * app-scheme recovery link) for squidcloud.vercel.app into an
  * [AuthDeepLink]. Shared by both platform hosts so Android and iOS
  * handle identical URLs identically. Returns null for unrelated links
- * and for in-domain paths the app does not claim (/oauth/*, /dashboard*,
- * /auth* on https; any path on the app scheme).
+ * and for in-domain paths the app does not claim (the oauth, dashboard
+ * and auth path families on https; any path on the app scheme).
  */
 fun parseSquidDeepLink(raw: String): AuthDeepLink? {
     val fragSplit = raw.split("#", limit = 2)

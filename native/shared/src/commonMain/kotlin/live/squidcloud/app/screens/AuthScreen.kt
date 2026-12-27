@@ -177,7 +177,9 @@ fun AuthScreen(
     }
     LaunchedEffect(initialMessage) {
         if (initialMessage != null) {
-            toast(initialMessage)
+            // Direct state writes: local toast() is declared below this point.
+            toastMessage = initialMessage
+            toastTick++
             onMessageShown()
         }
     }

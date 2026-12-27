@@ -1,5 +1,7 @@
 package live.squidcloud.app.screens
 
+import androidx.compose.ui.unit.sp
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -241,7 +243,7 @@ fun AccountSettingsScreen(
         Spacer(Modifier.height(12.dp))
         Text(
             "Signing out locks the vault and clears the stored session on this device.",
-            style = SquidType.BodySmall.copy(fontSize = androidx.compose.ui.unit.sp(11.5)),
+            style = SquidType.BodySmall.copy(fontSize = (11.5).sp),
             color = palette.faint
         )
         Spacer(Modifier.height(24.dp))

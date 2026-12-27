@@ -200,7 +200,7 @@ fun base64UrlDecode(value: String): ByteArray {
     return out.toByteArray()
 }
 
-/** System photo picker (web: <input type=file accept=image/*>). Null result = cancelled. */
+/** System photo picker (web: file input accepting images). Null result = cancelled. */
 expect object PhotoPicker {
     fun launch(onResult: (ByteArray?) -> Unit)
 }

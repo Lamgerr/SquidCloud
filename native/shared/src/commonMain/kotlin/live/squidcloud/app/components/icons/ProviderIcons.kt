@@ -12,7 +12,7 @@ val GitHubIcon: ImageVector = ImageVector.Builder(
     name = "GitHubIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 256.0f, viewportHeight = 250.0f
 ).apply {
-    addPath({
+    addPath(pathFill = SolidColor(Color.White)) {
         moveTo(128.001, 0.0)
         curveTo(57.317, 0.0, 0.0, 57.307, 0.0, 128.001)
         curveTo(0.0, 184.555, 36.676, 232.536, 87.535, 249.461)
@@ -74,7 +74,7 @@ val GitHubIcon: ImageVector = ImageVector.Builder(
         curveTo(92.729, 209.712, 91.353, 209.076, 91.164, 208.055)
         curveTo(90.98, 206.999, 92.057, 205.941, 93.54, 205.668)
         curveTo(95.054, 205.405, 96.408, 206.024, 96.601, 207.071)
-    }, pathFill = SolidColor(Color.White))
+    }
 }.build()
 
 /** Google brand mark — path data copied verbatim from mobile references/authpage.html (256x262 viewBox). */
@@ -82,7 +82,7 @@ val GoogleIcon: ImageVector = ImageVector.Builder(
     name = "GoogleIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 256.0f, viewportHeight = 262.0f
 ).apply {
-    addPath({
+    addPath(pathFill = SolidColor(Color.White)) {
         moveTo(255.878, 133.451)
         curveTo(255.878, 122.717, 255.007, 114.884, 253.122, 106.761)
         lineTo(130.55, 106.761)
@@ -93,8 +93,8 @@ val GoogleIcon: ImageVector = ImageVector.Builder(
         lineTo(214.318, 229.21)
         lineTo(217.003, 229.478)
         curveTo(241.662, 206.704, 255.878, 173.196, 255.878, 133.451)
-    }, pathFill = SolidColor(Color.White))
-    addPath({
+    }
+    addPath(pathFill = SolidColor(Color.White)) {
         moveTo(130.55, 261.1)
         curveTo(165.798, 261.1, 195.389, 249.495, 217.003, 229.478)
         lineTo(175.807, 197.565)
@@ -104,8 +104,8 @@ val GoogleIcon: ImageVector = ImageVector.Builder(
         lineTo(14.452, 187.687)
         lineTo(13.925, 189.152)
         curveTo(35.393, 231.798, 79.49, 261.1, 130.55, 261.1)
-    }, pathFill = SolidColor(Color.White))
-    addPath({
+    }
+    addPath(pathFill = SolidColor(Color.White)) {
         moveTo(56.281, 156.37)
         curveTo(53.525, 148.247, 51.93, 139.543, 51.93, 130.55)
         curveTo(51.93, 121.556, 53.525, 112.853, 56.136, 104.73)
@@ -115,8 +115,8 @@ val GoogleIcon: ImageVector = ImageVector.Builder(
         curveTo(5.077, 89.644, 0.0, 109.517, 0.0, 130.55)
         curveTo(0.0, 151.583, 5.077, 171.455, 13.925, 189.152)
         close()
-    }, pathFill = SolidColor(Color.White))
-    addPath({
+    }
+    addPath(pathFill = SolidColor(Color.White)) {
         moveTo(130.55, 50.479)
         curveTo(155.064, 50.479, 171.6, 61.068, 181.029, 69.917)
         lineTo(217.873, 33.943)
@@ -124,7 +124,7 @@ val GoogleIcon: ImageVector = ImageVector.Builder(
         curveTo(79.49, 0.0, 35.393, 29.301, 13.925, 71.947)
         lineTo(56.136, 104.73)
         curveTo(66.726, 73.253, 96.027, 50.479, 130.55, 50.479)
-    }, pathFill = SolidColor(Color.White))
+    }
 }.build()
 
 /** Discord brand mark — path data copied verbatim from mobile references/authpage.html (256x199 viewBox). */
@@ -132,7 +132,7 @@ val DiscordIcon: ImageVector = ImageVector.Builder(
     name = "DiscordIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 256.0f, viewportHeight = 199.0f
 ).apply {
-    addPath({
+    addPath(pathFill = SolidColor(Color.White)) {
         moveTo(216.856, 16.597)
         arcTo(208.5f, 208.5f, 0.0f, false, false, 164.042, 0.0)
         curveTo(161.767, 4.113, 159.109, 9.645, 157.276, 14.046)
@@ -160,7 +160,7 @@ val DiscordIcon: ImageVector = ImageVector.Builder(
         curveTo(147.511, 94.54, 157.659, 82.715, 170.525, 82.715)
         curveTo(183.392, 82.715, 193.761, 94.519, 193.54, 108.915)
         curveTo(193.54, 123.29, 183.392, 135.095, 170.525, 135.095)
-    }, pathFill = SolidColor(Color.White))
+    }
 }.build()
 
 /** Passkey glyph — stroke path data verbatim from mobile references/authpage.html (24x24). */
@@ -168,7 +168,7 @@ val PasskeyIcon: ImageVector = ImageVector.Builder(
     name = "PasskeyIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath({
+    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f) {
         moveTo(5.0, 6.5)
         arcTo(9.0f, 9.0f, 0.0f, false, true, 19.0, 6.5)
         moveTo(3.5, 15.0)
@@ -184,7 +184,7 @@ val PasskeyIcon: ImageVector = ImageVector.Builder(
         curveTo(12.0, 16.0, 11.2, 19.0, 9.5, 21.5)
         moveTo(15.0, 19.5)
         lineTo(14.4, 21.5)
-    }, pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f,
+    }
         strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
 
@@ -193,18 +193,18 @@ val KeyIcon: ImageVector = ImageVector.Builder(
     name = "KeyIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath({
+    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f) {
         moveTo(4.0, 15.0)
         arcTo(4.0f, 4.0f, 0.0f, true, false, 12.0, 15.0)
         arcTo(4.0f, 4.0f, 0.0f, true, false, 4.0, 15.0)
-    }, pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f,
+    }
         strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
-    addPath({
+    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f) {
         moveTo(11.0, 12.0)
         lineTo(19.0, 4.0)
         moveTo(16.0, 7.0)
         lineTo(19.0, 10.0)
-    }, pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f,
+    }
         strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
 
@@ -213,10 +213,10 @@ val CheckIcon: ImageVector = ImageVector.Builder(
     name = "CheckIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath({
+    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFF000000)), strokeLineWidth = 2.2f) {
         moveTo(5.0, 12.5)
         lineTo(9.5, 17.0)
         lineTo(19.0, 7.5)
-    }, pathFill = null, pathStroke = SolidColor(Color(0xFF000000)), strokeLineWidth = 2.2f,
+    }
         strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
