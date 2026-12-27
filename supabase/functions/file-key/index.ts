@@ -38,13 +38,14 @@ function envMasterKey(): Uint8Array | null {
   return env && /^[0-9a-f]{64}$/i.test(env) ? fromHex(env) : null;
 }
 
-/** KEK from the env master only. The service-derived fallback was removed:
- *  every row in file_key_vault is key_version 2, rewritten and roundtrip
- *  verified under this KEK, so deriving a KEK from the service role key would
- *  only weaken the guarantee that the service key alone opens nothing. */
-function fileKeyKek(): Uint8Array | null {
+/** KEK = HMAC-SHA256(env master, 'file-key-vault-v1'), the scheme store-file-key
+ *  wraps with and rewrap-file-keys migrated every row to. The raw master is not
+ *  an AES key: unwrapping with it fails on every escrowed row.
+ *  Env master only — the service-derived fallback would let the service role
+ *  key alone open the vault. */
+async function fileKeyKek(): Promise<Uint8Array | null> {
   const envMaster = envMasterKey();
-  return envMaster ?? null;
+  return envMaster ? fromHex(await hmacSha256Hex(envMaster, 'file-key-vault-v1')) : null;
 }
 
 async function aes256GcmDecrypt(ciphertextB64: string, ivB64: string, key: Uint8Array): Promise<Uint8Array> {
@@ -100,7 +101,7 @@ async function handleForUser(userId: string, fileId: string): Promise<Response> 
   }
 
   try {
-    const kek = fileKeyKek();
+    const kek = await fileKeyKek();
     if (!kek) throw new Error('SQUIDVEIL_MASTER_KEY is not set or malformed');
     const plain = await aes256GcmDecrypt(vaultRow.wrapped_key, vaultRow.iv, kek);
     return jsonResponse({ success: true, key: decoder.decode(plain) });
