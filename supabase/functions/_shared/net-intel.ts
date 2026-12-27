@@ -5,6 +5,8 @@
 // heuristic catches the common hosting providers; a residential proxy or a
 // small VPS reseller will pass. Set IPINFO_TOKEN for real privacy flags.
 
+import { safeFetchJson } from "./ssrf.ts";
+
 const DATACENTER_PATTERNS = [
   'amazon', 'aws', 'google cloud', 'google llc', 'microsoft', 'azure', 'oracle cloud',
   'digitalocean', 'linode', 'akamai', 'vultr', 'hetzner', 'ovh', 'contabo', 'scaleway',
@@ -47,9 +49,8 @@ interface ProviderResult {
 
 async function fromIpinfo(ip: string, token: string): Promise<ProviderResult | null> {
   try {
-    const res = await fetch(`https://ipinfo.io/${encodeURIComponent(ip)}/json?token=${token}`);
-    if (!res.ok) return null;
-    const d = await res.json();
+    const d = await safeFetchJson<any>(`https://ipinfo.io/${encodeURIComponent(ip)}/json?token=${token}`);
+    if (!d) return null;
     const privacy = d?.privacy ?? {};
     const org = d?.org ? String(d.org) : null;
     return {
@@ -67,10 +68,8 @@ async function fromIpinfo(ip: string, token: string): Promise<ProviderResult | n
 
 async function fromIpwhois(ip: string): Promise<ProviderResult | null> {
   try {
-    const res = await fetch(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code,connection,security`);
-    if (!res.ok) return null;
-    const d = await res.json();
-    if (d?.success === false) return null;
+    const d = await safeFetchJson<any>(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code,connection,security`);
+    if (!d || d.success === false) return null;
     const org = d?.connection?.org ?? d?.connection?.isp ?? null;
     const asn = d?.connection?.asn ? `AS${d.connection.asn}` : null;
     return {
@@ -80,27 +79,6 @@ async function fromIpwhois(ip: string): Promise<ProviderResult | null> {
       org,
       country: d?.country_code ? String(d.country_code).toUpperCase() : null,
       source: 'ipwho.is',
-    };
-  } catch {
-    return null;
-  }
-}
-
-async function fromIpApiCom(ip: string): Promise<ProviderResult | null> {
-  try {
-    const fields = 'status,countryCode,proxy,hosting,mobile,as,org,isp';
-    const res = await fetch(`http://ip-api.com/json/${encodeURIComponent(ip)}?fields=${fields}`);
-    if (!res.ok) return null;
-    const d = await res.json();
-    if (d?.status !== 'success') return null;
-    const org = d?.org ?? d?.isp ?? null;
-    return {
-      is_hosting: Boolean(d?.hosting) || looksDatacenter(org, d?.as ?? null),
-      is_proxy: Boolean(d?.proxy),
-      asn: d?.as ? String(d.as) : null,
-      org,
-      country: d?.countryCode ? String(d.countryCode).toUpperCase() : null,
-      source: 'ip-api.com',
     };
   } catch {
     return null;
@@ -136,8 +114,8 @@ export async function getIpIntel(supabase: any, rawIp: string): Promise<IpIntel>
   // ipwho.is is free over HTTPS and reports VPN/hosting flags; ip-api.com is
   // HTTP-only on the free tier, so it is only a last resort.
   const result = token
-    ? (await fromIpinfo(ip, token)) ?? (await fromIpwhois(ip)) ?? (await fromIpApiCom(ip))
-    : (await fromIpwhois(ip)) ?? (await fromIpApiCom(ip));
+    ? (await fromIpinfo(ip, token)) ?? (await fromIpwhois(ip))
+    : await fromIpwhois(ip);
 
   const verdict: IpIntel = result
     ? { ip, ...result, cached: false }

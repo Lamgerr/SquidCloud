@@ -6,6 +6,7 @@
 import { execFileSync } from 'node:child_process'
 import { readFileSync, writeFileSync, existsSync, readdirSync, statSync } from 'node:fs'
 import { join, relative } from 'node:path'
+import { createHash } from 'node:crypto'
 
 const root = process.cwd()
 const update = process.argv.includes('--update-baseline')
@@ -112,7 +113,12 @@ for (const file of walk('supabase/functions')) {
   const text = readFileSync(file, 'utf8')
   text.split('\n').forEach((line, i) => {
     if (/\b(fetch|Deno\.run)\s*\(/.test(line) && !line.trim().startsWith('//')) {
-      if (/\b(fetch)\s*\(/.test(line)) directFetches.push(`${rel}:${i + 1}`)
+      if (/\b(fetch)\s*\(/.test(line)) {
+        // Key on the code, not the line number: unrelated edits above a call site
+        // used to look like brand-new debt and fail the build.
+        const digest = createHash('sha1').update(line.trim()).digest('hex').slice(0, 12)
+        directFetches.push(`${rel}:${digest}`)
+      }
     }
   })
 }
