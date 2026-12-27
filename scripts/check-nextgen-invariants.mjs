@@ -242,6 +242,18 @@ try {
   failures.push(`vault index vectors failed:\n${error.stdout?.toString() ?? error.message}`)
 }
 
+// 11b ─ sealed metadata index vectors -------------------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'src/lib/meta/sealed-index.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('sealed metadata: 10/10 vectors green')
+} catch (error) {
+  failures.push(`sealed metadata vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
 // 12 ─ transport + entry point vectors ------------------------------------
 try {
   execFileSync(process.execPath, [
