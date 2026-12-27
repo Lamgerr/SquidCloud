@@ -7,7 +7,7 @@ export interface IndexKeys {
 }
 
 async function derive(master: Uint8Array, info: string): Promise<ArrayBuffer> {
-  const base = await crypto.subtle.importKey('raw', master, 'HKDF', false, ['deriveBits'])
+  const base = await crypto.subtle.importKey('raw', new Uint8Array(master), 'HKDF', false, ['deriveBits'])
   return crypto.subtle.deriveBits(
     { name: 'HKDF', hash: 'SHA-256', salt: new TextEncoder().encode(SALT), info: new TextEncoder().encode(info) },
     base,

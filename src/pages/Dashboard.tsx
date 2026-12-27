@@ -293,47 +293,6 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [previewFile, setPreviewFile]   = useState<FileItemType | null>(null);
-  const sealedRef = useRef<SealedSession | null>(null);
-  const sealedInflight = useRef<Promise<SealedSession | null> | null>(null);
-
-  // Opens the sealed metadata chain, bootstrapping it from the server's rows the
-  // first time this account runs with the vault unlocked. That bootstrap is the
-  // migration: every existing row is sealed into epoch 1 at that moment.
-  const ensureSealedSession = useCallback(async (): Promise<SealedSession | null> => {
-    if (!user || !isVaultUnlocked()) return null;
-    const master = getV4Master();
-    if (!master) return null;
-    if (sealedRef.current && sealedRef.current.userId === user.id) return sealedRef.current;
-    if (sealedInflight.current) return sealedInflight.current;
-
-    const run = (async () => {
-      try {
-        const session = await openSealedIndex({
-          userId: user.id,
-          master,
-          store: segmentStoreFor(supabase as never, user.id),
-          pinStore: window.localStorage,
-          loadAllRows: () => fetchAllFileRows(supabase as never, user.id),
-        });
-        sealedRef.current = session;
-        console.info(
-          `[sealed-index] epoch ${session.pin.epoch} · ${session.index.entries.size} sealed entries · ` +
-            (session.bootstrapped ? 'bootstrapped from rows' : `verified ${session.verified} segments`),
-        );
-        return session;
-      } catch (error) {
-        // Never break file listing over the index: fall back to server names and
-        // leave the failure visible.
-        console.warn('[sealed-index] open failed, using server names', error);
-        return null;
-      } finally {
-        sealedInflight.current = null;
-      }
-    })();
-
-    sealedInflight.current = run;
-    return run;
-  }, [user]);
 
   const [vaultUnlockFor, setVaultUnlockFor] = useState<{ id: string; name: string; blob: Blob; taskId?: string } | null>(null);
   const [vaultUploadQueue, setVaultUploadQueue] = useState<Array<{ file: File; folder: string }>>([]);
@@ -407,6 +366,48 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
 
   // ── Hooks ───────────────────────────────────────────────
   const { user, signOut, profile } = useAuth();
+
+  const sealedRef = useRef<SealedSession | null>(null);
+  const sealedInflight = useRef<Promise<SealedSession | null> | null>(null);
+
+  // Opens the sealed metadata chain, bootstrapping it from the server's rows the
+  // first time this account runs with the vault unlocked. That bootstrap is the
+  // migration: every existing row is sealed into epoch 1 at that moment.
+  const ensureSealedSession = useCallback(async (): Promise<SealedSession | null> => {
+    if (!user || !isVaultUnlocked()) return null;
+    const master = getV4Master();
+    if (!master) return null;
+    if (sealedRef.current && sealedRef.current.userId === user.id) return sealedRef.current;
+    if (sealedInflight.current) return sealedInflight.current;
+
+    const run = (async () => {
+      try {
+        const session = await openSealedIndex({
+          userId: user.id,
+          master,
+          store: segmentStoreFor(supabase as never, user.id),
+          pinStore: window.localStorage,
+          loadAllRows: () => fetchAllFileRows(supabase as never, user.id),
+        });
+        sealedRef.current = session;
+        console.info(
+          `[sealed-index] epoch ${session.pin.epoch} · ${session.index.entries.size} sealed entries · ` +
+            (session.bootstrapped ? 'bootstrapped from rows' : `verified ${session.verified} segments`),
+        );
+        return session;
+      } catch (error) {
+        // Never break file listing over the index: fall back to server names and
+        // leave the failure visible.
+        console.warn('[sealed-index] open failed, using server names', error);
+        return null;
+      } finally {
+        sealedInflight.current = null;
+      }
+    })();
+
+    sealedInflight.current = run;
+    return run;
+  }, [user]);
   const { toast }                  = useToast();
   const navigate                   = useNavigate();
   const isMobile                   = useIsMobile();

@@ -90,7 +90,7 @@ export async function sealSegment(
     await crypto.subtle.encrypt(
       { name: 'AES-GCM', iv },
       keys.aes,
-      padToBlocks(JSON.stringify(args.plain)),
+      new Uint8Array(padToBlocks(JSON.stringify(args.plain))),
     ),
   )
   const ivB64 = b64(iv)
@@ -108,7 +108,7 @@ export async function openSegment(keys: IndexKeys, seg: StoredSegment): Promise<
   if (expected !== seg.root) throw new ChainError('tamper', `segment ${seg.epoch} fails its root check`)
   let plainBytes: ArrayBuffer
   try {
-    plainBytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(seg.iv) }, keys.aes, seg.payload)
+    plainBytes = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: new Uint8Array(unb64(seg.iv)) }, keys.aes, new Uint8Array(seg.payload))
   } catch {
     throw new ChainError('tamper', `segment ${seg.epoch} does not decrypt`)
   }

@@ -466,3 +466,19 @@ which one they are: `signup` applies the allowlist when `geo_mode` is
 `allowlist` and fails closed on an unknown country; `session` honours explicit
 block rows only and fails open, so an existing user is never locked out by a
 country the allowlist simply has not listed yet.
+
+## Verifying UI changes
+
+`npx tsc --noEmit` at the repo root checks **nothing**: `tsconfig.json` is a
+solution file (`"files": []` with project references), so it type-checks zero
+files and exits 0. Use `npx tsc -p tsconfig.app.json --noEmit`. The app config
+still reports a few hundred pre-existing errors, so `npm run build` (esbuild)
+is not a type gate either — code with real type errors builds fine.
+
+The failure mode that matters is render-time TDZ: a hook dependency array
+reading a value declared further down the component compiles, bundles, and then
+throws `Cannot access 'x' before initialization` at mount, leaving a blank page.
+`scripts/check-use-before-declare.mjs` fails on TS2448/TS2454 and is wired into
+`check-nextgen-invariants.mjs`. Always render the page before claiming a UI fix:
+`npx vite --config vite.harness.config.mts` serves `harness.html` with mocked
+auth, and `?route=/dashboard&still` mounts the real dashboard.

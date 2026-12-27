@@ -266,6 +266,14 @@ try {
   failures.push(`sealed metadata client vectors failed:\n${error.stdout?.toString() ?? error.message}`)
 }
 
+// 11d ─ render-time TDZ (a dep array reading a value declared below it) ------
+try {
+  execFileSync(process.execPath, ['scripts/check-use-before-declare.mjs'], { stdio: 'pipe' })
+  notes.push('no used-before-declaration errors')
+} catch (error) {
+  failures.push(`used-before-declaration:\n${error.stdout?.toString() ?? error.message}`)
+}
+
 // 12 ─ transport + entry point vectors ------------------------------------
 try {
   execFileSync(process.execPath, [
