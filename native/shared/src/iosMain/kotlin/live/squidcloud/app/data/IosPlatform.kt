@@ -221,5 +221,5 @@ actual fun PlatformImage(
     contentScale: androidx.compose.ui.layout.ContentScale
 ) {
     // TODO(ios-photo): decode via UIImage(data:) in the Swift host bridge.
-    androidx.compose.foundation.Box(modifier.background(androidx.compose.ui.graphics.Color.DarkGray))
+    androidx.compose.foundation.layout.Box(modifier.background(androidx.compose.ui.graphics.Color.DarkGray))
 }

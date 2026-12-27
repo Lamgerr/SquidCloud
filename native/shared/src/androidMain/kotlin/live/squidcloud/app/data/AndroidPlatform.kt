@@ -245,6 +245,6 @@ actual fun PlatformImage(bytes: ByteArray, modifier: Modifier, contentScale: Con
     if (bitmap != null) {
         Image(bitmap = bitmap, contentDescription = null, modifier = modifier, contentScale = contentScale)
     } else {
-        androidx.compose.foundation.Box(modifier.background(Color.DarkGray))
+        androidx.compose.foundation.layout.Box(modifier.background(Color.DarkGray))
     }
 }

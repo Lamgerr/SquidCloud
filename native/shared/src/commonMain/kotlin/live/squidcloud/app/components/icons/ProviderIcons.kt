@@ -5,214 +5,65 @@ import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.unit.dp
 
-/** GitHub brand mark — path data copied verbatim from mobile references/authpage.html (256x250 viewBox). */
+/**
+ * Brand/glyph vectors built with PathParser from the exact SVG path data
+ * in mobile references (authpage.html ICONS + the onboarding fingerprint/
+ * key/check strokes). CMP 1.7 ImageVector.Builder.addPath takes
+ * List<PathNode>, hence the parser (the PathDataBuilder DSL overload is
+ * not in ui/ui-graphics).
+ */
+
+/** GitHub brand mark — path data verbatim from mobile references/authpage.html. */
 val GitHubIcon: ImageVector = ImageVector.Builder(
     name = "GitHubIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 256.0f, viewportHeight = 250.0f
 ).apply {
-    addPath(pathFill = SolidColor(Color.White)) {
-        moveTo(128.001, 0.0)
-        curveTo(57.317, 0.0, 0.0, 57.307, 0.0, 128.001)
-        curveTo(0.0, 184.555, 36.676, 232.536, 87.535, 249.461)
-        curveTo(93.932, 250.646, 96.281, 246.684, 96.281, 243.303)
-        curveTo(96.281, 240.251, 96.161, 230.168, 96.107, 219.473)
-        curveTo(60.497, 227.215, 52.983, 204.37, 52.983, 204.37)
-        curveTo(47.16, 189.575, 38.77, 185.64, 38.77, 185.64)
-        curveTo(27.157, 177.696, 39.646, 177.86, 39.646, 177.86)
-        curveTo(52.499, 178.762, 59.267, 191.05, 59.267, 191.05)
-        curveTo(70.684, 210.618, 89.212, 204.961, 96.516, 201.69)
-        curveTo(97.665, 193.418, 100.982, 187.77, 104.643, 184.574)
-        curveTo(76.212, 181.338, 46.325, 170.362, 46.325, 121.316)
-        curveTo(46.325, 107.341, 51.325, 95.922, 59.513, 86.958)
-        curveTo(58.184, 83.734, 53.803, 70.716, 60.753, 53.084)
-        curveTo(60.753, 53.084, 71.502, 49.644, 95.963, 66.205)
-        curveTo(106.173, 63.369, 117.123, 61.947, 128.001, 61.898)
-        curveTo(138.879, 61.947, 149.838, 63.368, 160.067, 66.205)
-        curveTo(184.498, 49.645, 195.232, 53.085, 195.232, 53.085)
-        curveTo(202.199, 70.715, 197.816, 83.735, 196.487, 86.958)
-        curveTo(204.694, 95.922, 209.66, 107.341, 209.66, 121.316)
-        curveTo(209.66, 170.479, 179.716, 181.304, 151.213, 184.473)
-        curveTo(155.804, 188.445, 159.895, 196.235, 159.895, 208.177)
-        curveTo(159.895, 225.303, 159.747, 239.087, 159.747, 243.303)
-        curveTo(159.747, 246.71, 162.051, 250.701, 168.539, 249.443)
-        curveTo(219.37, 232.5, 256.0, 184.537, 256.0, 128.002)
-        curveTo(256.0, 57.307, 198.691, 0.0, 128.001, 0.0)
-        moveTo(47.941, 182.34)
-        curveTo(47.659, 182.976, 46.658, 183.167, 45.747, 182.73)
-        curveTo(44.818, 182.313, 44.297, 181.446, 44.597, 180.808)
-        curveTo(44.873, 180.153, 45.876, 179.97, 46.802, 180.409)
-        curveTo(47.732, 180.827, 48.262, 181.702, 47.941, 182.34)
-        moveTo(54.237, 187.958)
-        curveTo(53.627, 188.524, 52.433, 188.261, 51.623, 187.367)
-        curveTo(50.786, 186.475, 50.629, 185.281, 51.248, 184.707)
-        curveTo(51.878, 184.141, 53.035, 184.406, 53.874, 185.298)
-        curveTo(54.712, 186.201, 54.874, 187.386, 54.237, 187.958)
-        moveTo(58.557, 195.146)
-        curveTo(57.772, 195.691, 56.49, 195.18, 55.697, 194.042)
-        curveTo(54.913, 192.904, 54.913, 191.539, 55.714, 190.992)
-        curveTo(56.509, 190.445, 57.772, 190.937, 58.575, 192.067)
-        curveTo(59.357, 193.224, 59.357, 194.589, 58.556, 195.147)
-        moveTo(65.86, 203.472)
-        curveTo(65.159, 204.246, 63.664, 204.038, 62.57, 202.982)
-        curveTo(61.451, 201.95, 61.14, 200.486, 61.844, 199.712)
-        curveTo(62.554, 198.936, 64.057, 199.154, 65.159, 200.202)
-        curveTo(66.269, 201.232, 66.609, 202.707, 65.86, 203.472)
-        moveTo(75.302, 206.282)
-        curveTo(74.992, 207.285, 73.552, 207.741, 72.103, 207.315)
-        curveTo(70.655, 206.876, 69.708, 205.702, 70.0, 204.689)
-        curveTo(70.301, 203.679, 71.747, 203.205, 73.207, 203.661)
-        curveTo(74.653, 204.097, 75.603, 205.263, 75.302, 206.283)
-        moveTo(86.046, 207.476)
-        curveTo(86.082, 208.531, 84.853, 209.406, 83.331, 209.426)
-        curveTo(81.801, 209.46, 80.562, 208.606, 80.545, 207.566)
-        curveTo(80.545, 206.501, 81.747, 205.634, 83.278, 205.608)
-        curveTo(84.8, 205.578, 86.046, 206.426, 86.046, 207.476)
-        moveTo(96.601, 207.071)
-        curveTo(96.783, 208.101, 95.726, 209.159, 94.214, 209.441)
-        curveTo(92.729, 209.712, 91.353, 209.076, 91.164, 208.055)
-        curveTo(90.98, 206.999, 92.057, 205.941, 93.54, 205.668)
-        curveTo(95.054, 205.405, 96.408, 206.024, 96.601, 207.071)
-    }
+    addPath(PathParser().parsePathString("""M128.001 0C57.317 0 0 57.307 0 128.001c0 56.554 36.676 104.535 87.535 121.46c6.397 1.185 8.746-2.777 8.746-6.158c0-3.052-.12-13.135-.174-23.83c-35.61 7.742-43.124-15.103-43.124-15.103c-5.823-14.795-14.213-18.73-14.213-18.73c-11.613-7.944.876-7.78.876-7.78c12.853.902 19.621 13.19 19.621 13.19c11.417 19.568 29.945 13.911 37.249 10.64c1.149-8.272 4.466-13.92 8.127-17.116c-28.431-3.236-58.318-14.212-58.318-63.258c0-13.975 5-25.394 13.188-34.358c-1.329-3.224-5.71-16.242 1.24-33.874c0 0 10.749-3.44 35.21 13.121c10.21-2.836 21.16-4.258 32.038-4.307c10.878.049 21.837 1.47 32.066 4.307c24.431-16.56 35.165-13.12 35.165-13.12c6.967 17.63 2.584 30.65 1.255 33.873c8.207 8.964 13.173 20.383 13.173 34.358c0 49.163-29.944 59.988-58.447 63.157c4.591 3.972 8.682 11.762 8.682 23.704c0 17.126-.148 30.91-.148 35.126c0 3.407 2.304 7.398 8.792 6.14C219.37 232.5 256 184.537 256 128.002C256 57.307 198.691 0 128.001 0m-80.06 182.34c-.282.636-1.283.827-2.194.39c-.929-.417-1.45-1.284-1.15-1.922c.276-.655 1.279-.838 2.205-.399c.93.418 1.46 1.293 1.139 1.931m6.296 5.618c-.61.566-1.804.303-2.614-.591c-.837-.892-.994-2.086-.375-2.66c.63-.566 1.787-.301 2.626.591c.838.903 1 2.088.363 2.66m4.32 7.188c-.785.545-2.067.034-2.86-1.104c-.784-1.138-.784-2.503.017-3.05c.795-.547 2.058-.055 2.861 1.075c.782 1.157.782 2.522-.019 3.08m7.304 8.325c-.701.774-2.196.566-3.29-.49c-1.119-1.032-1.43-2.496-.726-3.27c.71-.776 2.213-.558 3.315.49c1.11 1.03 1.45 2.505.701 3.27m9.442 2.81c-.31 1.003-1.75 1.459-3.199 1.033c-1.448-.439-2.395-1.613-2.103-2.626c.301-1.01 1.747-1.484 3.207-1.028c1.446.436 2.396 1.602 2.095 2.622m10.744 1.193c.036 1.055-1.193 1.93-2.715 1.95c-1.53.034-2.769-.82-2.786-1.86c0-1.065 1.202-1.932 2.733-1.958c1.522-.03 2.768.818 2.768 1.868m10.555-.405c.182 1.03-.875 2.088-2.387 2.37c-1.485.271-2.861-.365-3.05-1.386c-.184-1.056.893-2.114 2.376-2.387c1.514-.263 2.868.356 3.061 1.403""").toNodes(), fill = SolidColor(Color(0xFFFFFFFF)))
 }.build()
 
-/** Google brand mark — path data copied verbatim from mobile references/authpage.html (256x262 viewBox). */
+/** Google brand mark — path data verbatim from mobile references/authpage.html. */
 val GoogleIcon: ImageVector = ImageVector.Builder(
     name = "GoogleIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 256.0f, viewportHeight = 262.0f
 ).apply {
-    addPath(pathFill = SolidColor(Color.White)) {
-        moveTo(255.878, 133.451)
-        curveTo(255.878, 122.717, 255.007, 114.884, 253.122, 106.761)
-        lineTo(130.55, 106.761)
-        lineTo(130.55, 155.209)
-        lineTo(202.497, 155.209)
-        curveTo(201.047, 167.249, 193.214, 185.381, 175.807, 197.565)
-        lineTo(175.563, 199.187)
-        lineTo(214.318, 229.21)
-        lineTo(217.003, 229.478)
-        curveTo(241.662, 206.704, 255.878, 173.196, 255.878, 133.451)
-    }
-    addPath(pathFill = SolidColor(Color.White)) {
-        moveTo(130.55, 261.1)
-        curveTo(165.798, 261.1, 195.389, 249.495, 217.003, 229.478)
-        lineTo(175.807, 197.565)
-        curveTo(164.783, 205.253, 149.987, 210.62, 130.55, 210.62)
-        curveTo(96.027, 210.62, 66.726, 187.847, 56.281, 156.37)
-        lineTo(54.75, 156.5)
-        lineTo(14.452, 187.687)
-        lineTo(13.925, 189.152)
-        curveTo(35.393, 231.798, 79.49, 261.1, 130.55, 261.1)
-    }
-    addPath(pathFill = SolidColor(Color.White)) {
-        moveTo(56.281, 156.37)
-        curveTo(53.525, 148.247, 51.93, 139.543, 51.93, 130.55)
-        curveTo(51.93, 121.556, 53.525, 112.853, 56.136, 104.73)
-        lineTo(56.063, 103.0)
-        lineTo(15.26, 71.312)
-        lineTo(13.925, 71.947)
-        curveTo(5.077, 89.644, 0.0, 109.517, 0.0, 130.55)
-        curveTo(0.0, 151.583, 5.077, 171.455, 13.925, 189.152)
-        close()
-    }
-    addPath(pathFill = SolidColor(Color.White)) {
-        moveTo(130.55, 50.479)
-        curveTo(155.064, 50.479, 171.6, 61.068, 181.029, 69.917)
-        lineTo(217.873, 33.943)
-        curveTo(195.245, 12.91, 165.798, 0.0, 130.55, 0.0)
-        curveTo(79.49, 0.0, 35.393, 29.301, 13.925, 71.947)
-        lineTo(56.136, 104.73)
-        curveTo(66.726, 73.253, 96.027, 50.479, 130.55, 50.479)
-    }
+    addPath(PathParser().parsePathString("""M255.878 133.451c0-10.734-.871-18.567-2.756-26.69H130.55v48.448h71.947c-1.45 12.04-9.283 30.172-26.69 42.356l-.244 1.622l38.755 30.023l2.685.268c24.659-22.774 38.875-56.282 38.875-96.027""").toNodes(), fill = SolidColor(Color(0xFFFFFFFF)))
+    addPath(PathParser().parsePathString("""M130.55 261.1c35.248 0 64.839-11.605 86.453-31.622l-41.196-31.913c-11.024 7.688-25.82 13.055-45.257 13.055c-34.523 0-63.824-22.773-74.269-54.25l-1.531.13l-40.298 31.187l-.527 1.465C35.393 231.798 79.49 261.1 130.55 261.1""").toNodes(), fill = SolidColor(Color(0xFFFFFFFF)))
+    addPath(PathParser().parsePathString("""M56.281 156.37c-2.756-8.123-4.351-16.827-4.351-25.82c0-8.994 1.595-17.697 4.206-25.82l-.073-1.73L15.26 71.312l-1.335.635C5.077 89.644 0 109.517 0 130.55s5.077 40.905 13.925 58.602z""").toNodes(), fill = SolidColor(Color(0xFFFFFFFF)))
+    addPath(PathParser().parsePathString("""M130.55 50.479c24.514 0 41.05 10.589 50.479 19.438l36.844-35.974C195.245 12.91 165.798 0 130.55 0C79.49 0 35.393 29.301 13.925 71.947l42.211 32.783c10.59-31.477 39.891-54.251 74.414-54.251""").toNodes(), fill = SolidColor(Color(0xFFFFFFFF)))
 }.build()
 
-/** Discord brand mark — path data copied verbatim from mobile references/authpage.html (256x199 viewBox). */
+/** Discord brand mark — path data verbatim from mobile references/authpage.html. */
 val DiscordIcon: ImageVector = ImageVector.Builder(
     name = "DiscordIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 256.0f, viewportHeight = 199.0f
 ).apply {
-    addPath(pathFill = SolidColor(Color.White)) {
-        moveTo(216.856, 16.597)
-        arcTo(208.5f, 208.5f, 0.0f, false, false, 164.042, 0.0)
-        curveTo(161.767, 4.113, 159.109, 9.645, 157.276, 14.046)
-        quadraticBezierTo(127.738, 9.604, 98.743, 14.046)
-        curveTo(96.911, 9.646, 94.193, 4.113, 91.897, 0.0)
-        arcTo(207.8f, 207.8f, 0.0f, false, false, 39.042, 16.638)
-        curveTo(5.618, 67.147, -3.443, 116.4, 1.087, 164.956)
-        curveTo(23.256, 181.511, 44.74, 191.568, 65.862, 198.149)
-        arcTo(161.0f, 161.0f, 0.0f, false, false, 79.735, 175.3)
-        arcTo(136.4f, 136.4f, 0.0f, false, true, 57.889, 164.668)
-        arcTo(109.0f, 109.0f, 0.0f, false, false, 63.245, 160.431)
-        curveTo(105.367, 180.133, 151.135, 180.133, 192.755, 160.431)
-        arcTo(132.0f, 132.0f, 0.0f, false, false, 198.11, 164.668)
-        arcTo(136.0f, 136.0f, 0.0f, false, true, 176.224, 175.321)
-        curveTo(180.23, 183.341, 184.862, 190.991, 190.097, 198.169)
-        curveTo(211.239, 191.589, 232.743, 181.532, 254.912, 164.956)
-        curveTo(260.228, 108.668, 245.832, 59.866, 216.856, 16.596)
-        moveTo(85.474, 135.095)
-        curveTo(72.829, 135.095, 62.459, 123.29, 62.459, 108.915)
-        curveTo(62.459, 94.54, 72.608, 82.715, 85.474, 82.715)
-        curveTo(98.34, 82.715, 108.71, 94.519, 108.489, 108.915)
-        curveTo(108.509, 123.29, 98.341, 135.095, 85.474, 135.095)
-        moveTo(170.525, 135.095)
-        curveTo(157.88, 135.095, 147.511, 123.29, 147.511, 108.915)
-        curveTo(147.511, 94.54, 157.659, 82.715, 170.525, 82.715)
-        curveTo(183.392, 82.715, 193.761, 94.519, 193.54, 108.915)
-        curveTo(193.54, 123.29, 183.392, 135.095, 170.525, 135.095)
-    }
+    addPath(PathParser().parsePathString("""M216.856 16.597A208.5 208.5 0 0 0 164.042 0c-2.275 4.113-4.933 9.645-6.766 14.046q-29.538-4.442-58.533 0c-1.832-4.4-4.55-9.933-6.846-14.046a207.8 207.8 0 0 0-52.855 16.638C5.618 67.147-3.443 116.4 1.087 164.956c22.169 16.555 43.653 26.612 64.775 33.193A161 161 0 0 0 79.735 175.3a136.4 136.4 0 0 1-21.846-10.632a109 109 0 0 0 5.356-4.237c42.122 19.702 87.89 19.702 129.51 0a132 132 0 0 0 5.355 4.237a136 136 0 0 1-21.886 10.653c4.006 8.02 8.638 15.67 13.873 22.848c21.142-6.58 42.646-16.637 64.815-33.213c5.316-56.288-9.08-105.09-38.056-148.36M85.474 135.095c-12.645 0-23.015-11.805-23.015-26.18s10.149-26.2 23.015-26.2s23.236 11.804 23.015 26.2c.02 14.375-10.148 26.18-23.015 26.18m85.051 0c-12.645 0-23.014-11.805-23.014-26.18s10.148-26.2 23.014-26.2c12.867 0 23.236 11.804 23.015 26.2c0 14.375-10.148 26.18-23.015 26.18""").toNodes(), fill = SolidColor(Color(0xFFFFFFFF)))
 }.build()
 
-/** Passkey glyph — stroke path data verbatim from mobile references/authpage.html (24x24). */
+/** Fingerprint glyph — stroke path verbatim from mobile references/authpage.html, white. */
 val PasskeyIcon: ImageVector = ImageVector.Builder(
     name = "PasskeyIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-        moveTo(5.0, 6.5)
-        arcTo(9.0f, 9.0f, 0.0f, false, true, 19.0, 6.5)
-        moveTo(3.5, 15.0)
-        lineTo(3.5, 12.0)
-        arcTo(8.5f, 8.5f, 0.0f, false, true, 4.0, 9.0)
-        moveTo(20.5, 10.0)
-        arcTo(9.0f, 9.0f, 0.0f, false, true, 20.5, 16.0)
-        moveTo(6.5, 18.5)
-        curveTo(7.5, 16.5, 7.5, 14.5, 7.5, 12.0)
-        arcTo(4.5f, 4.5f, 0.0f, false, true, 16.5, 12.0)
-        curveTo(16.5, 14.0, 16.5, 15.5, 16.1, 17.0)
-        moveTo(12.0, 12.0)
-        curveTo(12.0, 16.0, 11.2, 19.0, 9.5, 21.5)
-        moveTo(15.0, 19.5)
-        lineTo(14.4, 21.5)
-    }
+    addPath(PathParser().parsePathString("""M5 6.500a9 9 0 0 1 14 0M3.500 15v-3a8.500 8.500 0 0 1 .5-3M20.500 10a9 9 0 0 1 0 6M6.500 18.500c1-2 1-4 1-6.500a4.500 4.500 0 0 1 9 0c0 2 0 3.500-.4 5M12 12c0 4-.8 7-2.500 9.500M15 19.500l-.6 2""").toNodes(), stroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
 
-/** Key glyph — stroke path data verbatim from mobile references/sqc-onboarding.html (KEY), white. */
+/** Key glyph — stroke paths verbatim from mobile references/sqc-onboarding.html (KEY), white. */
 val KeyIcon: ImageVector = ImageVector.Builder(
     name = "KeyIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-        moveTo(4.0, 15.0)
-        arcTo(4.0f, 4.0f, 0.0f, true, false, 12.0, 15.0)
-        arcTo(4.0f, 4.0f, 0.0f, true, false, 4.0, 15.0)
-    }
-    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-        moveTo(11.0, 12.0)
-        lineTo(19.0, 4.0)
-        moveTo(16.0, 7.0)
-        lineTo(19.0, 10.0)
-    }
+    addPath(PathParser().parsePathString("""M4 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0""").toNodes(), stroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
+    addPath(PathParser().parsePathString("""M11 12l8-8M16 7l3 3""").toNodes(), stroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
 
-/** Check glyph — stroke path data verbatim from mobile references/sqc-onboarding.html (OK), black. */
+/** Check glyph — stroke path verbatim from mobile references/sqc-onboarding.html (OK), black. */
 val CheckIcon: ImageVector = ImageVector.Builder(
     name = "CheckIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFF000000)), strokeLineWidth = 2.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
-        moveTo(5.0, 12.5)
-        lineTo(9.5, 17.0)
-        lineTo(19.0, 7.5)
-    }
+    addPath(PathParser().parsePathString("""M5 12.500l4.500 4.500L19 7.500""").toNodes(), stroke = SolidColor(Color(0xFF000000)), strokeLineWidth = 2.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
