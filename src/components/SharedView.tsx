@@ -39,6 +39,7 @@ interface ShareRow {
 }
 
 interface ShareQueryRow {
+  id: string;
   share_id: string | null;
   file_id: string | null;
   folder_id: string | null;
@@ -105,7 +106,8 @@ const SharedView: React.FC<SharedViewProps> = ({
         .eq('user_id', user.id);
       if (error) throw error;
 
-      const shareRows = (data || []) as ShareQueryRow[];
+      // Generated types still describe `shares` without `folder_id`; the column exists.
+      const shareRows = (data || []) as unknown as ShareQueryRow[];
       // PostgREST drops the embedded folder when its row is filtered out by
       // policy; resolve those separately so a shared folder keeps its name.
       const unresolved = shareRows.filter((r) => r.folder_id && !r.folder).map((r) => r.folder_id as string);
