@@ -1929,7 +1929,7 @@ const DeveloperAPI = () => {
                     >
                       <div className="dv-dl">
                         <a
-                          href="https://aouqcwbdoyrccjcrhzzi.supabase.co/storage/v1/object/public/apidoc/api-docs-for-ai-agents.md"
+                          href="https://aouqcwbdoyrccjcrhzzi.supabase.co/functions/v1/serve-doc/api-docs-for-ai-agents.md"
                           target="_blank"
                           rel="noopener noreferrer"
                         >
@@ -1941,7 +1941,7 @@ const DeveloperAPI = () => {
                           <Ico.ArrowUpRight style={{ marginLeft: 'auto' }} />
                         </a>
                         <a
-                          href="https://aouqcwbdoyrccjcrhzzi.supabase.co/storage/v1/object/public/apidoc/api-docs-for-humans.md"
+                          href="https://aouqcwbdoyrccjcrhzzi.supabase.co/functions/v1/serve-doc/api-docs-for-humans.md"
                           target="_blank"
                           rel="noopener noreferrer"
                         >

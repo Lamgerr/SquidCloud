@@ -107,6 +107,22 @@ export async function getMasterKey(): Promise<Uint8Array> {
   return fromHex(await sha256Hex('squidveil-master-v1:' + serviceKey))
 }
 
+/** Every master key a read may legitimately need. Data written before
+ *  SQUIDVEIL_MASTER_KEY existed is sealed under the service-derived key, so a
+ *  single-key lookup would silently orphan it. Writes always use getMasterKey. */
+export async function getMasterCandidates(): Promise<Uint8Array[]> {
+  const out: Uint8Array[] = [await getMasterKey()]
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || 'squidveil'
+  out.push(fromHex(await sha256Hex('squidveil-master-v1:' + serviceKey)))
+  const seen = new Set<string>()
+  return out.filter((k) => {
+    const id = Array.from(k).join(',')
+    if (seen.has(id)) return false
+    seen.add(id)
+    return true
+  })
+}
+
 export async function getAuditKey(): Promise<Uint8Array> {
   const master = await getMasterKey()
   return fromHex(await hmacSha256Hex(master, 'squidveil-audit-v1'))
@@ -287,11 +303,13 @@ export async function getSecretDek(supabase: any, masterKey: Uint8Array, ownerId
     .eq('key_id', keyId)
     .maybeSingle()
   if (!row || row.active === false) return null
-  try {
-    return await unwrapDek(masterKey, row.wrapped_dek, row.iv)
-  } catch {
-    return null
+  const candidates = [masterKey, ...(await getMasterCandidates())]
+  for (const candidate of candidates) {
+    try {
+      return await unwrapDek(candidate, row.wrapped_dek, row.iv)
+    } catch { /* try next candidate */ }
   }
+  return null
 }
 
 // ------------------------------------------------------------

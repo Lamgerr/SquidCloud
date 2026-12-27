@@ -8,7 +8,7 @@
 import { createClient } from 'jsr:@supabase/supabase-js@2'
 import {
   CORS_HEADERS, jsonResponse, errorResponse,
-  getMasterKey, hashAccessToken, constantTimeEqual, appendAudit,
+  getMasterKey, getMasterCandidates, hashAccessToken, constantTimeEqual, appendAudit,
   generateAccessToken, rateLimit, type PolicyRule,
 } from './lib.ts'
 import {
@@ -63,10 +63,18 @@ async function authenticate(supabase: any, req: Request): Promise<{ ok: boolean;
     return { ok: false, status: 429, code: 'RATE_LIMITED', message: 'Too many requests' }
   }
 
+  // Tokens minted before SQUIDVEIL_MASTER_KEY existed were hashed with the
+  // service-derived master, so every candidate must be checked on read.
+  const candidateHashes = [tokenHash]
+  for (const candidate of await getMasterCandidates()) {
+    const h = await hashAccessToken(candidate, header)
+    if (!candidateHashes.includes(h)) candidateHashes.push(h)
+  }
+
   const { data: token } = await supabase
     .from('access_tokens')
     .select('*')
-    .eq('token_hash', tokenHash)
+    .in('token_hash', candidateHashes)
     .maybeSingle()
 
   if (!token) {
