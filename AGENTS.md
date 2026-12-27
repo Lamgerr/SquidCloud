@@ -1,5 +1,13 @@
 # Agent notes
 
+## Developer docs
+
+`docs/developers/` is the contributor entry point: SETUP (env, harness, checks), CODEBASE-MAP
+(routes, where code goes), FRONTEND (tokens, primitives, render gates), BACKEND (RLS,
+migrations, edge functions), ENCRYPTION (key layers and the CI gate), TESTING, RELEASE
+(push to `fresh-main` deploys production via `.github/workflows/vercel-deploy.yml`). Keep it
+true when the thing it describes moves.
+
 ## Build
 
 - `npm install` then `npm run build` (vite; bumps `package.json`, `public/version.json`,
