@@ -183,8 +183,10 @@ prohibition on using the software for illegal activity.
 
 ## Documentation
 
+- [Developer docs](./docs/developers/README.md) — setup, codebase map, backend, encryption, testing, release
 - [Design system](./design.md)
 - [UI/UX standard](./docs/UI-UX-STANDARD.md)
+- [Account settings system](./docs/ACCOUNT-SETTINGS-SYSTEM.md)
 - [Backend open-source plan](./docs/BACKEND-OPENSOURCE-PLAN.md)
 - [Live Supabase snapshot](./docs/LIVE-SUPABASE-SNAPSHOT.md)
 - [Security audit](./docs/audits/security-audit.md)
@@ -201,4 +203,5 @@ prohibition on using the software for illegal activity.
 including commercial use and modification. Prohibits unlawful activity.
 This is not legal advice; have counsel review the license before relying on it.
 
-Version 13.0.83 · Built by the SquidCloud contributors.
+Version `13.0.x` — see [`public/version.json`](./public/version.json) for the running
+build · Built by the SquidCloud contributors.

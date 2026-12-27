@@ -282,6 +282,29 @@ a full-height panel and not a capsule with a background behind it:
   (e.g. "links copied"). Never for upload start/progress/complete. Keep them short:
   `title` + `description`; description tells the user where to go or what to do.
 
+### 5.6 Account settings (`src/pages/AccountSettings.tsx`)
+
+The settings page is the reference implementation of this standard for dense,
+multi-section surfaces. Full contract: `docs/ACCOUNT-SETTINGS-SYSTEM.md`.
+
+- **Shell.** Sticky grouped rail (Account / Developer / System) of floating tab items
+  with one glass thumb — the rail itself is never a box. Selection lives in the URL
+  hash (`#section=<id>`), so sections are linkable.
+- **One surface tier.** A `TvPod` is the only card. Its contents are `TvRow` (label +
+  sub left, one control right), metrics, or an embedded panel. Never a bordered card
+  with its own header inside a pod.
+- **Pod headers** carry a 14px title, one sentence of 11.5px subtitle, and at most one
+  compact pill (e.g. `Docs`). The primary action belongs in the row that needs it.
+- **No empty pod bodies.** If the body would be empty, render a row that explains the
+  state, or do not render the pod.
+- **Embedded panels.** Standalone shadcn cards (`ApiKeyManagement`, `WebhookManager`,
+  `CliDevicesSection`, BYOK/SDE) go inside `<TvPod flush><div className="tv-embed">`.
+  The wrapper flattens their frame, maps tinted utilities onto the monochrome tokens
+  and converts their buttons to pills. Components that render their own section header
+  take an `embedded` prop so the page owns the title.
+- **Page palette** is declared on `html.sq-app-root .tv-root` (`--tv-*`) and stays dark
+  in both themes. Colour is reserved for success / warning / error.
+
 ---
 
 ## 6. Anti-patterns (all observed in past versions — do not reintroduce)
@@ -294,6 +317,14 @@ a full-height panel and not a capsule with a background behind it:
 - `dangerouslySetInnerHTML` with untrusted markdown, devtools-detection overlays,
   hardcoded service-role keys, `verify_jwt=false` without internal auth.
 - Four equal stat cards, template gradients, emoji icons, `font-bold` everywhere.
+- A bordered card with its own header inside a settings pod (double surface). Embedded
+  panels go through `<TvPod flush><div className="tv-embed">`, or take an `embedded`
+  prop; see §5.6.
+- Pod bodies that render nothing when a toggle is off, leaving an empty strip. Render an
+  explaining row instead.
+- Preference switches that write to `localStorage` but are never read by any code path.
+  The account preference store (`squid_account_settings_v3`) was removed on 2026-12-26;
+  do not reintroduce client-only toggles that pretend to change behaviour.
 
 ---
 
@@ -317,3 +348,4 @@ a full-height panel and not a capsule with a background behind it:
 |---|---|
 | 2026-11-20 | Initial standard. Dock owns transfer feedback; global glass + separate panel + duplicate toasts removed; spring/tier/state contracts defined. |
 | 2026-11-20 | Sidebar rebuilt as a vertical segmented control; Spotlight redesigned on the same floating dark-glass tier with a sliding selection thumb. |
+| 2026-12-26 | Account settings unified on one pod system: grouped rail with hash-routed sections, `TvPod`/`TvRow` only (no nested cards), embedded panels flattened via `.tv-embed` and the `embedded` prop, and 19 read-never preference toggles removed. Added §5.6 and the matching anti-patterns; contract in `docs/ACCOUNT-SETTINGS-SYSTEM.md`. |

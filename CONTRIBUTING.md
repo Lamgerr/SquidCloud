@@ -2,6 +2,9 @@
 
 Thanks for your interest in contributing. This guide is the starting point for running, changing, and reviewing SquidCloud safely.
 
+For the working detail — setup, the file tree, the backend rules, encryption, testing and releases — read
+[docs/developers/](./docs/developers/README.md). It is organised so you only open the page you need.
+
 ## Project at a Glance
 
 - **Web app:** React 18 + TypeScript + Vite (`src/`), Tailwind + shadcn/ui patterns.
@@ -53,6 +56,10 @@ Required env vars are documented in `.env.example` (Supabase URL/anon key, app U
 
 ## Documentation
 
+- Developer docs live in `docs/developers/`: [setup](./docs/developers/SETUP.md),
+  [codebase map](./docs/developers/CODEBASE-MAP.md), [frontend](./docs/developers/FRONTEND.md),
+  [backend](./docs/developers/BACKEND.md), [encryption](./docs/developers/ENCRYPTION.md),
+  [testing](./docs/developers/TESTING.md), [release](./docs/developers/RELEASE.md).
 - Update relevant docs when behavior, APIs, or operations change.
 - Put durable knowledge in `docs/` (not root-level one-off markdown files). Archive historical status reports instead of expanding them.
 

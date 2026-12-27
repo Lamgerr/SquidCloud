@@ -25,7 +25,7 @@ X-SquidCloud-Key: <your-api-key>
 \`\`\`
 
 API keys are managed by the \`api-key-management\` function and can be created,
-listed, and revoked from *Account Settings → Developer*.
+listed, and revoked from *Account Settings → API*.
 
 ## From the web client
 
@@ -186,7 +186,7 @@ Developer API keys authenticate requests to the CloudBliss API via the
 ## Managing keys
 
 Keys are managed by the \`api-key-management\` Edge Function and surfaced in
-*Account Settings → Developer*. You can:
+*Account Settings → API*. You can:
 
 - create a new key (with an optional label),
 - list your active keys, and

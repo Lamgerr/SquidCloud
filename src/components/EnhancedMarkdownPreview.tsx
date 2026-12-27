@@ -139,9 +139,43 @@ const processTable = (tableContent: string): string => {
   </div>`;
 };
 
+/**
+ * The converter below works line by line, so a bullet or blockquote wrapped
+ * across several source lines used to leak its continuation text out of the
+ * element: the tail landed after the </li> at the left margin, and a two-line
+ * quote rendered as two quotes. Fold those lazy continuation lines back into the
+ * element that starts them, the way CommonMark does. Fenced code, headings and
+ * new list items are left alone.
+ */
+const joinWrappedBlocks = (source: string): string => {
+  const out: string[] = [];
+  let fenced = false;
+  for (const line of source.split('\n')) {
+    if (/^\s*```/.test(line)) { fenced = !fenced; out.push(line); continue; }
+    const prev = out[out.length - 1] ?? '';
+    const prevIsItem = /^\s*(?:[-*+]|\d+\.)\s+\S/.test(prev);
+    const prevIsQuote = /^\s*>\s+\S/.test(prev);
+    const startsBlock = /^\s*(?:[-*+]\s|\d+\.\s|#{1,6}\s|\||```|---+$|\*\*\*+$)/.test(line);
+    const indentedCode = /^(?: {4,}|\t)\S/.test(line);
+
+    if (!fenced && line.trim() && !indentedCode) {
+      if (prevIsQuote && /^\s*>\s?/.test(line)) {
+        out[out.length - 1] = `${prev} ${line.replace(/^\s*>\s?/, '').trim()}`;
+        continue;
+      }
+      if (prevIsItem && !startsBlock) {
+        out[out.length - 1] = `${prev} ${line.trim()}`;
+        continue;
+      }
+    }
+    out.push(line);
+  }
+  return out.join('\n');
+};
+
 // Main markdown processor
 const processMarkdown = (content: string): string => {
-  let html = content;
+  let html = joinWrappedBlocks(content);
   
   // Process LaTeX block equations ($$...$$)
   html = html.replace(/\$\$([^$]+)\$\$/g, (_, latex) => {
@@ -158,8 +192,14 @@ const processMarkdown = (content: string): string => {
     return processCodeBlock(code.trim(), lang);
   });
   
-  // Process inline code (`...`)
-  html = html.replace(/`([^`]+)`/g, '<code class="px-1.5 py-0.5 rounded bg-muted text-sm font-mono">$1</code>');
+  // Process inline code (`...`) — escape first so `<id>` and friends survive
+  html = html.replace(/`([^`\n]+)`/g, (_, code: string) => {
+    const escaped = code
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;');
+    return `<code class="px-1.5 py-0.5 rounded bg-muted text-sm font-mono">${escaped}</code>`;
+  });
   
   // Process tables
   html = html.replace(/((?:\|[^\n]+\|\n)+)/g, (match) => {

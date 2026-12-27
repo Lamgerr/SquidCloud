@@ -20,6 +20,7 @@
 ## 1. Before you write code (read in this order)
 
 1. `docs/UI-UX-STANDARD.md` — the source of truth (tiers, tokens, type, motion, states).
+   If the target is settings, also read `docs/ACCOUNT-SETTINGS-SYSTEM.md`.
 2. `.claude/rules/components.md`, `typography-and-spacing.md`, `tokens-and-color.md`,
    `accessibility.md` — deeper house rules.
 3. The target file **and** its neighboring files — match the existing pattern; don't
@@ -61,6 +62,10 @@ Checklist you MUST satisfy:
 - [ ] Copy: title + actionable description; no "Something went wrong" without a next step.
 
 ### Step 4 — Verify (do not skip)
+
+For anything signed-in, screenshot through the harness rather than a real session:
+`npx vite --config vite.harness.config.mts` then
+`http://localhost:12002/harness.html?route=/settings/account&still#section=profile`.
 ```bash
 npx tsc --noEmit                 # type errors
 npm run lint                     # if available
@@ -91,6 +96,8 @@ each state, confirm the state actually changes. Check light theme if touched.
 | Download queue | `src/services/backgroundDownload.ts` |
 | Full transfer center modal | `src/components/FullScreenTransferModal.tsx` |
 | Dashboard layouts | `src/pages/Dashboard.tsx` (mobile branch ~line 1300, desktop ~1850) |
+| Account settings (pods, rail, embedded panels) | `src/pages/AccountSettings.tsx` — contract in `docs/ACCOUNT-SETTINGS-SYSTEM.md` |
+| Signed-in preview harness | `harness.html` + `vite.harness.config.mts` + `src/dev/mock-*.tsx` (port 12002) |
 | Checkout | `src/pages/CheckoutPage.tsx` |
 | Toast provider | `src/components/ui/toaster.tsx` + `useToast` |
 
@@ -111,6 +118,15 @@ that says "Retry from the dock" — no success/progress toasts.
 Only `DOCK_CSS` in `FloatingDock.tsx` defines glass now. Keep `--g-fill` dark in both
 themes. Do not restore `LiquidGlass` or add `backdrop-filter` panels to normal pages.
 
+### 3.4b Adding or changing a settings section
+Everything for the account page is in `src/pages/AccountSettings.tsx`:
+`SETTINGS_CATEGORIES` (id, label, icon, blurb), `SETTINGS_GROUPS` (which rail group
+the id sits in) and `sectionRenderers` (what renders). Compose the section from
+`TvPod` + `TvRow` and the page primitives — never a shadcn `Card`. If the section has
+to host a component that ships its own card, wrap it in
+`<TvPod flush><div className="tv-embed">` and pass `embedded` when the component
+supports it. Details and a checklist: `docs/ACCOUNT-SETTINGS-SYSTEM.md`.
+
 ### 3.5 Page layout template
 ```
 AppTheme  →  DragDropUpload  →  shell (sidebar + content)  →  FloatingDock + DropGlow
@@ -123,6 +139,8 @@ Dock and DropGlow mount once per rendered branch. Never mount the dock twice.
 
 | Mistake | Fix |
 |---|---|
+| Adding a shadcn `Card` inside a settings pod | Use `TvPod`/`TvRow`; embed existing cards through `<div className="tv-embed">` (§5.6 of the standard) |
+| Adding a settings toggle that only writes `localStorage` | Wire it to a real code path or don't ship it; the old `squid_account_settings_v3` store was removed for this reason |
 | Added a toast for "queued"/"complete" | Delete it; the dock sheet owns it. |
 | Second fixed transfer card appeared | Remove `BackgroundUploadPanel`; use dock sheet. |
 | Screen looks washed-out/white | Remove `LiquidGlass`; check for `rgba(255,255,255,…)` fills. |

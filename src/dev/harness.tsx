@@ -1,7 +1,8 @@
 /* Dev-only harness: mounts the real app on /dashboard with a fake Supabase
    client so every tab can be screenshotted headlessly. Not part of the build.
    Query flags: ?still (no motion), ?tab=files|trash|... (clicked by the driver),
-   ?scale=compact|default|large (page zoom override). */
+   ?scale=compact|default|large (page zoom override),
+   ?route=/settings/account (mount any route instead of /dashboard). */
 import React from 'react';
 import { createRoot } from 'react-dom/client';
 import '@/index.css';
@@ -14,7 +15,11 @@ const SCALE = params.get('scale');
 
 if (SCALE) document.documentElement.dataset.scale = SCALE;
 
-history.replaceState({}, '', '/dashboard' + location.search);
+const ROUTE = params.get('route') || '/dashboard';
+const rest = new URLSearchParams(location.search);
+rest.delete('route');
+const query = rest.toString();
+history.replaceState({}, '', ROUTE + (query ? `?${query}` : '') + location.hash);
 
 createRoot(document.getElementById('root')!).render(
   <>

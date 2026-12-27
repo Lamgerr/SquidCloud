@@ -422,9 +422,15 @@ utilities to the monochrome tokens, and turn their buttons into pills.
 Components that need to know (ApiKeyManagement, WebhookManager) take an
 `embedded` prop so the page owns the section header.
 
-Previewing without a session: create a throwaway `vite.preview.config.ts`
-(host `0.0.0.0`, `allowedHosts: true`, port 12000) plus an entry that adds
-`sq-app-root` to `<html>` before rendering `AccountSettings`, because the page
-CSS is scoped to `html.sq-app-root`. Delete both when done — they are not
-committed. A plain `npx vite` fails resolving `squidlab-sdk` from
+Previewing without a session: use the committed harness, not a scratch entry
+file. `npx vite --config vite.harness.config.mts` serves `harness.html` on
+`:12002`; it aliases Supabase and `AuthContext` to `src/dev/mock-*.tsx` and
+mounts the real `App`. Add `?route=/settings/account&still#section=<id>` to open
+a section with motion frozen. A bare `AccountSettings` mount renders unstyled
+because the page CSS is scoped to `html.sq-app-root .tv-root` (set by
+`AppTheme`), and a plain `npx vite` fails resolving `squidlab-sdk` from
 `tests/test-extension`.
+
+Reference: `docs/ACCOUNT-SETTINGS-SYSTEM.md` (sections, primitives, embedding
+rules, and the table of removed preference toggles). Design rules:
+`docs/UI-UX-STANDARD.md` section 5.6.

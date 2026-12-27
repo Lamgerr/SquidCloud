@@ -62,6 +62,52 @@ const PatchNotes: React.FC = () => {
 
   const patchNotes: PatchNote[] = [
     {
+      id: 'v13-0-119-account-settings',
+      version: '13.0.119',
+      date: '2026-12-27',
+      title: 'One Settings Page, Nothing Hidden',
+      description: 'Account Settings consolidated into nine linked sections, and the dead toggles are gone',
+      type: 'minor',
+      highlights: [
+        'Nine settings sections in one page, grouped Account / Developer / System',
+        'Every section has its own link: /settings/account#section=security',
+        '~20 preference toggles that did nothing were removed',
+        'Notification preferences now saved to your account, not the browser',
+        'Help docs rewritten to match the page exactly',
+      ],
+      tags: ['settings', 'account', 'security', 'docs', 'cleanup'],
+      content: `# One Settings Page v13.0.119
+
+**Release Date:** December 27, 2026
+**Version:** 13.0.119
+**Type:** Minor Release
+
+---
+
+## One Page, Nine Sections
+
+Account settings now live in a single page at /settings/account, with a grouped rail instead of a long strip of tabs.
+
+**Account** holds Profile, Security, Plan and Encryption. **Developer** holds API keys, Webhooks, CLI devices and Import. **System** holds General: notifications, the running build and sign out.
+
+Each section is a stack of pods — one frame, hairline rules, mono labels — so long sections read as a list instead of a wall of cards. The section you are in is part of the URL: /settings/account#section=security opens straight to Security, and you can share that link.
+
+## The Toggles That Did Nothing
+
+The old Advanced section carried about twenty switches: security hardening, operation guards, data saver, sync diagnostics, arcade. They wrote their state to localStorage and nothing in the app ever read it back. Flipping them changed no behaviour, which is worse than not offering them at all. They are gone.
+
+What you actually configure now is real. Notifications (email reminders, in-app alerts, warning lead time, win-back email) are stored on your account in user_notification_prefs, so they follow you to another browser instead of dying with the cache.
+
+## Files From Before Client-Side Keys
+
+Security keeps an End-to-end upgrade action for files uploaded before client-side encryption existed. It re-encrypts them one at a time with a visible count, so old uploads stop being the weakest thing in the vault.
+
+## Docs That Match The Page
+
+The in-app help page for Account Settings listed sections that no longer existed and named tabs that had been renamed. It now lists the nine sections with their links. The markdown renderer was also folding wrapped list items and quotes into the wrong place, so long help pages read as broken lines; that is fixed too.
+`,
+    },
+    {
       id: 'v12-0-23-rework-drop',
       version: '13.0.38',
       date: '2026-10-13',

@@ -323,28 +323,50 @@ passkey weighted) and status badges.
   {
     id: 'ui-account-settings',
     title: 'Account Settings Hub',
-    description: 'Profile, security, API keys, webhooks, plans, migration, advanced.',
+    description: 'Profile, security, plan, encryption, API, webhooks, CLI, import, general.',
     icon: Settings,
     category: 'features',
     tags: ['account', 'settings', 'api-keys', 'webhooks', 'subscription', 'ui'],
-    updated: '2026-07-18',
+    updated: '2026-12-26',
     content: `# Account Settings Hub
 
-Route: \`/settings/account\`. A full account hub with a left category nav:
+Route: \`/settings/account\`. Nine sections in a grouped rail (**Account**,
+**Developer**, **System**). Each section is a stack of pods, and the current section
+is in the URL as \`#section=<id>\`, so any section can be linked.
 
-- **Profile** — edit display/full name (email is read-only).
-- **Security** — register/test/update/remove a passkey, enable/disable device
-  biometric, and change password (verify current first).
-- **Developer API** — manage API keys (\`ApiKeyManagement\`) and a link to
-  [/developer-api](/help/docs/ui-developer-api).
-- **Webhooks** — manage webhooks (\`WebhookManager\`) and a link to
-  [/webhooks](/help/docs/ui-webhooks).
-- **Plans & Subscription** — view plan, storage/files stats, payment history,
-  redeem a premium code, and cancel.
-- **Migration** — track ZIP / cloud migration jobs (start, cancel, view).
-- **Encryption** — configure BYOK.
-- **Advanced** — ~20 preference toggles (security hardening, operation guards,
-  data-saver, sync diagnostics, arcade) plus notification prefs, and **Sign Out**.
+**Account**
+
+- **Profile** (\`#section=profile\`) — identity card, full name and display name
+  edits; email is read-only.
+- **Security** (\`#section=security\`) — authenticator (TOTP), passkeys and device
+  biometrics, password change (verify the current one first), **End-to-end upgrade**
+  for files uploaded before client-side keys, S-Hawk notices, vault security and
+  vault health.
+- **Plan** (\`#section=plans\`) — current plan, storage and file metrics, payment
+  history, redeem a code, upgrade or cancel.
+- **Encryption** (\`#section=byok\`) — vault passkey, BYOK key management (set up,
+  unlock, rotate, disable), SDE and the recovery kit.
+
+**Developer**
+
+- **API** (\`#section=developer\`) — manage API keys (\`ApiKeyManagement\`), with a
+  link to [/developer-api](/help/docs/ui-developer-api).
+- **Webhooks** (\`#section=webhooks\`) — manage endpoints (\`WebhookManager\`), with
+  a link to [/webhooks](/help/docs/ui-webhooks).
+- **CLI** (\`#section=devices\`) — API hosts and the machines signed in to your
+  account.
+- **Import** (\`#section=migration\`) — start and track ZIP / cloud import jobs.
+
+**System**
+
+- **General** (\`#section=preferences\`) — billing notification settings (email
+  reminders, in-app alerts, warning lead time, win-back email), the running build
+  (version, platform, reload) and **Sign out**.
+
+> The **Advanced** section with its ~20 preference toggles is gone. Those toggles
+> only wrote to \`localStorage\` and nothing in the app read them, so they never
+> changed behaviour. Notification preferences now live in **General** and are stored
+> on your account (\`user_notification_prefs\`), not in the browser.
 `,
   },
   {
