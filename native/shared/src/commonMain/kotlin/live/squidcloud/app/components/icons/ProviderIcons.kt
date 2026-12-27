@@ -168,7 +168,7 @@ val PasskeyIcon: ImageVector = ImageVector.Builder(
     name = "PasskeyIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f) {
+    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
         moveTo(5.0, 6.5)
         arcTo(9.0f, 9.0f, 0.0f, false, true, 19.0, 6.5)
         moveTo(3.5, 15.0)
@@ -185,7 +185,6 @@ val PasskeyIcon: ImageVector = ImageVector.Builder(
         moveTo(15.0, 19.5)
         lineTo(14.4, 21.5)
     }
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
 
 /** Key glyph — stroke path data verbatim from mobile references/sqc-onboarding.html (KEY), white. */
@@ -193,19 +192,17 @@ val KeyIcon: ImageVector = ImageVector.Builder(
     name = "KeyIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f) {
+    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
         moveTo(4.0, 15.0)
         arcTo(4.0f, 4.0f, 0.0f, true, false, 12.0, 15.0)
         arcTo(4.0f, 4.0f, 0.0f, true, false, 4.0, 15.0)
     }
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
-    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f) {
+    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFFF4F4F2)), strokeLineWidth = 1.5f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
         moveTo(11.0, 12.0)
         lineTo(19.0, 4.0)
         moveTo(16.0, 7.0)
         lineTo(19.0, 10.0)
     }
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
 
 /** Check glyph — stroke path data verbatim from mobile references/sqc-onboarding.html (OK), black. */
@@ -213,10 +210,9 @@ val CheckIcon: ImageVector = ImageVector.Builder(
     name = "CheckIcon", defaultWidth = 24.dp, defaultHeight = 24.dp,
     viewportWidth = 24.0f, viewportHeight = 24.0f
 ).apply {
-    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFF000000)), strokeLineWidth = 2.2f) {
+    addPath(pathFill = null, pathStroke = SolidColor(Color(0xFF000000)), strokeLineWidth = 2.2f, strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round) {
         moveTo(5.0, 12.5)
         lineTo(9.5, 17.0)
         lineTo(19.0, 7.5)
     }
-        strokeLineCap = StrokeCap.Round, strokeLineJoin = StrokeJoin.Round)
 }.build()
