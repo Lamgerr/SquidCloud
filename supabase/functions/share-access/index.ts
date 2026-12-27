@@ -1,4 +1,5 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
+import { clientIp } from '../_shared/client-ip.ts';
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { sendSignal } from "../_shared/signals.ts";
 import { emitWebhookEvent } from "../_shared/webhook-emitter.ts";
@@ -68,7 +69,9 @@ async function notifyShareOwner(
   }
 }
 
-serve(async (req) => {
+let socketIp = '';
+serve(async (req: Request, info?: { remoteAddr?: { hostname?: string } }) => {
+  socketIp = info?.remoteAddr?.hostname ?? socketIp;
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY);
 
@@ -76,7 +79,26 @@ serve(async (req) => {
     const { shareId, action, password, country, deviceFingerprint, recipientEmail } = await req.json();
     if (!shareId) return json({ error: 'shareId required' }, 400);
 
+    const ip = clientIp(req, socketIp);
+
+    // Two ceilings: per-IP stops a single bot, per-share stops IP rotation.
+    const attemptGate = async (): Promise<Response | null> => {
+      const [{ data: ipOk }, { data: shareOk }] = await Promise.all([
+        supabase.rpc('share_attempt_allowed', { p_share_id: shareId, p_ip: ip, p_limit: 10, p_window: '15 minutes' }),
+        supabase.rpc('share_attempt_allowed_share', { p_share_id: shareId, p_limit: 50, p_window: '15 minutes' }),
+      ]);
+      if (ipOk === false || shareOk === false) {
+        return json({ allowed: false, reason: 'rate_limited' }, 429);
+      }
+      return null;
+    };
+    const recordAttempt = async (success: boolean) => {
+      await supabase.from('share_access_attempts').insert({ share_id: shareId, ip, success });
+    };
+
     if (action === 'check') {
+      const blocked = await attemptGate();
+      if (blocked) return blocked;
       const { data: accessCheck, error: checkError } = await supabase.rpc('check_share_access', {
         p_share_id: shareId,
         p_password: password || null,
@@ -84,6 +106,7 @@ serve(async (req) => {
         p_device_fingerprint: deviceFingerprint || null,
       });
       if (checkError) return json({ error: checkError.message }, 500);
+      await recordAttempt(Boolean(accessCheck?.allowed));
 
       // Non-secret diagnostics: distinguish a mistyped link password from a
       // stale/rotated access code. Never logs the password or code itself.
@@ -125,10 +148,13 @@ serve(async (req) => {
     }
 
     if (action === 'download') {
+      const blocked = await attemptGate();
+      if (blocked) return blocked;
       const { data: check } = await supabase.rpc('check_share_access', {
         p_share_id: shareId, p_password: password || null,
         p_country: country || null, p_device_fingerprint: deviceFingerprint || null,
       });
+      await recordAttempt(Boolean(check?.allowed));
       if (!check?.allowed) return json({ error: check?.reason || 'access_denied' }, 403);
 
       await supabase.rpc('log_share_event', {

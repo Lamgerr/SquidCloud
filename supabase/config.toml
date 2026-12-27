@@ -37,7 +37,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.admin-data-access]
-verify_jwt = false
+verify_jwt = true
 
 [functions.verify-admin]
 verify_jwt = true
@@ -134,7 +134,7 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.kza-admin]
-verify_jwt = false
+verify_jwt = true
 
 [functions.migration-oauth]
 verify_jwt = true
@@ -182,7 +182,7 @@ verify_jwt = false
 [functions.s3-usage-tracker]
 
 [functions.subscription-manager]
-verify_jwt = false
+verify_jwt = true
 # Run every hour
 cron = "0 * * * *"
 
@@ -193,4 +193,17 @@ verify_jwt = false
 verify_jwt = true
 
 [functions.paygate-webhook]
+verify_jwt = false
+
+[functions.kza-signup-guard]
+# Called before auth.signUp, so it cannot require a session. Self-gated: per-IP
+# decision cap plus service-role-only lookups.
+verify_jwt = false
+
+[functions.serve-doc]
+# Public docs reader over the private apidoc bucket; allowlist + per-IP cap.
+verify_jwt = false
+
+[functions.rewrap-file-keys]
+# Operator tool, authenticated by HMAC token rather than a user JWT.
 verify_jwt = false

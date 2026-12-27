@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { withPrelGateway, jsonResponse, getCorsHeaders, PrelContext, sha256 } from '../_shared/kza-prel.ts'
+import { clientIp, cdnCountry } from '../_shared/client-ip.ts'
 
 const jsonResponseEx = (payload: Record<string, unknown>, status = 200, extraHeaders: Record<string, string> = {}) => {
   const ch = getCorsHeaders();
@@ -76,7 +77,11 @@ const constantTimeEqual = (a: string, b: string): boolean => {
   return match === 0
 }
 
-serve(async (req) => {
+// Deno gives the socket address at the edge; headers are client-controlled and
+// only ever recorded as an assertion, never used for enforcement.
+let remoteAddr = ''
+serve(async (req: Request, info?: { remoteAddr?: { hostname?: string } }) => {
+  remoteAddr = info?.remoteAddr?.hostname ?? remoteAddr
   try {
   return await withPrelGateway(req, { functionId: 'kza-sentinel', operation: 'default' }, async (ctx: PrelContext) => {
     const SUPABASE_URL = Deno.env.get('SUPABASE_URL') ?? ''
@@ -132,16 +137,12 @@ serve(async (req) => {
     const userId = ctx.userId !== 'anonymous' && ctx.userId !== 'hmac' ? ctx.userId : null
     let authErrorMessage: string | null = null
 
-  const ipAddress =
-    getFirstIp(req.headers.get('cf-connecting-ip')) ||
-    getFirstIp(req.headers.get('x-forwarded-for')) ||
-    getFirstIp(req.headers.get('x-real-ip')) ||
-    'unknown'
+  const ipAddress = clientIp(req, remoteAddr)
   const userAgent = req.headers.get('user-agent') ?? ''
   const referer = req.headers.get('referer') ?? ''
   const acceptLanguage = req.headers.get('accept-language') ?? ''
   const acceptEncoding = req.headers.get('accept-encoding') ?? ''
-  let country = req.headers.get('cf-ipcountry') ?? req.headers.get('x-country') ?? 'UNKNOWN'
+  const country = cdnCountry(req) ?? 'UNKNOWN'
   const sessionId = req.headers.get('x-kza-session') ?? crypto.randomUUID()
   const endpoint = normalizePath(url)
 
@@ -679,7 +680,13 @@ serve(async (req) => {
     }
   }
 
-  if (forcedTier) {
+  const internalAsserted = req.headers.get('x-kza-internal') !== null
+    && req.headers.get('x-kza-internal') === Deno.env.get('KZA_CLIENT_SECRET')
+  const forcedHonored = Boolean(adminSession) || internalAsserted
+  if (forcedTier && !forcedHonored) {
+    threatFlags.push('FORCED_FIELD_IGNORED')
+  }
+  if (forcedTier && forcedHonored) {
     threatScore = forcedTier === 'BLACK' ? BLACK_THRESHOLD : forcedTier === 'RED' ? RED_THRESHOLD : threatScore
     if (forcedThreatType) {
       threatFlags.push(forcedThreatType)
@@ -956,8 +963,6 @@ serve(async (req) => {
     return new Response(JSON.stringify({
       error: 'Internal error',
       code: 'KZA_SENTINEL_CRASH',
-      message: String(err?.message ?? err ?? 'unknown'),
-      stack: String(err?.stack ?? '').substring(0, 500),
     }), {
       status: 500,
       headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },

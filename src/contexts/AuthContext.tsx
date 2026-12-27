@@ -34,6 +34,20 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+
+const GUARD_MESSAGES: Record<string, string> = {
+  disposable_email: 'Please use a permanent email address, not a temporary inbox.',
+  duplicate_identity: 'An account already exists for this email address.',
+  vpn_or_proxy: 'Please turn off your VPN or proxy and try again.',
+  datacenter_ip: 'Please sign up from a normal internet connection.',
+  region_blocked: 'SquidCloud is not available in your region yet.',
+  rate_limited: 'Too many attempts. Please wait a few minutes and try again.',
+  invalid_email: 'Please enter a valid email address.',
+};
+
+const guardMessage = (reasons?: string[]): string =>
+  `Signup blocked: ${GUARD_MESSAGES[reasons?.[0] ?? ''] ?? 'this request was blocked for security reasons.'}`;
+
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -268,6 +282,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const signUp = async (email: string, password: string, fullName: string) => {
     try {
+      // Server-side abuse gate: disposable mail, duplicate identities, VPN and
+      // hosting IPs, geo fence. Fails open on transport errors so a guard
+      // outage cannot stop all registrations; an explicit deny always blocks.
+      try {
+        const { data: guard } = await supabase.functions.invoke('kza-signup-guard', {
+          body: { email },
+        });
+        if (guard && guard.allowed === false) {
+          throw new Error(guardMessage(guard.reasons));
+        }
+      } catch (guardErr) {
+        if (guardErr instanceof Error && guardErr.message.startsWith('Signup blocked')) throw guardErr;
+        console.warn('[signup-guard] unavailable, proceeding', guardErr);
+      }
+
       const { error } = await supabase.auth.signUp({ 
         email, 
         password,
