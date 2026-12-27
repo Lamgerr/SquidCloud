@@ -1,9 +1,8 @@
 name: Security invariants
 
-# Fails the build when a policy, grant or bucket drifts into an unsafe shape.
-# These are the exact classes of bug found on 2026-12-27: a bucket policy that
-# checked the bucket instead of the owner, {public} policies on the keyring, and
-# an anonymous-executable definer function.
+# Fails when a policy, grant or bucket drifts into an unsafe shape. The
+# assertions live in supabase/checks/security_invariants.sql so they can be run
+# locally with the same text the runner posts.
 on:
   push:
     branches: [fresh-main]
@@ -23,53 +22,26 @@ jobs:
           SUPABASE_ACCESS_TOKEN: ${{ secrets.SBP_TOKEN }}
           PROJECT_REF: aouqcwbdoyrccjcrhzzi
         run: |
-          set -euo pipefail
-          SQL=$(cat <<'SQL'
-          with checks(label, violations) as (
-            select 'tables_without_rls', coalesce(array_agg(c.relname::text), '{}')
-              from pg_class c join pg_namespace n on n.oid = c.relnamespace
-             where n.nspname = 'public' and c.relkind = 'r'
-               and not exists (select 1 from pg_class p where p.oid = c.oid and p.relrowsecurity);
-
-            select 'public_policies_on_sensitive_tables', coalesce(array_agg(policyname::text), '{}')
-              from pg_policies
-             where schemaname = 'public'
-               and roles::text = '{public}'
-               and qual = 'true'
-               and tablename not in ('site_publications','subscriptions','profiles','files','folders');
-
-            select 'storage_write_policy_without_owner', coalesce(array_agg(policyname::text), '{}')
-              from pg_policies
-             where schemaname = 'storage' and tablename = 'objects'
-               and cmd in ('INSERT','UPDATE','DELETE','ALL')
-               and roles::text <> '{service_role}'
-               and qual not like '%site_publications%'
-               and with_check not like '%site_publications%'
-               and bucket_id_predicate_missing(qual, with_check);
-
-            select 'anon_executable_definer_functions', coalesce(array_agg(p.proname::text), '{}')
-              from pg_proc p join pg_namespace n on n.oid = p.pronamespace
-             where n.nspname = 'public' and p.prosecdef
-               and has_function_privilege('anon', p.oid, 'execute')
-               and has_function_privilege('anon', p.oid, 'execute')
-               and not exists (
-                 select 1 from aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a
-                  where a.grantee = 0 and a.privilege_type = 'EXECUTE'
-               );
-
-            select 'public_buckets', coalesce(array_agg(id::text), '{}')
-              from storage.buckets where public = true and id <> 'squid-sites';
-          )
-          select jsonb_object_agg(label, violations) from checks;
-          SQL
-          )
+          set -uo pipefail
+          if [ -z "${SUPABASE_ACCESS_TOKEN:-}" ]; then
+            echo "::error::SBP_TOKEN repository secret is not set."
+            exit 1
+          fi
+          SQL=$(cat supabase/checks/security_invariants.sql)
           RESP=$(curl -sS -X POST "https://api.supabase.com/v1/projects/${PROJECT_REF}/database/query" \
             -H "Authorization: Bearer ${SUPABASE_ACCESS_TOKEN}" \
             -H "Content-Type: application/json" \
             --data-binary "$(jq -Rn --arg q "$SQL" '{query:$q}')")
           echo "$RESP" | jq .
-          VIOLATIONS=$(echo "$RESP" | jq -r '[to_entries[] | select(.value|length>0) | .key + "=" + (.value|join(","))] | join("; ")')
+          if ! echo "$RESP" | jq -e 'type == "array" and (.[0] | type) == "object"' >/dev/null; then
+            echo "::error::query did not return the expected object: $RESP"
+            exit 1
+          fi
+          VIOLATIONS=$(echo "$RESP" | jq -r '.[0].jsonb_object_agg
+            | to_entries[] | select((.value | length) > 0)
+            | .key + "=" + (.value | join(","))' | paste -sd '; ' -)
           if [ -n "$VIOLATIONS" ]; then
             echo "::error::security invariant violated: $VIOLATIONS"
             exit 1
           fi
+          echo "all security invariants hold"
