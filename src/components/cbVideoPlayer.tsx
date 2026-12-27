@@ -336,6 +336,8 @@ const CBVideoPlayer: React.FC<CBVideoPlayerProps> = ({ file, poster, autoPlay = 
   const [transcodedUrl, setTranscodedUrl] = useState<string | null>(null);
   const [streamReady, setStreamReady] = useState(false);
   const streamReadyRef = useRef(false);
+  const [seedNonce, setSeedNonce] = useState(0);
+  const seedFailedRef = useRef(false);
   const v4Meta = useMemo(() => readV4Meta(file), [file]);
   const isV4 = useMemo(() => !!v4Meta, [v4Meta]);
   const [v4BlobUrl, setV4BlobUrl] = useState<string | null>(null);
@@ -346,6 +348,7 @@ const CBVideoPlayer: React.FC<CBVideoPlayerProps> = ({ file, poster, autoPlay = 
     StreamDecryptorService.initListener(shareId);
     let cancelled = false;
     StreamDecryptorService.seedFileMeta(file.id, shareId).then(async () => {
+      seedFailedRef.current = false;
       if (!cancelled) {
         if (isV4 && !(await Streamer.seedV4Key(file.id, v4Meta!))) {
           // No in-memory master (e.g. after a reload): ask for a vault unlock,
@@ -374,6 +377,8 @@ const CBVideoPlayer: React.FC<CBVideoPlayerProps> = ({ file, poster, autoPlay = 
       }
     }).catch((err) => {
       console.error('[Player] Seed failed:', err);
+      seedFailedRef.current = true;
+      StreamDecryptorService.invalidate(file.id);
       if (!cancelled) {
         streamReadyRef.current = true;
         setStreamReady(true);
@@ -382,7 +387,7 @@ const CBVideoPlayer: React.FC<CBVideoPlayerProps> = ({ file, poster, autoPlay = 
       }
     });
     return () => { cancelled = true; };
-  }, [shareId, file.id, isV4, setHasErrorTracked]);
+  }, [shareId, file.id, isV4, seedNonce, setHasErrorTracked]);
 
   useEffect(() => () => { if (transcodedUrl) URL.revokeObjectURL(transcodedUrl); bufferFallbackUrls.current.forEach(u => URL.revokeObjectURL(u)); clearTimeout(retryTimerRef.current); }, [transcodedUrl]);
   // Retry the stream once the vault is unlocked from the preview dialog.
@@ -446,17 +451,25 @@ const CBVideoPlayer: React.FC<CBVideoPlayerProps> = ({ file, poster, autoPlay = 
     }
   };
 
+  const reseedIfNeeded = useCallback(() => {
+    if (!seedFailedRef.current) return;
+    StreamDecryptorService.invalidate(file.id);
+    setSeedNonce((n) => n + 1);
+  }, [file.id]);
+
   const retryWithBackoff = useCallback(() => {
     const delay = Math.min(1000 * Math.pow(2, retryCount), 30000);
     setErrorMessage(`Retrying in ${Math.round(delay / 1000)}s...`);
     retryTimerRef.current = setTimeout(() => {
       setHasErrorTracked(false); setBuffering(true); setLoadPhase('connecting'); setRetryCount((r) => r + 1);
+      reseedIfNeeded();
     }, delay);
-  }, [retryCount, setHasErrorTracked]);
+  }, [retryCount, setHasErrorTracked, reseedIfNeeded]);
 
   const handleRetry = (clearTimer = true) => {
     if (clearTimer) clearTimeout(retryTimerRef.current);
     setHasErrorTracked(false); setBuffering(true); setLoadPhase('connecting'); setRetryCount((r) => r + 1);
+    reseedIfNeeded();
   };
 
   const activeVideoSource = !streamReady ? null : v4BlobUrl ? v4BlobUrl : isUnsupportedContainer ? transcodedUrl : `/virtual-stream/${file.id}?retry=${retryCount}&q=${encodeURIComponent(quality)}`;
@@ -530,7 +543,7 @@ const CBVideoPlayer: React.FC<CBVideoPlayerProps> = ({ file, poster, autoPlay = 
     setGesture({ kind: 'quality', value: q, id: ++fxId.current });
     go('root');
   };
-  const sourceQuality = qualityOf(stats.resolution.width, stats.resolution.height);
+  const sourceQuality = qualityOf(stats.width, stats.height);
 
   /* load an external .srt / .vtt into a real text track (cues are rendered by us) */
   const loadSubtitles = async (fileList: FileList | null) => {
@@ -841,7 +854,12 @@ const CBVideoPlayer: React.FC<CBVideoPlayerProps> = ({ file, poster, autoPlay = 
           poster={isAudio ? undefined : poster} playsInline preload="auto" autoPlay={autoPlay}
           onError={(e) => {
             console.error('Video playback error:', e);
-            void reportClientError('video-playback', e.nativeEvent || e, file.id);
+            const el = videoRef.current;
+            const mediaErr = el?.error;
+            const kind = activeVideoSource.startsWith('blob:') ? 'blob' : 'virtual-stream';
+            void reportClientError('video-playback', new Error(
+              `${mediaErr?.message || 'no media message'} | code=${mediaErr?.code ?? -1} | net=${el?.networkState ?? -1} | ready=${el?.readyState ?? -1} | src=${kind} | retry=${retryCount}`,
+            ), file.id);
             // v4 range streaming can fail when the SW lacks the session key.
             // Fall back to a main-thread decrypt once instead of silent retries.
             if (isV4 && !v4BlobUrl) {

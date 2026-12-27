@@ -272,9 +272,9 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   const [workspaceSettingsOpen, setWorkspaceSettingsOpen] = useState(false);
   const [bugReportOpen, setBugReportOpen] = useState(false);
   const searchQuery                     = useDebounce(rawSearch, 250);
-  const [viewMode, setViewMode]         = useState<'grid' | 'list' | 'compact'>(() =>
-    typeof window !== 'undefined' && window.innerWidth < 768 ? 'grid' : 'list'
-  );
+  // Grid is the default everywhere, including desktop: the file grid reads
+  // better than rows at every width and the toggle is one click away.
+  const [viewMode, setViewMode]         = useState<'grid' | 'list' | 'compact'>('grid');
   const [activeTab, setActiveTab]       = useState(defaultTab);
   // Tab chords (`g` then a letter) live in the global shortcut provider; the
   // rail prints them on hover, so they have to actually work.

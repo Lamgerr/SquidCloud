@@ -428,6 +428,22 @@ every unwrap fail with `OperationError`, which surfaces as `file-key` 500 and
 2026-12-27 in `bd79304`; fixed in the next commit). When automating a cleanup
 here, the `wrapped_key`/`iv` format is not a free variable.
 
+## Video streaming (service worker)
+
+`/virtual-stream/<fileId>` is answered by `public/service-worker.js`, not by an
+API route — `vercel.json` rewrites everything else to `index.html`. The page
+seeds the worker with `SET_META` (file size, chunk layout, decryption key) and
+`SET_URLS`; the worker caches both in IndexedDB, so a bad seed outlives a
+reload of the player component. Consequences worth remembering:
+
+- Never post `encryptionKey: 'managed_key'` — it is a marker, not key material,
+  and the worker will fail every chunk with an `OperationError` (which logs as
+  an empty message). `StreamDecryptorService._doSeed` throws instead.
+- `StreamDecryptorService.invalidate(fileId)` clears the in-page seed so a retry
+  re-reads the file key; the player calls it on retry when seeding failed.
+- The worker's own `console` lines surface in the page console; the catch block
+  now prints the error name because `OperationError.message` is empty.
+
 ## Account settings page (`src/pages/AccountSettings.tsx`)
 
 One design system: `TvPod` (title, optional `subtitle`, `icon`, `actions`,

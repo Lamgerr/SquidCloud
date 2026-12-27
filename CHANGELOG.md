@@ -7,6 +7,31 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), section
 being `Added`, `Changed`, `Fixed` and `Security`. Older releases (13.0.119 and
 below) are catalogued on the patch notes page.
 
+## [14.0.35] - 2026-12-27
+
+### Changed
+
+- The Files tab opens in **grid** layout on desktop as well as mobile. The
+  list and compact views are still one click away in the toolbar and the
+  `g` shortcut.
+
+### Fixed
+
+- Video playback now recovers by itself. A stream that failed to seed was
+  remembered for the rest of the session, so every retry reused the
+  `managed_key` placeholder instead of the file key and failed the same way
+  until the page was reloaded. Retries re-read the key, and a seed without a
+  usable key is no longer handed to the service worker.
+- The source-quality badge reads the decoded resolution instead of a string,
+  so it shows 1080p/720p/SD rather than always "Source".
+
+### Added
+
+- A failed stream is now diagnosable: video errors report the media error
+  code, network and ready state through client telemetry, and the service
+  worker logs the error name (an `OperationError` used to log as an empty
+  message).
+
 ## [14.0.34] - 2026-12-27
 
 ### Changed

@@ -1,4 +1,4 @@
-const CACHE_NAME = 'squidcloud-v13.0.132-1798362815920'; // Dynamic cache name
+const CACHE_NAME = 'squidcloud-v14.0.35-1798367700000'; // Dynamic cache name
 
 self.addEventListener('install', () => self.skipWaiting());
 
@@ -320,9 +320,9 @@ self.addEventListener('fetch', (event) => {
   event.respondWith((async () => {
     try {
       const meta = await getMeta(fileId);
-      if (!meta) return new Response('No metadata', { status: 503 });
+      if (!meta) { console.warn('[SW] no metadata for', fileId.slice(0, 8)); return new Response('No metadata', { status: 503 }); }
       const urls = await getUrls(fileId);
-      if (!urls) return new Response('No URLs', { status: 503 });
+      if (!urls) { console.warn('[SW] no chunk urls for', fileId.slice(0, 8)); return new Response('No URLs', { status: 503 }); }
 
       let startByte = 0;
       let endByte;
@@ -346,6 +346,7 @@ self.addEventListener('fetch', (event) => {
         const t = findChunk(meta.chunks, meta.fileSize, meta.chunkSize, startByte);
         if (!t) return new Response('Range OOB', { status: 416 });
         if (!urls[t.idx]) {
+          console.warn('[SW] chunk not ready', t.idx, 'for', fileId.slice(0, 8));
           return new Response('Chunk not ready', { status: 503, headers: { 'Retry-After': '1' } });
         }
         const plain = await fetchDecrypt(fileId, t.idx, meta.encryptionKey, urls);
@@ -366,8 +367,11 @@ self.addEventListener('fetch', (event) => {
         },
       });
     } catch (err) {
-      console.error('[SW]', err.message);
-      return new Response('Error: ' + err.message, { status: 500 });
+      // OperationError carries an empty message, which made streaming failures
+      // undiagnosable from the page console; always show the error name.
+      const detail = `${err?.name || 'Error'}: ${err?.message || 'no message'}`;
+      console.error('[SW] stream failed', detail, 'for', fileId.slice(0, 8));
+      return new Response('Error: ' + detail, { status: 500 });
     }
   })());
 });

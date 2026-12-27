@@ -57,6 +57,12 @@ export class StreamDecryptorService {
     return p;
   }
 
+  /** Forget a failed seed so the next attempt re-reads metadata and the key. */
+  static invalidate(fileId: string): void {
+    this.seededFiles.delete(fileId);
+    this.seedingPromises.delete(fileId);
+  }
+
   private static async _getChunkUrl(
     chunk: any,
     session: any,
@@ -130,6 +136,13 @@ export class StreamDecryptorService {
         } catch (keyError) {
           console.warn('[Streamer] Managed key fetch failed, streaming decryption will fail:', keyError);
         }
+      }
+      // Never hand the SW an unusable key: 'managed_key' is a marker, not key
+      // material, and the SW would cache it, making every later attempt fail
+      // with a decrypt error until the file is seeded again. 'e2e_v4' is
+      // legitimate here — the SW decrypts those with the session key.
+      if (!encryptionKey || encryptionKey === 'managed_key') {
+        throw new Error('Managed key unavailable for streaming');
       }
 
       // Chunk layout varies by upload pipeline: newer records carry per-chunk
