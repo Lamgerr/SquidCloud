@@ -416,6 +416,18 @@ account that is a member of that project's org. A token from another org
 authenticates and then fails every call with "You do not have permission to
 perform this action".
 
+## Escrowed file keys (`file_key_vault`)
+
+Every row is `key_version = 2`, wrapped under
+`KEK = HMAC-SHA256(SQUIDVEIL_MASTER_KEY, 'file-key-vault-v1')`. The raw master is
+never an AES key, and there is no service-role-derived fallback: the service key
+alone must open nothing. `store-file-key` and `rewrap-file-keys` both derive that
+KEK, so any reader must derive it too — passing the raw master to AES-GCM makes
+every unwrap fail with `OperationError`, which surfaces as `file-key` 500 and
+"Failed to decrypt" on every file with an escrowed key (this happened on
+2026-12-27 in `bd79304`; fixed in the next commit). When automating a cleanup
+here, the `wrapped_key`/`iv` format is not a free variable.
+
 ## Account settings page (`src/pages/AccountSettings.tsx`)
 
 One design system: `TvPod` (title, optional `subtitle`, `icon`, `actions`,
