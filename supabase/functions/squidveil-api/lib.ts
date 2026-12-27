@@ -98,31 +98,19 @@ export function constantTimeEqual(a: string, b: string): boolean {
 }
 
 // ------------------------------------------------------------
-// Master key: SQUIDVEIL_MASTER_KEY env (64 hex) or derived
+// Master key: SQUIDVEIL_MASTER_KEY env (64 hex), required
 // ------------------------------------------------------------
 export async function getMasterKey(): Promise<Uint8Array> {
   const env = Deno.env.get('SQUIDVEIL_MASTER_KEY')
   if (env && /^[0-9a-f]{64}$/i.test(env)) return fromHex(env)
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || 'squidveil'
-  return fromHex(await sha256Hex('squidveil-master-v1:' + serviceKey))
+  // The service-derived master is gone. Audit rows predate it but carry no
+  // ciphertext, refs are empty, and no access token was ever hashed with it.
+  throw new Error('SQUIDVEIL_MASTER_KEY is not set or malformed')
 }
 
 /** Every master key a read may legitimately need. Data written before
  *  SQUIDVEIL_MASTER_KEY existed is sealed under the service-derived key, so a
  *  single-key lookup would silently orphan it. Writes always use getMasterKey. */
-export async function getMasterCandidates(): Promise<Uint8Array[]> {
-  const out: Uint8Array[] = [await getMasterKey()]
-  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || 'squidveil'
-  out.push(fromHex(await sha256Hex('squidveil-master-v1:' + serviceKey)))
-  const seen = new Set<string>()
-  return out.filter((k) => {
-    const id = Array.from(k).join(',')
-    if (seen.has(id)) return false
-    seen.add(id)
-    return true
-  })
-}
-
 export async function getAuditKey(): Promise<Uint8Array> {
   const master = await getMasterKey()
   return fromHex(await hmacSha256Hex(master, 'squidveil-audit-v1'))
@@ -303,13 +291,13 @@ export async function getSecretDek(supabase: any, masterKey: Uint8Array, ownerId
     .eq('key_id', keyId)
     .maybeSingle()
   if (!row || row.active === false) return null
-  const candidates = [masterKey, ...(await getMasterCandidates())]
-  for (const candidate of candidates) {
-    try {
-      return await unwrapDek(candidate, row.wrapped_dek, row.iv)
-    } catch { /* try next candidate */ }
+  // The service-derived master is gone: squidveil_refs is empty and no DEK was
+  // ever wrapped with it, so a single key is the whole story.
+  try {
+    return await unwrapDek(masterKey, row.wrapped_dek, row.iv)
+  } catch {
+    return null
   }
-  return null
 }
 
 // ------------------------------------------------------------

@@ -38,28 +38,13 @@ function envMasterKey(): Uint8Array | null {
   return env && /^[0-9a-f]{64}$/i.test(env) ? fromHex(env) : null;
 }
 
-async function derivedMasterKey(serviceKey: string): Promise<Uint8Array> {
-  return fromHex(await sha256Hex(encoder.encode('squidveil-master-v1:' + serviceKey)));
-}
-
-/** KEK candidates for unwrapping: env master first, then the legacy
- *  service-derived master — setting SQUIDVEIL_MASTER_KEY must not orphan
- *  keys wrapped before it existed. */
-async function getFileKeyKeks(serviceKey: string): Promise<Uint8Array[]> {
-  const masters: Uint8Array[] = [];
+/** KEK from the env master only. The service-derived fallback was removed:
+ *  every row in file_key_vault is key_version 2, rewritten and roundtrip
+ *  verified under this KEK, so deriving a KEK from the service role key would
+ *  only weaken the guarantee that the service key alone opens nothing. */
+function fileKeyKek(): Uint8Array | null {
   const envMaster = envMasterKey();
-  if (envMaster) masters.push(envMaster);
-  masters.push(await derivedMasterKey(serviceKey));
-  const seen = new Set<string>();
-  const unique = masters.filter((m) => {
-    const k = Array.from(m).join(',');
-    if (seen.has(k)) return false;
-    seen.add(k);
-    return true;
-  });
-  const keks: Uint8Array[] = [];
-  for (const master of unique) keks.push(fromHex(await hmacSha256Hex(master, 'file-key-vault-v1')));
-  return keks;
+  return envMaster ?? null;
 }
 
 async function aes256GcmDecrypt(ciphertextB64: string, ivB64: string, key: Uint8Array): Promise<Uint8Array> {
@@ -115,13 +100,9 @@ async function handleForUser(userId: string, fileId: string): Promise<Response> 
   }
 
   try {
-    let plain: Uint8Array | null = null;
-    let lastErr: unknown = null;
-    for (const kek of await getFileKeyKeks(SERVICE_KEY)) {
-      try { plain = await aes256GcmDecrypt(vaultRow.wrapped_key, vaultRow.iv, kek); break; }
-      catch (e) { lastErr = e; }
-    }
-    if (!plain) throw lastErr instanceof Error ? lastErr : new Error('unwrap failed');
+    const kek = fileKeyKek();
+    if (!kek) throw new Error('SQUIDVEIL_MASTER_KEY is not set or malformed');
+    const plain = await aes256GcmDecrypt(vaultRow.wrapped_key, vaultRow.iv, kek);
     return jsonResponse({ success: true, key: decoder.decode(plain) });
   } catch (e) {
     console.error('[file-key] unwrap failed:', e instanceof Error ? e.message : e);

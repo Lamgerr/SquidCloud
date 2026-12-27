@@ -93,7 +93,7 @@ serve(async (req: Request, info?: { remoteAddr?: { hostname?: string } }) => {
 
   const country = intel.country ?? cdnCountry(req);
   if (country) {
-    const { data: geo } = await supabase.rpc("kza_geo_evaluate", { p_country: country });
+    const { data: geo } = await supabase.rpc("kza_geo_evaluate", { p_country: country, p_context: "signup" });
     if (geo?.blocked === true) {
       reasons.push("region_blocked");
       score += 100;

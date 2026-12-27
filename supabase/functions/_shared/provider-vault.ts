@@ -38,22 +38,21 @@ function envMasterKey(): Uint8Array | null {
   return env && /^[0-9a-f]{64}$/i.test(env) ? fromHex(env) : null;
 }
 
-async function derivedMasterKey(serviceKey: string): Promise<Uint8Array> {
-  return fromHex(await sha256Hex(encoder.encode("squidveil-master-v1:" + serviceKey)));
+/** Env master only. The service-derived fallback was removed: the vault table
+ *  is empty, so nothing was ever wrapped with a key derived from the service
+ *  role key, and keeping that path would let the service key alone unwrap. */
+async function getMasterKey(): Promise<Uint8Array> {
+  const master = envMasterKey();
+  if (!master) throw new Error("SQUIDVEIL_MASTER_KEY is not set or malformed");
+  return master;
 }
 
-async function getMasterKey(serviceKey: string): Promise<Uint8Array> {
-  return envMasterKey() ?? (await derivedMasterKey(serviceKey));
-}
-
-/** All KEK candidates for unwrapping: env master first, then the legacy
- *  service-derived master — so setting SQUIDVEIL_MASTER_KEY never orphans
- *  credentials wrapped before it existed. */
+/** Unwrap candidates. One now, kept as a list so call sites do not churn. */
 export async function getProviderKeks(serviceKey: string): Promise<Uint8Array[]> {
+  void serviceKey;
   const masters: Uint8Array[] = [];
   const envMaster = envMasterKey();
   if (envMaster) masters.push(envMaster);
-  masters.push(await derivedMasterKey(serviceKey));
   const seen = new Set<string>();
   const unique = masters.filter((m) => {
     const k = Array.from(m).join(",");
@@ -67,7 +66,7 @@ export async function getProviderKeks(serviceKey: string): Promise<Uint8Array[]>
 }
 
 export async function getProviderKek(serviceKey: string): Promise<Uint8Array> {
-  const master = await getMasterKey(serviceKey);
+  const master = await getMasterKey();
   return fromHex(await hmacSha256Hex(master, "provider-cred-vault-v1"));
 }
 

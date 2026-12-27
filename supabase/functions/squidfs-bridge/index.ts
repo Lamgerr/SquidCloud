@@ -86,8 +86,10 @@ async function signUrl(cluster: any, path: string, method: string): Promise<stri
 async function getMasterKey(serviceKey: string): Promise<Uint8Array> {
   const env = Deno.env.get('SQUIDVEIL_MASTER_KEY');
   if (env && /^[0-9a-f]{64}$/i.test(env)) return Uint8Array.from(atob(b64hex(env)), (c) => c.charCodeAt(0));
-  const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode('squidveil-master-v1:' + serviceKey));
-  return new Uint8Array(digest);
+  // No service-derived fallback: every wrapped row in this project was written
+  // under the env master, and a key derived from the service role key would let
+  // that key alone open the vault.
+  throw new Error('SQUIDVEIL_MASTER_KEY is not set or malformed');
 }
 function b64hex(hex: string): string {
   const bytes = new Uint8Array(hex.length / 2);

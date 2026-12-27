@@ -254,6 +254,18 @@ try {
   failures.push(`sealed metadata vectors failed:\n${error.stdout?.toString() ?? error.message}`)
 }
 
+// 11c ─ sealed index client + migration vectors ---------------------------
+try {
+  execFileSync(process.execPath, [
+    '--experimental-strip-types',
+    '--test',
+    'src/lib/meta/client.test.ts',
+  ], { stdio: 'pipe' })
+  notes.push('sealed metadata client: 7/7 vectors green')
+} catch (error) {
+  failures.push(`sealed metadata client vectors failed:\n${error.stdout?.toString() ?? error.message}`)
+}
+
 // 12 ─ transport + entry point vectors ------------------------------------
 try {
   execFileSync(process.execPath, [

@@ -2,6 +2,7 @@ import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { withPrelGateway, jsonResponse, getCorsHeaders, PrelContext, sha256 } from '../_shared/kza-prel.ts'
 import { clientIp, cdnCountry } from '../_shared/client-ip.ts'
+import { getIpIntel } from '../_shared/net-intel.ts'
 
 const jsonResponseEx = (payload: Record<string, unknown>, status = 200, extraHeaders: Record<string, string> = {}) => {
   const ch = getCorsHeaders();
@@ -711,43 +712,34 @@ serve(async (req: Request, info?: { remoteAddr?: { hostname?: string } }) => {
     }
   }
 
-  // ===== COUNTRY RESOLUTION (ip-api.com) =====
+  // ===== COUNTRY RESOLUTION =====
+  // Was a plaintext http call to ip-api.com, which leaked the visitor's address
+  // to a third party in the clear. getIpIntel uses https, caches, and is the
+  // same source the signup guard trusts.
   if (country === 'UNKNOWN' && ipAddress !== 'unknown') {
     try {
-      const ctrl = new AbortController()
-      const timer = setTimeout(() => ctrl.abort(), 3000)
-      const resp = await fetch(`http://ip-api.com/json/${ipAddress}?fields=countryCode`, { signal: ctrl.signal })
-      clearTimeout(timer)
-      if (resp.ok) {
-        const d = await resp.json()
-        if (d.countryCode) country = d.countryCode.toUpperCase()
-      }
-    } catch { /* fail open */ }
+      const intel = await getIpIntel(supabase, ipAddress)
+      if (intel.country) country = intel.country.toUpperCase()
+    } catch { /* fail open: an intel outage must not deny a real user */ }
   }
 
-  // ===== KZA GEO-FENCE (kza_geo_fence table) =====
+  // ===== KZA GEO-FENCE =====
+  // One decision, shared with the signup guard. This used to reimplement the
+  // fence inline and apply allowlist semantics regardless of geo_mode, so a
+  // user in an unlisted country signed up and was then flagged BLACK here.
+  // Sessions honour explicit blocks only and fail open on an unknown region.
   let geoAction: string | null = null
   let geoReason: string | null = null
-  if (country !== 'UNKNOWN' && !adminSession) {
-    const { data: geoRules } = await supabase
-      .from('kza_geo_fence')
-      .select('country_code, action, reason')
-    const rules = (geoRules ?? []).map((r: any) => ({
-      cc: String(r.country_code ?? '').toUpperCase(),
-      action: r.action,
-      reason: String(r.reason ?? ''),
-    }))
-    const hit = rules.find((r) => r.cc === country.toUpperCase())
-    if (hit?.action === 'block') {
+  if (!adminSession) {
+    const { data: geo } = await supabase.rpc('kza_geo_evaluate', {
+      p_country: country,
+      p_context: 'session',
+    })
+    if (geo?.blocked === true) {
       threatScore += 100
       threatFlags.push('GEO_FENCE_BLOCK')
       geoAction = 'GEO_FENCE'
-      geoReason = hit.reason || null
-    } else if (!hit && rules.some((r) => r.action === 'allow')) {
-      threatScore += 100
-      threatFlags.push('GEO_FENCE_DENY')
-      geoAction = 'GEO_FENCE'
-      geoReason = 'Region not supported'
+      geoReason = geo?.reason ?? null
     }
   }
 

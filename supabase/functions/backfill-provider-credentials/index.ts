@@ -30,9 +30,13 @@ async function hmacSha256Hex(key: Uint8Array, data: string): Promise<string> {
 }
 
 async function getMasterKey(serviceKey: string): Promise<Uint8Array> {
+  void serviceKey;
   const env = Deno.env.get("SQUIDVEIL_MASTER_KEY");
   if (env && /^[0-9a-f]{64}$/i.test(env)) return fromHex(env);
-  return fromHex(await sha256Hex(encoder.encode("squidveil-master-v1:" + serviceKey)));
+  // No service-derived fallback: every wrapped row in this project was written
+  // under the env master, and a key derived from the service role key would let
+  // that key alone open the vault.
+  throw new Error("SQUIDVEIL_MASTER_KEY is not set or malformed");
 }
 
 async function getProviderKek(serviceKey: string): Promise<Uint8Array> {

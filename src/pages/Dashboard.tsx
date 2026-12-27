@@ -12,6 +12,9 @@ import React, {
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/integrations/supabase/client';
 import { resolveEntries, leakReport } from '@/lib/vault-index';
+import { openSealedIndex, fetchAllFileRows, segmentStoreFor, sealedPut } from '@/lib/meta/client';
+import { entryFromRow } from '@/lib/meta/rows';
+import type { SealedSession } from '@/lib/meta/client';
 import { sharedManifestStore } from '@/lib/squid-v5/manifest-store.ts';
 import { getV4Master } from '@/lib/e2e-v4-session';
 import { zkDecryptDownload, requireVaultUnlocked } from '@/lib/zk-mode';
@@ -290,6 +293,48 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
   );
   const [mobileSidebarOpen, setMobileSidebarOpen] = useState(false);
   const [previewFile, setPreviewFile]   = useState<FileItemType | null>(null);
+  const sealedRef = useRef<SealedSession | null>(null);
+  const sealedInflight = useRef<Promise<SealedSession | null> | null>(null);
+
+  // Opens the sealed metadata chain, bootstrapping it from the server's rows the
+  // first time this account runs with the vault unlocked. That bootstrap is the
+  // migration: every existing row is sealed into epoch 1 at that moment.
+  const ensureSealedSession = useCallback(async (): Promise<SealedSession | null> => {
+    if (!user || !isVaultUnlocked()) return null;
+    const master = getV4Master();
+    if (!master) return null;
+    if (sealedRef.current && sealedRef.current.userId === user.id) return sealedRef.current;
+    if (sealedInflight.current) return sealedInflight.current;
+
+    const run = (async () => {
+      try {
+        const session = await openSealedIndex({
+          userId: user.id,
+          master,
+          store: segmentStoreFor(supabase as never, user.id),
+          pinStore: window.localStorage,
+          loadAllRows: () => fetchAllFileRows(supabase as never, user.id),
+        });
+        sealedRef.current = session;
+        console.info(
+          `[sealed-index] epoch ${session.pin.epoch} · ${session.index.entries.size} sealed entries · ` +
+            (session.bootstrapped ? 'bootstrapped from rows' : `verified ${session.verified} segments`),
+        );
+        return session;
+      } catch (error) {
+        // Never break file listing over the index: fall back to server names and
+        // leave the failure visible.
+        console.warn('[sealed-index] open failed, using server names', error);
+        return null;
+      } finally {
+        sealedInflight.current = null;
+      }
+    })();
+
+    sealedInflight.current = run;
+    return run;
+  }, [user]);
+
   const [vaultUnlockFor, setVaultUnlockFor] = useState<{ id: string; name: string; blob: Blob; taskId?: string } | null>(null);
   const [vaultUploadQueue, setVaultUploadQueue] = useState<Array<{ file: File; folder: string }>>([]);
   const [vaultUploadOpen, setVaultUploadOpen] = useState(false);
@@ -810,11 +855,33 @@ const Dashboard: React.FC<DashboardProps> = ({ defaultTab = 'files' }) => {
       // Names come from the vault index, not straight from the row: a sealed
       // manifest wins when this device can open one, and `nameSource` records
       // where the displayed name came from so the leak ratio is measurable.
-      const [entries, store] = await Promise.all([
+      const [resolvedEntries, store] = await Promise.all([
         resolveEntries(filesData || [], { store: await sharedManifestStore(), vaultRoot: getV4Master() }),
         sharedManifestStore(),
       ]);
       void store;
+
+      const sealedSession = await ensureSealedSession();
+      if (sealedSession && filesData?.length) {
+        // Rows the chain has not seen yet get sealed on sight: uploads made on
+        // another device, or rows added before this account ever unlocked here.
+        const unseen = filesData.filter((row) => !row.id || !sealedSession.index.get(row.id));
+        if (unseen.length) {
+          try {
+            await sealedPut(sealedSession, unseen.map((row) => entryFromRow(row)), window.localStorage);
+          } catch (error) {
+            console.warn('[sealed-index] could not seal new rows', error);
+          }
+        }
+      }
+      const entries = sealedSession
+        ? resolvedEntries.map((entry) => {
+            const sealed = sealedSession.index.get(entry.id);
+            return sealed
+              ? { ...entry, name: sealed.name, nameSource: 'sealed' as const }
+              : entry;
+          })
+        : resolvedEntries;
       const report = leakReport(entries);
       if (report.namedByServer > 0) {
         console.info(

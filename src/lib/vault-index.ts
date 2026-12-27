@@ -19,7 +19,7 @@
 import { openManifest, type FileManifest } from './squid-v5/manifest.ts'
 import type { ManifestStore } from './squid-v5/manifest-store.ts'
 
-export type NameSource = 'manifest' | 'v4-tag' | 'row'
+export type NameSource = 'manifest' | 'v4-tag' | 'sealed' | 'row'
 
 export interface FileRowLike {
   id: string

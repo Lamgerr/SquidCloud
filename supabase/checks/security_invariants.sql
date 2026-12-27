@@ -36,13 +36,30 @@ with checks(label, violations) as (
     from pg_proc p join pg_namespace n on n.oid = p.pronamespace
    where n.nspname = 'public' and p.prosecdef
      and has_function_privilege('anon', p.oid, 'execute')
-     and p.proname <> 'kza_check_country_block'
   union all
   -- public_buckets
   select 'public_buckets', coalesce(array_agg(id::text), '{}')
     -- public read-only buckets used for shareable media; every write to them is
     -- still blocked by anon_storage_write_policies above.
     from storage.buckets where public and id not in ('squid-sites','avatars','book-covers')
+  union all
+  -- storage_insert_unbound: an upload policy for the private files bucket must
+  -- pin the object path to the caller's own folder, or any signed-in user can
+  -- write into someone else's directory.
+  select 'storage_insert_unbound', coalesce(array_agg(policyname::text), '{}')
+    from pg_policies
+   where schemaname = 'storage' and tablename = 'objects' and cmd = 'INSERT'
+     and 'authenticated' = any(roles)
+     and coalesce(with_check, '') like '%''files''%'
+     and coalesce(with_check, '') not like '%foldername%'
+  union all
+  -- realtime_sensitive_tables: these tables must not be broadcast; the app
+  -- subscribes to support_messages only.
+  select 'realtime_sensitive_tables', coalesce(array_agg(tablename::text), '{}')
+    from pg_publication_tables
+   where pubname = 'supabase_realtime'
+     and tablename in ('api_keys','encrypted_keys','system_settings','user_security_settings',
+                       'share_decrypt_logs','discount_codes','security_keyring')
   union all
   -- keyring_readable_by_users
   select 'keyring_readable_by_users', coalesce(array_agg(distinct tablename::text), '{}')
