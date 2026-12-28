@@ -43,6 +43,12 @@ class MainActivity : ComponentActivity() {
         AndroidHost.photoLauncher = registerForActivityResult(
             ActivityResultContracts.GetContent()
         ) { uri -> AndroidHost.deliverPhoto(uri) }
+        AndroidHost.fileLauncher = registerForActivityResult(
+            ActivityResultContracts.OpenMultipleDocuments()
+        ) { uris -> AndroidHost.deliverFiles(uris) }
+        AndroidHost.mediaPermLauncher = registerForActivityResult(
+            ActivityResultContracts.RequestMultiplePermissions()
+        ) { result -> AndroidHost.deliverMediaPermission(result) }
         handleIntent(intent)
 
         val config = SquidConfig(BuildConfig.SQUID_SUPABASE_URL, BuildConfig.SQUID_SUPABASE_ANON_KEY)

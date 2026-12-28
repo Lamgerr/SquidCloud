@@ -8,6 +8,9 @@ import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toCValues
 import kotlinx.cinterop.ptr
 import kotlinx.cinterop.convert
+import kotlinx.cinterop.addressOf
+import kotlinx.cinterop.usePinned
+import platform.posix.memcpy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSDate
@@ -20,6 +23,7 @@ import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
 import platform.UIKit.UIApplication
+import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIPasteboard
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -34,6 +38,16 @@ import kotlin.coroutines.resumeWithException
 private fun ByteArray.toNSData(): NSData = memScoped {
     val ptr = toUByteArray().toCValues().ptr
     NSData.create(ptr, size.convert())
+}
+
+@OptIn(ExperimentalForeignApi::class)
+private fun NSData.toByteArray(): ByteArray {
+    val size = length.toInt()
+    if (size <= 0) return ByteArray(0)
+    val src = bytes ?: return ByteArray(0)
+    val out = ByteArray(size)
+    out.usePinned { pinned -> memcpy(pinned.addressOf(0), src, length) }
+    return out
 }
 
 private val encodingUtf8 = 4u.convert<UInt>() // NSUTF8StringEncoding
@@ -61,8 +75,10 @@ actual object HttpTransport {
                             return@dataTaskWithRequest
                         }
                         val status = (response as? platform.Foundation.NSHTTPURLResponse)?.statusCode?.toInt() ?: 0
-                        val bodyString = data?.let { NSString.create(it, encodingUtf8) as? String } ?: ""
-                        cont.resume(HttpResponse(status, bodyString))
+                        val bodyBytes = data?.toByteArray() ?: ByteArray(0)
+                        val bodyString = if (bodyBytes.isNotEmpty()) bodyBytes.decodeToString()
+                            else data?.let { NSString.create(it, encodingUtf8) as? String } ?: ""
+                        cont.resume(HttpResponse(status, bodyString, bodyBytes))
                     }
                 cont.invokeOnCancellation { task.cancel() }
                 task.resume()
@@ -79,6 +95,38 @@ actual fun openUrl(url: String) {
 actual fun copyToClipboard(text: String) {
     UIPasteboard.generalPasteboard.string = text
 }
+
+actual fun shareText(text: String, subject: String) {
+    val root = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return
+    val activity = UIActivityViewController(activityItems = listOf(text), applicationActivities = null)
+    root.presentViewController(activity, animated = true, completion = null)
+}
+
+actual object DocumentPicker {
+    actual fun launch(onResult: (List<SharedFileInfo>) -> Unit) {
+        onResult(emptyList())
+    }
+}
+
+actual fun readUriBytes(uri: String): ByteArray? = null
+
+actual fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String? = null
+
+actual fun localMediaFiles(): List<SharedFileInfo> = emptyList()
+
+actual fun requestMediaAccess(onResult: (Boolean) -> Unit) = onResult(false)
+
+actual fun removeSharedFile(uri: String) = Unit
+
+actual object AppPrefs {
+    private fun defaults(): NSUserDefaults = NSUserDefaults.standardUserDefaults
+    actual fun getString(key: String): String? = defaults().stringForKey(key)
+    actual fun setString(key: String, value: String) { defaults().setObject(value, forKey = key) }
+    actual fun getBool(key: String): Boolean = defaults().boolForKey(key)
+    actual fun setBool(key: String, value: Boolean) { defaults().setBool(value, forKey = key) }
+}
+
+actual fun keepUploadsAlive(active: Boolean, title: String) = Unit
 
 actual fun nowEpochSec(): Long = NSDate.timeIntervalSince1970.toLong()
 

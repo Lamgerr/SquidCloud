@@ -146,6 +146,27 @@ interface SquidApi {
     /** Total bytes + file count for the storage card (files.size sum). */
     suspend fun getStorageUsage(session: AuthSession): Pair<Long, Int>
 
+    /** Every live file for the workspace (media backup / library views). */
+    suspend fun listAllFiles(session: AuthSession, workspaceId: String? = null): List<FileItem>
+
+    /**
+     * Uploads bytes through the existing cloudbliss-api pipeline
+     * (POST /upload -> signed chunk PUTs -> POST /upload/complete, server-side
+     * RES54 encryption) using an auto-provisioned device API key.
+     */
+    suspend fun cloudUploadFile(
+        session: AuthSession,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        parentFolder: String? = null,
+        workspaceId: String? = null,
+        onProgress: (Int) -> Unit = {}
+    ): FileItem
+
+    /** Downloads plaintext via cloudbliss-api GET /download/:id (server auto-decrypt). */
+    suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray
+
     /** Profile names (web: profiles update full_name/display_name). */
     suspend fun updateProfileNames(session: AuthSession, fullName: String, displayName: String)
 
@@ -297,14 +318,27 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         )
     }
 
+    private fun jwtAalClaim(token: String): String? {
+        val payload = token.split(".").getOrNull(1) ?: return null
+        return runCatching {
+            val decoded = base64UrlDecode(payload).decodeToString()
+            json.parseToJsonElement(decoded).jsonObject.strOrNull("aal")
+        }.getOrNull()
+    }
+
     /** aal2 gate: current level aal1 with a verified TOTP factor (getAuthenticatorAssuranceLevel). */
     private suspend fun AuthSession.withAal(): AuthSession {
+        // The aal level travels in the access-token JWT claim (`aal`), not in
+        // GET /auth/v1/user (which only lists factors). Reading the claim
+        // prevents re-prompting for TOTP on every refresh/launch.
+        val claim = jwtAalClaim(accessToken)
+        if (claim == "aal2") return this
         val required = runCatching {
             val res = call(
                 HttpRequest("GET", "${config.supabaseUrl}/auth/v1/user", headers(this))
             )
             val user = json.parseToJsonElement(res.body).jsonObject
-            val aal = user.str("aal")
+            val aal = claim ?: user.str("aal")
             val factors = user["factors"] as? JsonArray
             val hasTotp = factors?.any { f ->
                 val o = f as? JsonObject
@@ -1905,6 +1939,165 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         }
     }
 
+    // -- Native file pipeline via existing cloudbliss-api ------------------
+
+    private val cloudApiBase get() = "${config.supabaseUrl}/functions/v1/cloudbliss-api"
+
+    private fun cloudHeaders(apiKey: String, jsonBody: Boolean = false): Map<String, String> {
+        val h = mutableMapOf(
+            "X-SquidCloud-Key" to apiKey,
+            "apikey" to config.anonKey
+        )
+        if (config.anonKey.isNotBlank()) h["Authorization"] = "Bearer ${config.anonKey}"
+        if (jsonBody) h["Content-Type"] = "application/json"
+        return h
+    }
+
+    /** Auto-provisions a device API key once (api-key-management) and reuses it. */
+    private suspend fun ensureCloudApiKey(session: AuthSession): String {
+        val prefKey = "cloud_api_key_${session.userId}"
+        AppPrefs.getString(prefKey)?.takeIf { it.isNotBlank() }?.let { return it }
+        val secret = createApiKey(session, "SquidCloud App")
+        AppPrefs.setString(prefKey, secret)
+        return secret
+    }
+
+    override suspend fun listAllFiles(session: AuthSession, workspaceId: String?): List<FileItem> {
+        val scope = scopeFilter(session, workspaceId)
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/files?select=*&is_deleted=eq.false&$scope&order=created_at.desc",
+                headers(session)
+            )
+        )
+        return json.parseToJsonElement(res.body).jsonArray.mapNotNull { el ->
+            runCatching { el.jsonObject.toFile() }.getOrNull()
+        }
+    }
+
+    override suspend fun cloudUploadFile(
+        session: AuthSession,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        parentFolder: String?,
+        workspaceId: String?,
+        onProgress: (Int) -> Unit
+    ): FileItem {
+        if (bytes.isEmpty()) throw SquidApiException("File is empty")
+        val safeMime = mime.ifBlank { "application/octet-stream" }
+        val prefKey = "cloud_api_key_${session.userId}"
+        return try {
+            uploadViaCloudbliss(session, ensureCloudApiKey(session), name, safeMime, bytes, parentFolder, workspaceId, onProgress)
+        } catch (e: SquidApiException) {
+            if (e.statusCode == 401) {
+                AppPrefs.setString(prefKey, "")
+                uploadViaCloudbliss(session, ensureCloudApiKey(session), name, safeMime, bytes, parentFolder, workspaceId, onProgress)
+            } else throw e
+        }
+    }
+
+    private suspend fun uploadViaCloudbliss(
+        session: AuthSession,
+        apiKey: String,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        parentFolder: String?,
+        workspaceId: String?,
+        onProgress: (Int) -> Unit
+    ): FileItem {
+        val wsQuery = if (workspaceId.isNullOrBlank()) "" else "?workspace_id=${encode(workspaceId)}"
+        val initBody = buildJsonObject {
+            put("name", name)
+            put("type", mime)
+            put("size", bytes.size.toLong())
+        }.toString()
+        val initRes = call(
+            HttpRequest("POST", "$cloudApiBase/upload$wsQuery", cloudHeaders(apiKey, jsonBody = true), initBody)
+        )
+        val init = json.parseToJsonElement(initRes.body).jsonObject
+        val uploadId = init.str("upload_id")
+        val chunkSize = init.prim("chunk_size")?.contentOrNull?.toIntOrNull()?.takeIf { it > 0 } ?: (512 * 1024)
+        val totalChunks = init.prim("total_chunks")?.contentOrNull?.toIntOrNull()?.takeIf { it > 0 }
+            ?: ((bytes.size + chunkSize - 1) / chunkSize)
+        val urls = (init["urls"] as? JsonArray).orEmpty().mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val index = o.prim("index")?.contentOrNull?.toIntOrNull() ?: return@mapNotNull null
+            val url = o.strOrNull("upload_url") ?: o.strOrNull("uploadUrl") ?: return@mapNotNull null
+            index to url
+        }.toMap()
+        if (uploadId.isBlank() || urls.isEmpty()) throw SquidApiException("Upload setup failed")
+        var sent = 0L
+        for (i in 0 until totalChunks) {
+            val start = i * chunkSize
+            if (start >= bytes.size) break
+            val end = (start + chunkSize).coerceAtMost(bytes.size)
+            val chunk = bytes.copyOfRange(start, end)
+            val putUrl = urls[i] ?: throw SquidApiException("Missing upload URL for chunk $i")
+            val putRes = HttpTransport.execute(
+                HttpRequest("PUT", putUrl, mapOf("Content-Type" to "application/octet-stream"), bodyBytes = chunk)
+            )
+            if (putRes.statusCode !in 200..299) throw SquidApiException("Chunk upload failed (${putRes.statusCode})")
+            sent += chunk.size
+            runCatching { onProgress(((sent * 85) / bytes.size.coerceAtLeast(1)).toInt().coerceIn(0, 85)) }
+        }
+        val completeBody = buildJsonObject {
+            put("upload_id", uploadId)
+            put("chunk_size", chunkSize)
+        }.toString()
+        val completeRes = call(
+            HttpRequest("POST", "$cloudApiBase/upload/complete$wsQuery", cloudHeaders(apiKey, jsonBody = true), completeBody)
+        )
+        val root = json.parseToJsonElement(completeRes.body).jsonObject
+        val fileObj = root["file"] as? JsonObject ?: root
+        val id = fileObj.str("id")
+        if (id.isBlank()) throw SquidApiException("Upload complete returned no file")
+        runCatching { onProgress(92) }
+        val patch = buildJsonObject {
+            if (parentFolder.isNullOrEmpty()) put("parent_folder", JsonNull)
+            else put("parent_folder", parentFolder)
+            if (!workspaceId.isNullOrBlank()) put("workspace_id", workspaceId)
+        }.toString()
+        runCatching {
+            call(
+                HttpRequest(
+                    "PATCH", "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(id)}",
+                    headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), patch
+                )
+            )
+        }
+        runCatching { onProgress(100) }
+        return FileItem(
+            id = id,
+            name = fileObj.str("name").ifBlank { name },
+            type = fileObj.str("type").ifBlank { mime },
+            sizeBytes = fileObj.prim("size")?.contentOrNull?.toLongOrNull() ?: bytes.size.toLong(),
+            createdAt = fileObj.str("created_at"),
+            parentFolder = parentFolder?.takeIf { it.isNotBlank() },
+            encrypted = true,
+            isFolder = false
+        )
+    }
+
+    override suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray {
+        val prefKey = "cloud_api_key_${session.userId}"
+        suspend fun fetch(): ByteArray {
+            val key = ensureCloudApiKey(session)
+            val res = call(HttpRequest("GET", "$cloudApiBase/download/${encode(fileId)}", cloudHeaders(key)))
+            return res.bodyBytes ?: res.body.toByteArray(Charsets.UTF_8)
+        }
+        return try {
+            fetch()
+        } catch (e: SquidApiException) {
+            if (e.statusCode == 401) {
+                AppPrefs.setString(prefKey, "")
+                fetch()
+            } else throw e
+        }
+    }
+
     override suspend fun listApiKeys(session: AuthSession): List<ApiKey> {
         val res = call(
             HttpRequest(
@@ -2416,6 +2609,38 @@ class FakeSquidApi(
         FolderItem("d2", "Client work", createdAt = "2026-12-21T00:00:00Z", path = "Client work"),
         FolderItem("d3", "Invoices", parentFolder = "Client work", createdAt = "2026-12-21T00:00:00Z", path = "Client work/Invoices")
     )
+
+    override suspend fun listAllFiles(session: AuthSession, workspaceId: String?): List<FileItem> =
+        listFiles(session, null, workspaceId) + listOf(
+            FileItem("m1", "IMG_20261224_0900.jpg", "image/jpeg", 4_200_000, "2026-12-24T09:00:00Z", encrypted = true),
+            FileItem("m2", "clip_20261223.mp4", "video/mp4", 48_000_000, "2026-12-23T18:00:00Z", encrypted = true)
+        )
+
+    override suspend fun cloudUploadFile(
+        session: AuthSession,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        parentFolder: String?,
+        workspaceId: String?,
+        onProgress: (Int) -> Unit
+    ): FileItem {
+        for (step in 1..10) {
+            kotlinx.coroutines.delay(120)
+            onProgress(step * 10)
+        }
+        return FileItem(
+            id = "up_${name.hashCode()}",
+            name = name,
+            type = mime.ifBlank { "application/octet-stream" },
+            sizeBytes = bytes.size.toLong(),
+            createdAt = nowIsoUtc(),
+            parentFolder = parentFolder,
+            encrypted = true
+        )
+    }
+
+    override suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray = ByteArray(0)
 
     override suspend fun listTrash(session: AuthSession, workspaceId: String?): List<FileItem> = listOf(
         FileItem("t1", "old-backup.zip", "application/zip", 14_000_000, "2026-12-18T08:00:00Z",

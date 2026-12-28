@@ -54,8 +54,8 @@ actual object HttpTransport {
         try {
             val code = connection.responseCode
             val stream = if (code in 200..299) connection.inputStream else connection.errorStream
-            val body = stream?.bufferedReader(Charsets.UTF_8)?.readText() ?: ""
-            HttpResponse(code, body)
+            val bytes = runCatching { stream?.use { it.readBytes() } }.getOrNull() ?: ByteArray(0)
+            HttpResponse(code, bytes.toString(Charsets.UTF_8), bytes)
         } finally {
             connection.disconnect()
         }
@@ -79,6 +79,53 @@ object AndroidHost {
 
     @Volatile
     var pendingPhotoCallback: ((ByteArray?) -> Unit)? = null
+
+    /** Registered by MainActivity: multi-document picker for native uploads. */
+    @Volatile
+    var fileLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+
+    @Volatile
+    var pendingFilesCallback: ((List<SharedFileInfo>) -> Unit)? = null
+
+    /** Registered by MainActivity: media read permission request for backups. */
+    @Volatile
+    var mediaPermLauncher: androidx.activity.result.ActivityResultLauncher<Array<String>>? = null
+
+    @Volatile
+    var pendingMediaPermCallback: ((Boolean) -> Unit)? = null
+
+    fun describeUri(uri: android.net.Uri): SharedFileInfo {
+        val ctx = context
+        var name = uri.lastPathSegment ?: "file"
+        var size = 0L
+        if (ctx != null) {
+            runCatching {
+                ctx.contentResolver.query(
+                    uri,
+                    arrayOf(android.provider.OpenableColumns.DISPLAY_NAME, android.provider.OpenableColumns.SIZE),
+                    null, null, null
+                )?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        name = cursor.getString(0) ?: name
+                        size = cursor.getLong(1)
+                    }
+                }
+            }
+        }
+        return SharedFileInfo(name.ifBlank { "file" }, size, uri.toString())
+    }
+
+    fun deliverFiles(uris: List<android.net.Uri>) {
+        val cb = pendingFilesCallback
+        pendingFilesCallback = null
+        cb?.invoke(uris.map { describeUri(it) })
+    }
+
+    fun deliverMediaPermission(result: Map<String, Boolean>) {
+        val cb = pendingMediaPermCallback
+        pendingMediaPermCallback = null
+        cb?.invoke(result.values.any { it })
+    }
 
     /** URIs from ACTION_SEND(_MULTIPLE) share intents, queued for the vault. */
     val sharedUris: MutableList<android.net.Uri> = mutableListOf()
@@ -115,6 +162,165 @@ actual fun copyToClipboard(text: String) {
     val context = AndroidHost.context ?: return
     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
     cm.setPrimaryClip(android.content.ClipData.newPlainText("SquidCloud", text))
+}
+
+actual fun shareText(text: String, subject: String) {
+    val ctx = AndroidHost.activity ?: AndroidHost.context ?: return
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+        putExtra(Intent.EXTRA_SUBJECT, subject)
+    }
+    val chooser = Intent.createChooser(intent, subject)
+    if (ctx !is android.app.Activity) chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    runCatching { ctx.startActivity(chooser) }
+}
+
+actual object DocumentPicker {
+    actual fun launch(onResult: (List<SharedFileInfo>) -> Unit) {
+        val launcher = AndroidHost.fileLauncher
+        if (launcher == null) {
+            onResult(emptyList())
+            return
+        }
+        AndroidHost.pendingFilesCallback = onResult
+        runCatching { launcher.launch(arrayOf("*/*")) }.onFailure {
+            AndroidHost.pendingFilesCallback = null
+            onResult(emptyList())
+        }
+    }
+}
+
+actual fun readUriBytes(uri: String): ByteArray? {
+    val ctx = AndroidHost.context ?: return null
+    return runCatching {
+        ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { it.readBytes() }
+    }.getOrNull()
+}
+
+actual fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String? {
+    val ctx = AndroidHost.context ?: return null
+    val safeName = name.ifBlank { "squidcloud-file" }
+    val safeMime = mime.ifBlank { "application/octet-stream" }
+    return runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val values = android.content.ContentValues().apply {
+                put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, safeName)
+                put(android.provider.MediaStore.MediaColumns.MIME_TYPE, safeMime)
+                put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS)
+                put(android.provider.MediaStore.MediaColumns.IS_PENDING, 1)
+            }
+            val resolver = ctx.contentResolver
+            val uri = resolver.insert(android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+                ?: return null
+            resolver.openOutputStream(uri)?.use { it.write(bytes) }
+            values.clear()
+            values.put(android.provider.MediaStore.MediaColumns.IS_PENDING, 0)
+            resolver.update(uri, values, null, null)
+            "Downloads/$safeName"
+        } else {
+            @Suppress("DEPRECATION")
+            val dir = android.os.Environment.getExternalStoragePublicDirectory(android.os.Environment.DIRECTORY_DOWNLOADS)
+            if (!dir.exists()) dir.mkdirs()
+            val file = java.io.File(dir, safeName)
+            file.writeBytes(bytes)
+            "Downloads/$safeName"
+        }
+    }.getOrNull()
+}
+
+actual fun localMediaFiles(): List<SharedFileInfo> {
+    val ctx = AndroidHost.context ?: return emptyList()
+    val result = mutableListOf<SharedFileInfo>()
+    fun collect(collection: android.net.Uri) {
+        runCatching {
+            val projection = arrayOf(
+                android.provider.MediaStore.MediaColumns._ID,
+                android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+                android.provider.MediaStore.MediaColumns.SIZE
+            )
+            ctx.contentResolver.query(
+                collection, projection, null, null,
+                "${android.provider.MediaStore.MediaColumns.DATE_ADDED} DESC"
+            )?.use { cursor ->
+                while (cursor.moveToNext() && result.size < 400) {
+                    val id = cursor.getLong(0)
+                    val name = cursor.getString(1) ?: continue
+                    val size = cursor.getLong(2)
+                    val uri = android.content.ContentUris.withAppendedId(collection, id)
+                    result.add(SharedFileInfo(name, size, uri.toString()))
+                }
+            }
+        }
+    }
+    collect(android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+    collect(android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+    return result
+}
+
+actual fun requestMediaAccess(onResult: (Boolean) -> Unit) {
+    val ctx = AndroidHost.context
+    if (ctx != null) {
+        val granted = if (android.os.Build.VERSION.SDK_INT >= 33) {
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        } else {
+            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        }
+        if (granted) {
+            onResult(true)
+            return
+        }
+    }
+    val launcher = AndroidHost.mediaPermLauncher
+    if (launcher == null) {
+        onResult(false)
+        return
+    }
+    AndroidHost.pendingMediaPermCallback = onResult
+    val perms = if (android.os.Build.VERSION.SDK_INT >= 33) {
+        arrayOf(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO)
+    } else {
+        arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
+    }
+    runCatching { launcher.launch(perms) }.onFailure {
+        AndroidHost.pendingMediaPermCallback = null
+        onResult(false)
+    }
+}
+
+actual fun removeSharedFile(uri: String) {
+    val target = android.net.Uri.parse(uri)
+    AndroidHost.sharedUris.removeAll { it == target }
+}
+
+actual object AppPrefs {
+    private const val PREFS = "squidcloud-app-prefs"
+    private fun prefs() = AndroidHost.context?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    actual fun getString(key: String): String? = prefs()?.getString(key, null)
+    actual fun setString(key: String, value: String) {
+        prefs()?.edit()?.putString(key, value)?.apply()
+    }
+    actual fun getBool(key: String): Boolean = prefs()?.getBoolean(key, false) ?: false
+    actual fun setBool(key: String, value: Boolean) {
+        prefs()?.edit()?.putBoolean(key, value)?.apply()
+    }
+}
+
+actual fun keepUploadsAlive(active: Boolean, title: String) {
+    val ctx = AndroidHost.context ?: return
+    val intent = Intent(ctx, UploadKeepAliveService::class.java).apply {
+        action = UploadKeepAliveService.ACTION_UPDATE
+        putExtra(UploadKeepAliveService.EXTRA_ACTIVE, active)
+        putExtra(UploadKeepAliveService.EXTRA_TITLE, title)
+    }
+    runCatching {
+        if (active) {
+            if (android.os.Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent)
+            else ctx.startService(intent)
+        } else {
+            ctx.stopService(Intent(ctx, UploadKeepAliveService::class.java))
+        }
+    }
 }
 
 actual object SessionStore {

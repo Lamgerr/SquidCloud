@@ -25,7 +25,9 @@ data class HttpRequest(
 
 data class HttpResponse(
     val statusCode: Int,
-    val body: String
+    val body: String,
+    /** Raw response bytes (binary downloads / file uploads). */
+    val bodyBytes: ByteArray? = null
 )
 
 expect object HttpTransport {
@@ -259,6 +261,40 @@ expect fun openUrl(url: String)
 
 /** Copies text into the system clipboard (share links, API keys, base URL). */
 expect fun copyToClipboard(text: String)
+
+/** Native share sheet for links/text (Android ACTION_SEND chooser / iOS share sheet). */
+expect fun shareText(text: String, subject: String = "SquidCloud")
+
+/** Opens the system multi-file picker; result descriptors carry content URIs. */
+expect object DocumentPicker {
+    fun launch(onResult: (List<SharedFileInfo>) -> Unit)
+}
+
+/** Reads bytes for a content URI (shared/picked files). */
+expect fun readUriBytes(uri: String): ByteArray?
+
+/** Saves a downloaded file into the system Downloads folder; returns a display path or null. */
+expect fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String?
+
+/** Local device media (images + videos) available for backup. */
+expect fun localMediaFiles(): List<SharedFileInfo>
+
+/** Requests read access to device media; true when granted. */
+expect fun requestMediaAccess(onResult: (Boolean) -> Unit)
+
+/** Removes a queued shared URI after it has uploaded. */
+expect fun removeSharedFile(uri: String)
+
+/** Small persistent device prefs (device API key, media auto-backup toggle). */
+expect object AppPrefs {
+    fun getString(key: String): String?
+    fun setString(key: String, value: String)
+    fun getBool(key: String): Boolean
+    fun setBool(key: String, value: Boolean)
+}
+
+/** Keeps the app process foreground while uploads run. */
+expect fun keepUploadsAlive(active: Boolean, title: String = "Uploading to SquidCloud")
 
 /** Wall-clock seconds — session expiry without a time library. */
 expect fun nowEpochSec(): Long
