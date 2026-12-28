@@ -27,9 +27,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import live.squidcloud.app.components.PixelMark
 import live.squidcloud.app.components.Text
-import live.squidcloud.app.data.TsCoreBridge
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.AuthSession
+import live.squidcloud.app.data.authenticateBiometric
+import live.squidcloud.app.data.isBiometricAvailable
 import live.squidcloud.app.data.openUrl
 import live.squidcloud.app.nav.AppGate
 import live.squidcloud.app.nav.AppViewModel
@@ -150,7 +151,6 @@ fun parseSquidDeepLink(raw: String): AuthDeepLink? {
 @Composable
 fun SquidApp(
     api: SquidApi,
-    tsCore: TsCoreBridge,
     supabaseUrl: String,
     anonKey: String = "",
     publicAppUrl: String = "https://squidcloud.vercel.app",
@@ -197,6 +197,29 @@ fun SquidApp(
                 }
             } catch (e: Exception) {
                 viewModel.setError(e.message ?: "Sign-in failed. Please try again.")
+            }
+        }
+
+        // Biometric app lock (web: AppStartupBiometricCheck): when the
+        // account enabled it with require-on-startup and the timeout has
+        // expired, the shell stays behind an unlock prompt.
+        var bioUnlocked by remember { mutableStateOf(false) }
+        var bioRequired by remember { mutableStateOf(false) }
+        LaunchedEffect(state.session?.userId, state.gate) {
+            val sess = state.session
+            if (sess == null || state.gate !is AppGate.Main) {
+                bioRequired = false
+            } else if (!bioUnlocked) {
+                val settings = runCatching { api.getBiometricSettings(sess) }.getOrNull()
+                val needs = settings != null && settings.enabled && settings.requireOnStartup &&
+                    isBiometricAvailable() &&
+                    run {
+                        val last = live.squidcloud.app.screens.parseIsoMs(settings.lastAuthIso)
+                        last == null || live.squidcloud.app.data.nowEpochMs() - last >
+                            settings.timeoutMinutes * 60_000L
+                    }
+                bioRequired = needs
+                if (!needs) bioUnlocked = true
             }
         }
 
@@ -248,18 +271,35 @@ fun SquidApp(
                 }
                 is AppGate.Main -> {
                     val session = state.session
-                    if (session != null) {
+                    if (session != null && bioRequired && !bioUnlocked) {
+                        BiometricGate(onUnlock = {
+                            scope.launch {
+                                if (authenticateBiometric()) {
+                                    bioUnlocked = true
+                                    runCatching { api.touchBiometricAuth(session) }
+                                }
+                            }
+                        })
+                    } else if (session != null) {
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f)) {
                                 when (gate.tab) {
                                     MainTab.DASHBOARD -> DashboardScreen(api, session)
                                     MainTab.ACCOUNT -> AccountSettingsScreen(
                                         api = api,
-                                        tsCore = tsCore,
                                         session = session,
                                         profile = state.profile,
                                         onSelectTab = { viewModel.selectTab(it) },
-                                        onSignOut = { viewModel.signOut() }
+                                        onSignOut = { viewModel.signOut() },
+                                        publicAppUrl = publicAppUrl,
+                                        onPasskeyBrowser = {
+                                            openUrl(
+                                                "$publicAppUrl/passkey?mode=register" +
+                                                    "#access_token=${session.accessToken}" +
+                                                    "&refresh_token=${session.refreshToken}"
+                                            )
+                                        },
+                                        passkeyRegisteredSignal = passkeySignal
                                     )
                                     MainTab.DEVELOPER -> DeveloperApiScreen(api, session, supabaseUrl)
                                     MainTab.SUPPORT -> SupportScreen(api, session)
@@ -297,6 +337,32 @@ internal fun passkeyUrl(publicAppUrl: String, mode: String, email: String?): Str
     val encoded = email.trim().replace("%", "%25").replace("+", "%2B")
         .replace("&", "%26").replace("#", "%23").replace(" ", "%20").replace("@", "%40")
     return "$base&email=$encoded"
+}
+
+
+@Composable
+private fun BiometricGate(onUnlock: () -> Unit) {
+    Column(
+        Modifier.fillMaxSize().background(SquidColor.Canvas).padding(28.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Spacer(Modifier.height(120.dp))
+        PixelMark(size = 44.dp)
+        Spacer(Modifier.height(20.dp))
+        Text("Unlock SquidCloud", style = SquidType.ScreenTitle, color = SquidColor.Ink)
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Biometric lock is on for this device.",
+            style = SquidType.BodySmall,
+            color = SquidColor.Mute
+        )
+        Spacer(Modifier.height(28.dp))
+        live.squidcloud.app.components.SquidButton(
+            text = "Unlock with biometrics",
+            onClick = onUnlock,
+            modifier = Modifier.width(240.dp)
+        )
+    }
 }
 
 private fun tabForNext(next: String): MainTab = when {

@@ -248,6 +248,12 @@ expect fun PlatformImage(
     contentScale: androidx.compose.ui.layout.ContentScale = androidx.compose.ui.layout.ContentScale.Crop
 )
 
+/** True when a device biometric authenticator can be offered (web: hasBiometric). */
+expect fun isBiometricAvailable(): Boolean
+
+/** Shows the system biometric prompt; true only on authenticated success. */
+expect suspend fun authenticateBiometric(): Boolean
+
 /** Opens [url] in the system browser (OAuth authorize, support links). */
 expect fun openUrl(url: String)
 

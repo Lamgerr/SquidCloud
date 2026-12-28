@@ -7,7 +7,6 @@ import androidx.compose.ui.window.ComposeUIViewController
 import live.squidcloud.app.data.FakeSquidApi
 import live.squidcloud.app.data.SquidConfig
 import live.squidcloud.app.data.SupabaseHttpApi
-import live.squidcloud.app.data.UnavailableTsCore
 
 /**
  * Universal-link / custom-scheme delivery for iOS, fed by the Swift
@@ -37,7 +36,6 @@ fun MainViewController(
     val api = if (config.isConfigured) SupabaseHttpApi(config) else FakeSquidApi()
     SquidApp(
         api = api,
-        tsCore = UnavailableTsCore(),
         supabaseUrl = supabaseUrl.ifBlank { "https://aouqcwbdoyrccjcrhzzi.supabase.co" },
         anonKey = anonKey,
         deepLink = IosLinks.current,

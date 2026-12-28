@@ -194,6 +194,47 @@ actual fun PixelMark(size: androidx.compose.ui.unit.Dp, color: Color) {
     )
 }
 
+actual fun isBiometricAvailable(): Boolean {
+    val ctx = AndroidHost.context ?: return false
+    return runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            val mgr = ctx.getSystemService(android.hardware.biometrics.BiometricManager::class.java)
+            mgr.canAuthenticate() == android.hardware.biometrics.BiometricManager.BIOMETRIC_SUCCESS
+        } else {
+            val km = ctx.getSystemService(android.app.KeyguardManager::class.java)
+            km.isDeviceSecure
+        }
+    }.getOrDefault(false)
+}
+
+actual suspend fun authenticateBiometric(): Boolean {
+    val activity = AndroidHost.activity ?: return false
+    if (android.os.Build.VERSION.SDK_INT < 28) return false
+    return kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
+        val prompt = android.hardware.biometrics.BiometricPrompt.Builder(activity)
+            .setTitle("Unlock SquidCloud")
+            .setNegativeButtonText("Cancel")
+            .setConfirmationRequired(true)
+            .build()
+        val callback = object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?) {
+                if (cont.isActive) cont.resume(true)
+            }
+
+            override fun onAuthenticationError(errorCode: Int, errString: CharSequence?) {
+                if (cont.isActive) cont.resume(false)
+            }
+        }
+        cont.invokeOnCancellation { prompt.cancelAuthentication() }
+        try {
+            prompt.authenticate(android.os.CancellationSignal(), executor, callback)
+        } catch (e: Exception) {
+            if (cont.isActive) cont.resume(false)
+        }
+    }
+}
+
 actual fun platformUserAgent(): String =
     "SquidCloud/12.0.0 (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MODEL})"
 

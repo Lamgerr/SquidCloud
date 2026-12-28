@@ -17,7 +17,6 @@ import live.squidcloud.app.data.AndroidHost
 import live.squidcloud.app.data.FakeSquidApi
 import live.squidcloud.app.data.SquidConfig
 import live.squidcloud.app.data.SupabaseHttpApi
-import live.squidcloud.app.data.UnavailableTsCore
 
 /**
  * Android host for the shared Compose UI. Intent surface carried over from
@@ -52,7 +51,6 @@ class MainActivity : ComponentActivity() {
         setContent {
             SquidApp(
                 api = api,
-                tsCore = UnavailableTsCore(),
                 supabaseUrl = config.supabaseUrl,
                 anonKey = config.anonKey,
                 publicAppUrl = config.publicAppUrl,

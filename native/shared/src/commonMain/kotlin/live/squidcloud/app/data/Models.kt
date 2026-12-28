@@ -46,8 +46,19 @@ data class Profile(
     val username: String = "",
     val avatarUrl: String? = null,
     /** Server flag set by complete_onboarding (web onboarding gate column). */
-    val onboardingComplete: Boolean = false
+    val onboardingComplete: Boolean = false,
+    val fullName: String = "",
+    val displayName: String = "",
+    val isPremium: Boolean = false,
+    val tier: String = "",
+    val subscriptionExpiresAt: String? = null
 ) {
+    /** Web subscription label (AccountSettings userTier). */
+    val planLabel: String get() = when {
+        !isPremium -> "Free"
+        tier == "supporter-plus" -> "Supporter+"
+        else -> "Supporter"
+    }
     /** Web gate is the onboarding_complete flag; username keeps legacy rows in. */
     val isOnboardingComplete: Boolean get() = onboardingComplete || username.isNotBlank()
 }
@@ -105,6 +116,26 @@ data class SupportMessage(
 data class MfaFactor(
     val id: String,
     val name: String = ""
+)
+
+data class NotifPrefs(
+    val emailEnabled: Boolean = true,
+    val popupEnabled: Boolean = true,
+    val warningLeadDays: Int = 7,
+    val doNotContact: Boolean = false
+)
+
+data class BioSettings(
+    val enabled: Boolean = false,
+    val requireOnStartup: Boolean = false,
+    val timeoutMinutes: Int = 5,
+    /** ISO-8601 last_pin_auth, or null. */
+    val lastAuthIso: String? = null
+)
+
+data class TotpEnrollResult(
+    val factorId: String,
+    val secret: String
 )
 
 class SquidApiException(message: String, val statusCode: Int? = null) : Exception(message)

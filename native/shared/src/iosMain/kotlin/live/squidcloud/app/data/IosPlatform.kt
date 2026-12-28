@@ -156,6 +156,25 @@ actual fun PixelMark(size: androidx.compose.ui.unit.Dp, color: Color) {
     }
 }
 
+actual fun isBiometricAvailable(): Boolean {
+    val ctx = platform.LocalAuthentication.LAContext()
+    return ctx.canEvaluatePolicy(
+        platform.LocalAuthentication.LAPolicy.LAPolicyDeviceOwnerAuthenticationWithBiometrics,
+        null
+    )
+}
+
+actual suspend fun authenticateBiometric(): Boolean =
+    kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+        val ctx = platform.LocalAuthentication.LAContext()
+        ctx.evaluatePolicy(
+            platform.LocalAuthentication.LAPolicy.LAPolicyDeviceOwnerAuthenticationWithBiometrics,
+            "Unlock SquidCloud"
+        ) { success, _ ->
+            if (cont.isActive) cont.resume(success)
+        }
+    }
+
 actual fun platformUserAgent(): String = "SquidCloud/12.0.0 (iPhone; iOS)"
 
 @OptIn(ExperimentalForeignApi::class)

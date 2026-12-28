@@ -117,6 +117,49 @@ interface SquidApi {
         newPassword: String
     ): RewrappedKey
 
+    /** Total bytes + file count for the storage card (files.size sum). */
+    suspend fun getStorageUsage(session: AuthSession): Pair<Long, Int>
+
+    /** Profile names (web: profiles update full_name/display_name). */
+    suspend fun updateProfileNames(session: AuthSession, fullName: String, displayName: String)
+
+    /** Notification prefs row (web: user_notification_prefs). */
+    suspend fun getNotificationPrefs(session: AuthSession): NotifPrefs
+
+    /** Optimistic single-key pref update (web: subscription-manager/update-prefs). */
+    suspend fun updateNotificationPref(session: AuthSession, key: String, value: JsonPrimitive)
+
+    /** Removes all registered passkeys (web: user_passkeys delete). */
+    suspend fun deletePasskeys(session: AuthSession)
+
+    /** Starts TOTP enrollment (web: mfa.enroll). Secret shown once. */
+    suspend fun enrollTotp(session: AuthSession): TotpEnrollResult
+
+    /** Removes a TOTP factor (web: mfa.unenroll). */
+    suspend fun unenrollMfa(session: AuthSession, factorId: String)
+
+    /** Biometric lock settings row (web: user_security_settings). */
+    suspend fun getBiometricSettings(session: AuthSession): BioSettings
+
+    /** Enables/disables biometric app lock (web: enable/disableBiometric). */
+    suspend fun setBiometricEnabled(session: AuthSession, enabled: Boolean)
+
+    /** Stamps last_pin_auth after a successful prompt (web gate timeout). */
+    suspend fun touchBiometricAuth(session: AuthSession)
+
+    /**
+     * Password change mirroring AccountSettings.handleChangePassword:
+     * re-auth current → rewrap master → update password (rollback on
+     * failure) → signal. Returns the re-authenticated session.
+     */
+    suspend fun changePassword(session: AuthSession, currentPassword: String, newPassword: String): AuthSession
+
+    /** Vault erasure via BFF reset-vault after re-auth (VaultRecoveryCard). */
+    suspend fun resetVault(session: AuthSession, password: String)
+
+    /** Recovery-phrase unlock: derives the master into VaultSession. */
+    suspend fun recoverVaultWithPhrase(phrase: String): Boolean
+
     /** Best-effort password_changed signal (web: emitSignal in Auth.tsx reset). */
     suspend fun emitPasswordChangedSignal(session: AuthSession)
 
@@ -854,6 +897,312 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         }
     }
 
+    override suspend fun getStorageUsage(session: AuthSession): Pair<Long, Int> {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/files?select=size&user_id=eq.${session.userId}",
+                headers(session)
+            )
+        )
+        val rows = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrDefault(JsonArray(emptyList()))
+        var total = 0L
+        for (row in rows) {
+            val o = row as? JsonObject ?: continue
+            total += o.prim("size")?.contentOrNull?.toLongOrNull() ?: 0L
+        }
+        return total to rows.size
+    }
+
+    override suspend fun updateProfileNames(session: AuthSession, fullName: String, displayName: String) {
+        val body = buildJsonObject {
+            put("full_name", fullName.trim().ifBlank { JsonNull })
+            put("display_name", displayName.trim().ifBlank { JsonNull })
+        }.toString()
+        call(
+            HttpRequest(
+                "PATCH",
+                "${config.supabaseUrl}/rest/v1/profiles?id=eq.${session.userId}",
+                headers(session, jsonBody = true) + ("Prefer" to "return=minimal"),
+                body
+            )
+        )
+    }
+
+    override suspend fun getNotificationPrefs(session: AuthSession): NotifPrefs {
+        val res = runCatching {
+            call(
+                HttpRequest(
+                    "GET",
+                    "${config.supabaseUrl}/rest/v1/user_notification_prefs?select=*&user_id=eq.${session.userId}",
+                    headers(session)
+                )
+            )
+        }.getOrNull() ?: return NotifPrefs()
+        val row = runCatching {
+            json.parseToJsonElement(res.body).jsonArray.firstOrNull()?.jsonObject
+        }.getOrNull() ?: return NotifPrefs()
+        fun bool(key: String, default: Boolean): Boolean =
+            row.prim(key)?.contentOrNull?.let { it == "true" } ?: default
+        return NotifPrefs(
+            emailEnabled = bool("email_enabled", true),
+            popupEnabled = bool("popup_enabled", true),
+            warningLeadDays = row.prim("warning_lead_days")?.contentOrNull?.toIntOrNull() ?: 7,
+            doNotContact = bool("do_not_contact", false)
+        )
+    }
+
+    override suspend fun updateNotificationPref(session: AuthSession, key: String, value: JsonPrimitive) {
+        val body = buildJsonObject { put(key, value) }.toString()
+        runCatching {
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/functions/v1/subscription-manager/update-prefs",
+                    headers(session, jsonBody = true), body
+                )
+            )
+        }
+    }
+
+    override suspend fun deletePasskeys(session: AuthSession) {
+        call(
+            HttpRequest(
+                "DELETE",
+                "${config.supabaseUrl}/rest/v1/user_passkeys?user_id=eq.${session.userId}",
+                headers(session)
+            )
+        )
+    }
+
+    override suspend fun enrollTotp(session: AuthSession): TotpEnrollResult {
+        val body = buildJsonObject { put("factor_type", "totp") }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/auth/v1/factors",
+                headers(session, jsonBody = true), body
+            )
+        )
+        val root = json.parseToJsonElement(res.body).jsonObject
+        val totp = root["totp"] as? JsonObject
+        return TotpEnrollResult(
+            factorId = root.str("id"),
+            secret = totp?.str("secret").orEmpty()
+        )
+    }
+
+    override suspend fun unenrollMfa(session: AuthSession, factorId: String) {
+        call(
+            HttpRequest(
+                "DELETE", "${config.supabaseUrl}/auth/v1/factors/$factorId",
+                headers(session)
+            )
+        )
+    }
+
+    override suspend fun getBiometricSettings(session: AuthSession): BioSettings {
+        val res = runCatching {
+            call(
+                HttpRequest(
+                    "GET",
+                    "${config.supabaseUrl}/rest/v1/user_security_settings?select=*&user_id=eq.${session.userId}",
+                    headers(session)
+                )
+            )
+        }.getOrNull() ?: return BioSettings()
+        val row = runCatching {
+            json.parseToJsonElement(res.body).jsonArray.firstOrNull()?.jsonObject
+        }.getOrNull() ?: return BioSettings()
+        fun bool(key: String): Boolean = row.prim(key)?.contentOrNull == "true"
+        return BioSettings(
+            enabled = bool("biometric_enabled"),
+            requireOnStartup = bool("require_pin_on_startup"),
+            timeoutMinutes = row.prim("pin_timeout")?.contentOrNull?.toIntOrNull() ?: 5,
+            lastAuthIso = row.strOrNull("last_pin_auth")
+        )
+    }
+
+    override suspend fun setBiometricEnabled(session: AuthSession, enabled: Boolean) {
+        if (enabled) {
+            // Mirror enableBiometric() upsert exactly (flat columns).
+            val flat = buildJsonObject {
+                put("user_id", session.userId)
+                put("pin_enabled", true)
+                put("biometric_enabled", true)
+                put("require_pin_on_startup", true)
+                put("require_pin_for_shares", true)
+                put("require_pin_for_settings", true)
+                put("require_pin_for_vault", true)
+                put("pin_timeout", 5)
+                put("pin_attempts", 0)
+                put("pin_locked_until", JsonNull)
+                put("updated_at", nowIsoUtc())
+            }.toString()
+            call(
+                HttpRequest(
+                    "POST",
+                    "${config.supabaseUrl}/rest/v1/user_security_settings?on_conflict=user_id",
+                    headers(session, jsonBody = true) +
+                        ("Prefer" to "resolution=merge-duplicates,return=minimal"),
+                    flat
+                )
+            )
+        } else {
+            val body = buildJsonObject {
+                put("pin_enabled", false)
+                put("biometric_enabled", false)
+            }.toString()
+            call(
+                HttpRequest(
+                    "PATCH",
+                    "${config.supabaseUrl}/rest/v1/user_security_settings?user_id=eq.${session.userId}",
+                    headers(session, jsonBody = true) + ("Prefer" to "return=minimal"),
+                    body
+                )
+            )
+        }
+    }
+
+    override suspend fun touchBiometricAuth(session: AuthSession) {
+        val body = buildJsonObject { put("last_pin_auth", nowIsoUtc()) }.toString()
+        runCatching {
+            call(
+                HttpRequest(
+                    "PATCH",
+                    "${config.supabaseUrl}/rest/v1/user_security_settings?user_id=eq.${session.userId}",
+                    headers(session, jsonBody = true) + ("Prefer" to "return=minimal"),
+                    body
+                )
+            )
+        }
+    }
+
+    override suspend fun changePassword(
+        session: AuthSession,
+        currentPassword: String,
+        newPassword: String
+    ): AuthSession {
+        // 1) Re-authenticate with the current password (web signInWithPassword).
+        val reauthBody = buildJsonObject {
+            put("email", session.email); put("password", currentPassword)
+        }.toString()
+        val reauth = try {
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/auth/v1/token?grant_type=password",
+                    headers(jsonBody = true), reauthBody
+                )
+            )
+        } catch (e: SquidApiException) {
+            throw SquidApiException("Current password is incorrect", e.statusCode)
+        }
+        val authed = parseSession(reauth.body, session.email)
+
+        // 2) Rewrap the master key under the new password first.
+        val meta = runCatching { getVaultMeta(authed) }.getOrNull()
+        var rewrapped: RewrappedKey? = null
+        if (meta != null) {
+            val master = unwrapMaster(currentPassword, meta)
+            val salt = randomBytes(32)
+            val iv = randomBytes(12)
+            val key = pbkdf2Sha256(newPassword.encodeToByteArray(), salt, 310_000, 32)
+            val wrapped = try {
+                AesGcm.encrypt(key, iv, master)
+            } finally {
+                key.fill(0)
+            }
+            rewrapped = RewrappedKey(
+                wrapped = base64Encode(wrapped),
+                iv = base64Encode(iv),
+                salt = base64Encode(salt),
+                iterations = 310_000,
+                version = meta.keyVersion + 1
+            )
+            try {
+                updateMasterKey(authed, meta, rewrapped)
+            } finally {
+                VaultSession.setMaster(master)
+                master.fill(0)
+            }
+        }
+
+        // 3) Change the auth password; roll the wrapper back on failure.
+        try {
+            val body = buildJsonObject { put("password", newPassword) }.toString()
+            call(
+                HttpRequest(
+                    "PUT", "${config.supabaseUrl}/auth/v1/user",
+                    headers(authed, jsonBody = true), body
+                )
+            )
+        } catch (e: Exception) {
+            if (meta != null && rewrapped != null) {
+                runCatching {
+                    val rollbackBody = buildJsonObject {
+                        put("encrypted_master_key", meta.encryptedMasterKey)
+                        put("kdf_salt", meta.kdfSalt)
+                        put("kdf_iterations", meta.kdfIterations)
+                        put("key_version", meta.keyVersion)
+                        put("last_rotated", JsonNull)
+                    }.toString()
+                    call(
+                        HttpRequest(
+                            "PATCH",
+                            "${config.supabaseUrl}/rest/v1/master_keys?user_id=eq.${authed.userId}&key_version=eq.${rewrapped.version}",
+                            headers(authed, jsonBody = true) + ("Prefer" to "return=minimal"),
+                            rollbackBody
+                        )
+                    )
+                }
+            }
+            throw e
+        }
+
+        emitPasswordChangedSignal(authed)
+        return authed
+    }
+
+    override suspend fun resetVault(session: AuthSession, password: String) {
+        // Verify the current password by re-authenticating (web card flow),
+        // then erase through the BFF (confirmation ERASE).
+        val reauthBody = buildJsonObject {
+            put("email", session.email); put("password", password)
+        }.toString()
+        val reauth = try {
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/auth/v1/token?grant_type=password",
+                    headers(jsonBody = true), reauthBody
+                )
+            )
+        } catch (e: SquidApiException) {
+            throw SquidApiException("Current password is incorrect", e.statusCode)
+        }
+        val authed = parseSession(reauth.body, session.email)
+        val body = buildJsonObject {
+            put("op", "reset-vault")
+            put("confirmation", "ERASE")
+            put("totpVerified", false)
+            put("passkeyVerified", false)
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.publicAppUrl}/api/internal/vault",
+                headers(authed, jsonBody = true), body
+            )
+        )
+        val root = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+        val serverError = root?.str("error")?.takeIf { it.isNotBlank() }
+        if (serverError != null) throw SquidApiException(serverError)
+        VaultSession.lock()
+    }
+
+    override suspend fun recoverVaultWithPhrase(phrase: String): Boolean {
+        val master = masterFromRecoveryPhrase(phrase)
+        VaultSession.setMaster(master)
+        master.fill(0)
+        return true
+    }
+
     override suspend fun emitPasswordChangedSignal(session: AuthSession) {
         val body = buildJsonObject {
             put("type", "password_changed")
@@ -1108,7 +1457,12 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         email = str("email").ifBlank { session.email },
         username = str("username").ifBlank { str("full_name") },
         avatarUrl = strOrNull("avatar_url"),
-        onboardingComplete = prim("onboarding_complete")?.contentOrNull == "true"
+        onboardingComplete = prim("onboarding_complete")?.contentOrNull == "true",
+        fullName = str("full_name"),
+        displayName = str("display_name").ifBlank { str("full_name") },
+        isPremium = prim("is_premium")?.contentOrNull == "true",
+        tier = str("tier"),
+        subscriptionExpiresAt = strOrNull("subscription_expires_at")
     )
 
     private fun JsonObject.toFile(): FileItem = FileItem(
@@ -1364,6 +1718,46 @@ class FakeSquidApi : SquidApi {
 
     override suspend fun passkeyRegister(session: AuthSession): PasskeyOutcome =
         PasskeyOutcome(available = isPasskeyAvailable(), message = "Passkeys are not available in demo mode.")
+
+    override suspend fun getStorageUsage(session: AuthSession): Pair<Long, Int> = 0L to 0
+
+    override suspend fun updateProfileNames(session: AuthSession, fullName: String, displayName: String) = Unit
+
+    override suspend fun getNotificationPrefs(session: AuthSession): NotifPrefs = NotifPrefs()
+
+    override suspend fun updateNotificationPref(session: AuthSession, key: String, value: JsonPrimitive) = Unit
+
+    override suspend fun deletePasskeys(session: AuthSession) = Unit
+
+    override suspend fun enrollTotp(session: AuthSession): TotpEnrollResult =
+        TotpEnrollResult("fake-totp", "JBSW Y3DP EHPK 3PXP")
+
+    override suspend fun unenrollMfa(session: AuthSession, factorId: String) = Unit
+
+    override suspend fun getBiometricSettings(session: AuthSession): BioSettings = BioSettings()
+
+    override suspend fun setBiometricEnabled(session: AuthSession, enabled: Boolean) = Unit
+
+    override suspend fun touchBiometricAuth(session: AuthSession) = Unit
+
+    override suspend fun changePassword(
+        session: AuthSession,
+        currentPassword: String,
+        newPassword: String
+    ): AuthSession {
+        if (currentPassword.isBlank()) throw SquidApiException("Current password is incorrect")
+        return session
+    }
+
+    override suspend fun resetVault(session: AuthSession, password: String) {
+        VaultSession.lock()
+    }
+
+    override suspend fun recoverVaultWithPhrase(phrase: String): Boolean {
+        if (phrase.isBlank()) throw SquidApiException("Recovery phrase required")
+        VaultSession.setMaster(randomBytes(32))
+        return true
+    }
 
     override suspend fun emitPasswordChangedSignal(session: AuthSession) = Unit
 
