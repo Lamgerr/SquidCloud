@@ -61,10 +61,32 @@ jobs:
         working-directory: native
         run: gradle wrapper --gradle-version 8.10.2 --distribution-type bin
 
+      - name: Restore signing keystore (optional, for stable test identity)
+        env:
+          SQUIDCLOUD_KEYSTORE_BASE64: ${{ secrets.SQUIDCLOUD_KEYSTORE_BASE64 }}
+          SQUIDCLOUD_STORE_PASSWORD: ${{ secrets.SQUIDCLOUD_STORE_PASSWORD }}
+          SQUIDCLOUD_KEY_ALIAS: ${{ secrets.SQUIDCLOUD_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          if [ -z "${SQUIDCLOUD_KEYSTORE_BASE64:-}" ]; then
+            echo "No SQUIDCLOUD_KEYSTORE_BASE64 secret — debug build uses the ephemeral runner debug key."
+            exit 0
+          fi
+          printf '%s' "$SQUIDCLOUD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/squidcloud.keystore"
+          echo "SQUIDCLOUD_KEYSTORE_PATH=$RUNNER_TEMP/squidcloud.keystore" >> "$GITHUB_ENV"
+          ALIAS="${SQUIDCLOUD_KEY_ALIAS:-squidcloud}"
+          echo "Keystore signing fingerprints (put these in assetlinks.json + Supabase secret ANDROID_APP_CERT_SHA256_FINGERPRINTS):"
+          keytool -list -v -keystore "$RUNNER_TEMP/squidcloud.keystore" -storepass "$SQUIDCLOUD_STORE_PASSWORD" -alias "$ALIAS" \
+            | grep -E "SHA256:|Alias name" | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Build testing (debug) APK
         working-directory: native
         env:
           SQUID_SUPABASE_ANON_KEY: ${{ secrets.SQUID_SUPABASE_ANON_KEY }}
+          SQUIDCLOUD_KEYSTORE_PATH: ${{ env.SQUIDCLOUD_KEYSTORE_PATH }}
+          SQUIDCLOUD_STORE_PASSWORD: ${{ secrets.SQUIDCLOUD_STORE_PASSWORD }}
+          SQUIDCLOUD_KEY_ALIAS: ${{ secrets.SQUIDCLOUD_KEY_ALIAS }}
+          SQUIDCLOUD_KEY_PASSWORD: ${{ secrets.SQUIDCLOUD_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           args=()

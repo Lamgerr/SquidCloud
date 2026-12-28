@@ -18,6 +18,22 @@ android {
     }
 
     signingConfigs {
+        // Debug signing with the project keystore when CI provides one
+        // (SQUIDCLOUD_KEYSTORE_PATH): stable cert identity across CI test
+        // builds, which Android passkeys + App Links verification need.
+        // Absent env -> falls back to the default auto-generated debug key.
+        create("debugEnv") {
+            val storeFilePath = providers.environmentVariable("SQUIDCLOUD_KEYSTORE_PATH").orNull
+                ?: providers.gradleProperty("squid.keystore.path").orNull
+            if (storeFilePath != null) {
+                storeFile = file(storeFilePath)
+                storePassword = providers.environmentVariable("SQUIDCLOUD_STORE_PASSWORD").orNull
+                    ?: providers.gradleProperty("squid.keystore.storePassword").orNull
+                keyAlias = providers.environmentVariable("SQUIDCLOUD_KEY_ALIAS").orNull ?: "squidcloud"
+                keyPassword = providers.environmentVariable("SQUIDCLOUD_KEY_PASSWORD").orNull
+                    ?: providers.gradleProperty("squid.keystore.keyPassword").orNull
+            }
+        }
         create("release") {
             // Same keystore story as the old Capacitor shell: pass paths and
             // passwords via environment / gradle properties, never commit.
@@ -35,6 +51,13 @@ android {
     }
 
     buildTypes {
+        getByName("debug") {
+            if (providers.environmentVariable("SQUIDCLOUD_KEYSTORE_PATH").orNull != null ||
+                providers.gradleProperty("squid.keystore.path").orNull != null
+            ) {
+                signingConfig = signingConfigs.getByName("debugEnv")
+            }
+        }
         release {
             signingConfig = signingConfigs.getByName("release")
             isMinifyEnabled = false
