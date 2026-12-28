@@ -1088,7 +1088,13 @@ private fun SettingsEnterItem(
 ) {
     // First mount starts visible (Auth EnterItem pattern): visibility must
     // never depend on an animation completing. Later mounts animate in.
-    val progress = remember(triggerKey) { Animatable(if (reduced || firstMount) 1f else 0f) }
+    if (firstMount || reduced) {
+        // Home items: render plainly — visibility must never depend on
+        // an animation completing (blank-screen bug).
+        content()
+        return
+    }
+    val progress = remember(triggerKey) { Animatable(0f) }
     LaunchedEffect(triggerKey) {
         if (!reduced && !firstMount) {
             delay(100 + index * 50L)
