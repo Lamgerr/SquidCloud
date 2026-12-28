@@ -69,6 +69,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import live.squidcloud.app.components.Text
+import live.squidcloud.app.components.icons.ChevronRightIcon
 import live.squidcloud.app.data.nowEpochMs
 
 /**
