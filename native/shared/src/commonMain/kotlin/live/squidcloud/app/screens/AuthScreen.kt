@@ -448,7 +448,7 @@ fun AuthScreen(
                     .heightIn(min = rootMaxHeight)
                     .padding(
                         if (split) PaddingValues(start = rootMaxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
-                        else PaddingValues(horizontal = 28.dp, vertical = 0.dp, top = 90.dp, bottom = 32.dp)
+                        else PaddingValues(start = 28.dp, top = 90.dp, end = 28.dp, bottom = 32.dp)
                     )
                     .imePadding(),
                 // Split panels center the form vertically (justify-content:safe
