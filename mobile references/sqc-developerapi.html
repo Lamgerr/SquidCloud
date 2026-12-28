@@ -1,0 +1,114 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SquidCloud developer API</title>
+<link href="https://fonts.googleapis.com/css2?family=Lato:wght@400;700&display=swap" rel="stylesheet"><style>
+:root{color-scheme:dark;--e:cubic-bezier(.22,1,.36,1);--sage:#A6CBAC;--coral:#EA9183;--mute:#8F9491;--row:#1A1B1A;--bg:#101110}
+*{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent}
+body{background:#050505;color:#F4F4F2;font:400 15px/1.4 Lato,system-ui,sans-serif;display:flex;flex-direction:column;align-items:center}
+button,input{font:inherit;color:inherit;border:0;background:none}button{cursor:pointer;text-align:left;transition:transform .35s var(--e),opacity .3s}button:active{transform:scale(.96)}:focus-visible{outline:2px solid var(--sage)}
+nav{order:2;display:flex;flex-wrap:wrap;gap:6px;justify-content:center;padding:12px}nav button{background:var(--row);border-radius:99px;padding:6px 12px;font-size:12px}
+#phone{position:relative;overflow:hidden;background:var(--bg);flex:none}
+.page{position:absolute;inset:0;overflow-y:auto;background:var(--bg);padding:24px 22px 32px;transition:transform .7s var(--e),opacity .7s}
+.wrap{max-width:440px;margin:auto;min-height:100%;display:flex;flex-direction:column}.wrap>*{flex:none}
+#page{transform:translateX(100%)}.open #page{transform:none}.open #home{transform:translateX(-28%);opacity:.2}
+.split .page{width:50%}.split #page{left:50%;transform:none}.split #home{transform:none;opacity:1}.split [data-back]{visibility:hidden}
+header{display:flex;justify-content:space-between;align-items:center;margin-bottom:16px}header>b{font-size:18px}
+.round{width:50px;height:50px;border-radius:50%;border:1px solid #454845;display:grid;place-items:center}.av{background:#F4F4F2;color:#000;border:0;font-weight:700;font-size:19px}
+.i{width:22px;height:22px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}
+small{display:block;font-size:13px;color:var(--mute)}.big{font:700 46px/1.1 Lato,system-ui,sans-serif;letter-spacing:-.02em;margin:4px 0}.big span{font-size:24px;color:var(--mute)}
+.cards{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:18px 0 8px}.nc{position:relative;height:148px}
+.face{position:absolute;inset:0;width:100%;padding:58px 18px 16px;background:#000;display:flex;flex-direction:column;justify-content:flex-end}.face b{font-size:23px}
+.sage .face{background:var(--sage);color:#0c0d0c}.sage small{color:#33463a}
+.pin{position:absolute;top:0;right:0;width:50px;height:50px;border-radius:50%;background:#F4F4F2;color:#000;display:grid;place-items:center}
+.row{display:flex;align-items:center;gap:14px;width:100%;margin-top:8px;padding:10px 18px 10px 10px;background:var(--row);border-radius:99px;min-height:66px}
+.row>span{flex:1;min-width:0;overflow-wrap:anywhere}.row b{display:block;font-size:16px}.row>.i{color:var(--mute);width:18px}
+.row em{font-style:normal;font-weight:700;color:var(--sage);font-size:14px}
+.dot{width:46px;height:46px;flex:none;border-radius:50%;background:#F4F4F2;color:#000;display:grid;place-items:center}.dot.red{background:var(--coral)}.dot.green{background:var(--sage)}
+h3{font-size:14px;color:var(--mute);margin:26px 6px 2px}
+.cta{display:block;width:100%;height:58px;border-radius:99px;background:var(--sage);color:#0c0d0c;font-weight:700;text-align:center;margin-top:12px;flex:none}.cta:disabled{opacity:.35}.cta.danger{background:var(--coral)}
+.cta.go{display:flex;align-items:center;justify-content:center;gap:10px;text-decoration:none;margin-top:22px}
+.low{margin-top:auto;padding-top:12px}.quiet{display:block;width:100%;text-align:center;height:52px;color:var(--coral);font-weight:700;margin-top:14px}
+label{display:block;background:var(--row);border-radius:24px;padding:10px 20px;margin-top:10px;border:1px solid transparent;transition:.3s}label:focus-within{border-color:var(--sage)}input{width:100%;height:30px;font-size:17px;outline:0}
+.warn{background:var(--coral);color:#150b09;border-radius:30px;padding:24px}.warn b{display:block;font-size:26px;line-height:1.15;margin-bottom:10px}
+#scrim{position:absolute;inset:0;background:#000b;opacity:0;visibility:hidden;transition:.45s;z-index:3}
+#sheet{position:absolute;left:0;right:0;bottom:0;max-width:460px;max-height:100%;overflow-y:auto;margin:auto;padding:14px 22px 18px;background:#171817;border-radius:34px 34px 0 0;z-index:4;transform:translateY(100%);visibility:hidden;transition:.65s var(--e)}
+#sheet:before{content:"";display:block;width:40px;height:4px;border-radius:9px;background:#444;margin:0 auto 20px}#sheet h2{margin-bottom:6px}
+.modal #scrim{opacity:1;visibility:visible}.modal #sheet{transform:none;visibility:visible}
+#toast{position:absolute;top:14px;left:16px;right:16px;max-width:400px;margin:auto;padding:14px 20px;border-radius:99px;background:#F4F4F2;color:#000;font-weight:700;z-index:5;transform:translateY(-180%);opacity:0;transition:.6s var(--e)}#toast.show{transform:none;opacity:1}
+.load{font-size:0}.load:after{content:"";display:block;width:26px;height:26px;margin:auto;background:url("data:image/svg+xml,%3Csvg%20xmlns%3D%27http%3A//www.w3.org/2000/svg%27%20viewBox%3D%270%200%2024%2024%27%20stroke%3D%27%23000%27%20stroke-width%3D%272.4%27%20stroke-linecap%3D%27round%27%3E%3Cpath%20d%3D%27M12%203v4.5%27%20opacity%3D%270.125%27%20transform%3D%27rotate%280%2012%2012%29%27/%3E%3Cpath%20d%3D%27M12%203v4.5%27%20opacity%3D%270.25%27%20transform%3D%27rotate%2845%2012%2012%29%27/%3E%3Cpath%20d%3D%27M12%203v4.5%27%20opacity%3D%270.375%27%20transform%3D%27rotate%2890%2012%2012%29%27/%3E%3Cpath%20d%3D%27M12%203v4.5%27%20opacity%3D%270.625%27%20transform%3D%27rotate%28135%2012%2012%29%27/%3E%3Cpath%20d%3D%27M12%203v4.5%27%20opacity%3D%270.75%27%20transform%3D%27rotate%28180%2012%2012%29%27/%3E%3Cpath%20d%3D%27M12%203v4.5%27%20opacity%3D%270.875%27%20transform%3D%27rotate%28225%2012%2012%29%27/%3E%3Cpath%20d%3D%27M12%203v4.5%27%20opacity%3D%271.0%27%20transform%3D%27rotate%28315%2012%2012%29%27/%3E%3C/svg%3E") center/contain;animation:r .8s steps(8) infinite}@keyframes r{to{transform:rotate(1turn)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+h1{font-size:32px;line-height:1.15;font-weight:700}
+.desc{color:var(--mute);margin-top:8px;font-size:15px}
+header{position:relative;z-index:1}[data-back]{background:#101110cc}
+.pill{align-self:flex-start;background:#fff;color:#111;border-radius:99px;padding:7px 20px;font-weight:700;margin-bottom:14px}
+.url{display:flex;align-items:center;gap:10px;background:#000;border-radius:99px;padding:14px 18px;margin-top:18px;font-size:13px;overflow-wrap:anywhere}.url .i{width:16px;color:var(--sage)}
+.code{background:#000;border-radius:24px;padding:16px 18px;margin-top:12px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12.5px;line-height:1.55;white-space:pre-wrap;word-break:break-all;color:#d8d8d2}
+.meth{flex:none;font-size:10px;font-weight:700;padding:4px 9px;border-radius:99px;letter-spacing:.04em}
+.meth.get{background:var(--sage);color:#0c0d0c}.meth.post{background:#F4F4F2;color:#000}.meth.del{background:var(--coral);color:#150b09}
+.chart{background:var(--row);border-radius:28px;padding:18px;margin-top:18px}.bars{display:flex;align-items:flex-end;gap:8px;height:88px;margin-top:14px}.bars i{flex:1;background:var(--sage);border-radius:8px 8px 0 0;min-height:8px}
+.chartdays{display:flex;justify-content:space-between;margin-top:10px;font-size:11px;color:var(--mute)}
+.ep.sel{outline:1px solid var(--sage)}
+.resp-pill{display:inline-block;margin-top:18px;background:var(--sage);color:#0c0d0c;border-radius:99px;padding:6px 14px;font-size:13px;font-weight:700}
+</style></head><body><nav><button data-d="full">This screen</button><button data-d="360,780">Android</button><button data-d="393,820">iPhone</button><button data-d="344,800">Fold closed</button><button data-d="673,760,book">Fold open</button><button data-d="1180,780">Tablet</button></nav>
+<div id="phone"><main class="page" id="home"><div class="wrap"></div></main><section class="page" id="page"><div class="wrap"></div></section><button id="scrim" data-x aria-label="Close"></button><div id="sheet"></div><div id="toast" role="status"></div></div>
+<script>
+const I={"chevron-left": "  <path d=\"m15 18-6-6 6-6\" />", "chevron-right": "  <path d=\"m9 18 6-6-6-6\" />", "key-round": "  <path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 0 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\" />  <circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />", "activity": "  <path d=\"M22 12h-4l-3 9L9 3l-3 9H2\" />", "terminal": "  <path d=\"m4 17 6-6-6-6\" />  <path d=\"M12 19h8\" />", "book-open": "  <path d=\"M12 7v14\" />  <path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\" />", "lock-keyhole": "  <circle cx=\"12\" cy=\"16\" r=\"1\" />  <rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" />  <path d=\"M7 10V7a5 5 0 0 1 10 0v3\" />", "copy": "  <rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />", "play": "  <path d=\"M6 3l14 9-14 9V3z\" />", "check": "  <path d=\"M20 6 9 17l-5-5\" />", "hard-drive": "  <path d=\"M10 16h.01\" />  <path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />  <path d=\"M21.946 12.013H2.054\" />  <path d=\"M6 16h.01\" />", "shield-check": "  <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" />  <path d=\"m9 12 2 2 4-4\" />", "code": "  <path d=\"m16 18 6-6-6-6\" />  <path d=\"m8 6-6 6 6 6\" />"},$=s=>document.querySelector(s),svg=n=>`<svg class="i" viewBox="0 0 24 24">${I[n]}</svg>`;
+const BASE='https://aouqcwbdoyrccjcrhzzi.supabase.co/functions/v1/cloudbliss-api';
+const st={name:'Ada',reqs:12480,req7:[42,58,51,74,66,88,72]};
+let keys=['CI deploy','Backup script'],open='keys',ep=0,sent=null,timer,check,apply;
+const esc=t=>t.replace(/[<>&"]/g,'');
+const row=(ic,t,s,attr,end=svg('chevron-right'),c='')=>`<button class="row" ${attr}><i class="dot ${c}">${svg(ic)}</i><span><b>${t}</b><small>${s}</small></span>${end}</button>`;
+const card=(c,label,val,sub,go,ic,pin)=>`<div class="nc ${c}"><button class="face" ${go}><small>${label}</small><b>${val}</b><small>${sub}</small></button><button class="pin" ${pin} aria-label="${label}">${svg(ic)}</button></div>`;
+const meth=m=>`<span class="meth ${m=='GET'?'get':m=='POST'?'post':'del'}">${m}</span>`;
+const EP=[
+ {m:'POST',p:'/upload',d:'Upload a file (multipart form)',param:null,resp:'{\n  "id": "9f2c41…",\n  "name": "report.pdf",\n  "size": 841203\n}'},
+ {m:'GET',p:'/files',d:'List your files',param:'Page',resp:'{\n  "files": [{ "id": "9f2c41…", "name": "report.pdf" }],\n  "total": 318, "page": 1\n}'},
+ {m:'GET',p:'/files/FILE_ID/metadata',d:'One file’s metadata',param:'File ID',resp:'{\n  "id": "9f2c41…", "type": "application/pdf",\n  "size": 841203, "encrypted": true\n}'},
+ {m:'GET',p:'/files/FILE_ID/download',d:'Download a file',param:'File ID',resp:'200 · binary stream\nContent-Disposition: attachment;\nfilename="report.pdf"'},
+ {m:'DELETE',p:'/files/FILE_ID',d:'Delete a file',param:'File ID',resp:'{\n  "deleted": true, "id": "9f2c41…"\n}'},
+ {m:'POST',p:'/files/FILE_ID/restore',d:'Restore a deleted file',param:'File ID',resp:'{\n  "restored": true\n}'}];
+const curlFor=e=>`curl -X ${e.m} ${BASE}${e.p.replace('FILE_ID', st.param||'FILE_ID')} \\\n  -H "X-SquidCloud-Key: sqc_live_…"`;st.param='';
+function home(){$('#home .wrap').innerHTML=`<header><button class="round" data-a="files" aria-label="Back to files">${svg('chevron-left')}</button><button class="round av" data-a="avatar" aria-label="Profile">A</button></header>
+<h1>Developer API</h1><p class="desc">Keys and endpoints for your scripts.</p>
+<button class="url" data-a="copybase" style="width:100%;text-align:left">${svg('lock-keyhole')}<span>${BASE}</span></button>
+<div class="cards">${card('sage','Requests','12,480','This month','data-go="playground"','activity','data-go="playground"')}${card('','API keys',keys.length+' keys',keys.length?'Tap to manage':'None yet','data-go="keys"','key-round','data-go="keys"')}</div>
+<div class="chart"><small>Requests · last 7 days</small><div class="bars">${st.reqs.map(v=>`<i style="height:${v}%"></i>`).join('')}</div><div class="chartdays"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Today</span></div></div>
+<h3>Manage</h3>${row('key-round','API keys','Keys for your scripts','data-go="keys"')}${row('terminal','Playground','Try endpoints live','data-go="playground"')}${row('activity','Status','Service health','data-go="status"')}${row('book-open','Docs','Guides and examples','data-go="docs"')}
+<div class="low"><button class="cta" data-go="keys">Create API key</button></div>`;notch()}
+function epRows(sel){return EP.map((e,i)=>`<button class="row ep ${i==sel?'sel':''}" data-ep="${i}">${meth(e.m)}<span><b>${e.p}</b><small>${e.d}</small></span>${svg('chevron-right')}</button>`).join('')}
+function playgroundHTML(){const e=EP[ep];return epRows(ep)+`<div class="url">${svg('lock-keyhole')}<span>${e.m} ${BASE}${e.p}</span></div>`
+ +(e.param?`<label><small>${e.param}</small><input id="param" value="${esc(st.param||'')}" placeholder="${e.param}"></label>`:'')
+ +`<button class="cta" id="send" data-a="send">${svg('play')} Send request</button>`
+ +`<button class="row" data-a="copycurl" style="justify-content:center"><i class="dot">${svg('copy')}</i><span><b>Copy as cURL</b></span></button>`
+ +(sent?`<span class="resp-pill">${sent.status} · ${sent.ms} ms</span><div class="code">${esc(sent.body)}</div>`:`<p class="desc">Responses appear here.</p>`)}
+const P={
+keys:['Developer API',()=>keys.map((k,i)=>row('key-round',esc(k),'sqc_••••••••, tap to revoke',`data-a="revoke" data-i="${i}"`)).join('')+(keys.length?'':'<p class="desc">No keys yet.</p>')+`<div class="low"><button class="cta" data-a="newkey">Create API key</button></div>`],
+playground:['Playground',()=>`<p class="desc" style="margin:-6px 0 6px">Pick an endpoint, then send a real-shaped request.</p>`+playgroundHTML()],
+status:['Status',()=>row('activity','API gateway','99.99% uptime · 38 ms p50','','<em>Operational</em>','green')+row('shield-check','Authentication','Passkeys + password','','<em>Operational</em>','green')+row('hard-drive','Storage','All regions','','<em>Operational</em>','green')+row('code','Edge functions','Cloudbliss API v1','','<em>Operational</em>','green')+`<p class="desc" style="margin-top:18px">Updated just now. Past incidents are posted to the status page on the web.</p>`],
+docs:['Docs',()=>`<button class="url" data-a="copybase" style="width:100%;text-align:left">${svg('lock-keyhole')}<span>${BASE}</span></button><h3>Authentication</h3><p class="desc" style="margin-top:6px">Send your key on every request. Keys are shown once — store them like passwords and revoke any you don’t use.</p><div class="code">curl ${BASE}/files \\\n  -H "X-SquidCloud-Key: sqc_live_…"</div><h3>Quick start</h3><div class="code">curl -X POST ${BASE}/upload \\\n  -F file=@report.pdf \\\n  -H "X-SquidCloud-Key: sqc_live_…"</div><h3>Endpoints</h3>`+EP.map((e,i)=>`<button class="row" data-ep="${i}">${meth(e.m)}<span><b>${e.p}</b><small>${e.d}</small></span>${svg('chevron-right')}</button>`).join('')+`<div class="low"><button class="cta" data-go="playground">Try it in the playground</button></div>`]};
+const D={keys:'Keys are shown once. Revoke any you don’t use.',playground:'Send a request to the live API.',status:'Every system, right now.',docs:'Guides and examples.'};
+const enter=(els,x=0)=>els.forEach((e,i)=>e.animate([{opacity:0,transform:`translate(${x}px,24px)`},{opacity:1,transform:'none'}],{duration:700,delay:100+i*50,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}));
+function page(anim){const w=$('#page .wrap'),[t,f]=P[open];w.innerHTML=`<header><button class="round" data-back aria-label="Back">${svg('chevron-left')}</button></header>`+(t?`<h1>${t}</h1><p class="desc" style="margin-bottom:14px">${D[open]}</p>`:'')+f();notch();if(anim)enter([...w.children].slice(1))}
+function notch(){document.querySelectorAll('.face').forEach(e=>{const w=e.offsetWidth,h=e.offsetHeight;e.style.clipPath=`path('M0 28Q0 0 28 0H${w-76}C${w-62} 0 ${w-58} 8 ${w-58} 22V30C${w-58} 46 ${w-46} 58 ${w-30} 58H${w-22}C${w-8} 58 ${w} 66 ${w} 80V${h-28}Q${w} ${h} ${w-28} ${h}H28Q0 ${h} 0 ${h-28}Z')`})}
+const toast=m=>{const e=$('#toast');e.textContent=m;e.className='show';clearTimeout(timer);timer=setTimeout(()=>e.className='',2200)};
+const copy=t=>{try{navigator.clipboard&&navigator.clipboard.writeText(t)}catch(e){}};
+const close=()=>$('#phone').classList.remove('modal'),draw=()=>{home();page()};
+const input=(l,id,type='password')=>`<label><small>${l}</small><input id="${id}" type="${type}"></label>`,val=i=>{const e=$('#'+i);return e?e.value:''};
+function sheet(title,body,ok,c,a,danger){check=c;apply=a;$('#sheet').innerHTML=`<h2>${title}</h2>${body}<button class="cta ${danger?'danger':''}" data-ok>${ok}</button><button class="quiet" data-x style="color:var(--mute)">Cancel</button>`;$('#phone').classList.add('modal')}
+const finish=(k,v,m)=>{draw();toast(m)};
+const A={
+newkey:()=>sheet('New API key',input('Key name','k','text'),'Create',()=>val('k').trim()?'':'Name the key',()=>{keys.push(val('k').trim());page();setTimeout(()=>sheet('Copy it now','<p class="desc">This key is shown only once. Store it in a password manager.</p><div class="url">'+svg('lock-keyhole')+'<span>sqc_live_7f3a9c21d4e8</span></div>','Done',null,()=>toast('Key created')),400)}),
+revoke:b=>sheet('Revoke key?','<p class="desc">Apps using it stop working.</p>','Revoke',null,()=>{keys.splice(+b.dataset.i,1);page();toast('Key revoked')},1),
+send:b=>{b.classList.add('load');b.disabled=true;setTimeout(()=>{sent={status:'200 OK',ms:180+Math.floor(Math.random()*160),body:EP[ep].resp};page()},900)},
+copybase:()=>{copy(BASE);toast('Base URL copied')},
+copycurl:()=>{copy(curlFor(EP[ep]));toast('cURL copied')},
+avatar:()=>toast('Profile lives in Account settings'),
+files:()=>toast('Returns to your files')};
+document.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
+if(d.d)return size(d.d);if('x' in d)return close();if('back' in d)return $('#phone').classList.remove('open');
+if('ok' in d){const err=check?.();if(err)return toast(err);b.classList.add('load');b.disabled=true;return setTimeout(()=>{apply();close()},800)}
+if(d.go){open=d.go;sent=null;page(true);$('#page').scrollTop=0;return $('#phone').classList.add('open')}
+if(d.ep!==undefined){ep=+d.ep;if(open=='docs'){open='playground'}sent=null;page(true);$('#page').scrollTop=0;$('#phone').classList.add('open');return}
+A[d.a]?.(b)};
+document.oninput=e=>{if(e.target.id=='param')st.param=e.target.value};
+function size(s){const full=s=='full',[w,h,m]=full?[innerWidth,innerHeight]:s.split(','),p=$('#phone');p.style.width=w+'px';p.style.height=h+'px';p.style.zoom=full?1:Math.min(1,(innerWidth-24)/w);p.classList.toggle('split',m=='book'||+w>=840||(+h<500&&+w>h*1.4));notch()}
+size(innerWidth<600?'full':'393,820');draw();enter([...$('#home .wrap').children]);document.fonts.ready.then(notch);onresize=()=>size(cur);
+</script></body></html>
