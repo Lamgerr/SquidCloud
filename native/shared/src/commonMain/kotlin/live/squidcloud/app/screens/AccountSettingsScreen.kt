@@ -426,7 +426,7 @@ fun AccountSettingsScreen(
 
         if (split) {
             Row(Modifier.fillMaxSize()) {
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).background(SetColor.Bg)) {
                     pageContent(Modifier.fillMaxSize()) {
                         SettingsHome(
                             firstName = firstName,
@@ -445,7 +445,7 @@ fun AccountSettingsScreen(
                         )
                     }
                 }
-                Box(Modifier.weight(1f)) {
+                Box(Modifier.weight(1f).background(SetColor.Bg)) {
                     pageContent(Modifier.fillMaxSize()) {
                         SettingsDetail(
                             page = detail,
@@ -463,6 +463,7 @@ fun AccountSettingsScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .background(SetColor.Bg)
                         .graphicsLayer {
                             translationX = -0.28f * size.width * openAnim.value
                             alpha = 1f - 0.8f * openAlphaAnim.value
@@ -489,6 +490,7 @@ fun AccountSettingsScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
+                        .background(SetColor.Bg)
                         .graphicsLayer {
                             translationX = (1f - openAnim.value) * size.width
                         }

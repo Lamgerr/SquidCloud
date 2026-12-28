@@ -475,6 +475,7 @@ fun AuthScreen(
                     onEyeToggle = { showPassword = !showPassword },
                     showPassword = showPassword,
                     mfaPending = pendingMfa != null,
+                    mfaSessionKey = pendingMfa?.let { "${it.userId}:${it.accessToken.hashCode()}" } ?: "",
                     mfaVerifying = mfaVerifying,
                     mfaError = mfaError,
                     mfaErrorTick = mfaErrorTick,
@@ -729,7 +730,7 @@ private fun AuthBody(
     exitAnim: Animatable<Float, *>, shakeX: Float,
     fieldFocused: Boolean, onFieldFocus: (Boolean) -> Unit,
     onEyeToggle: () -> Unit, showPassword: Boolean,
-    mfaPending: Boolean,
+    mfaPending: Boolean, mfaSessionKey: String,
     mfaVerifying: Boolean, mfaError: String?, mfaErrorTick: Int,
     mfaFactors: List<MfaFactor>, selectedFactorId: String?,
     onSelectFactor: (String) -> Unit, onVerifyMfa: (String) -> Unit,
@@ -756,6 +757,7 @@ private fun AuthBody(
         if (mfaPending) {
             animChild {
                 TotpChallenge(
+                    sessionKey = mfaSessionKey,
                     verifying = mfaVerifying,
                     error = mfaError,
                     errorTick = mfaErrorTick,
@@ -1183,7 +1185,7 @@ private fun OAuthButton(
             imageVector = icon,
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = if (provider == "discord") Modifier.width(28.dp).height(22.dp) else Modifier.size(24.dp)
+            modifier = if (provider == "discord") Modifier.width(32.dp).height(25.dp) else Modifier.size(24.dp)
         )
     }
 }

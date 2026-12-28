@@ -67,11 +67,12 @@ fun TotpChallenge(
     onSelectFactor: (String) -> Unit,
     onVerify: (String) -> Unit,
     onCancel: () -> Unit,
+    sessionKey: String = "",
     font: FontFamily,
     reduced: Boolean,
     modifier: Modifier = Modifier
 ) {
-    var code by remember { mutableStateOf("") }
+    var code by remember(sessionKey) { mutableStateOf("") }
     val focusRequester = remember { FocusRequester() }
     val shakeAnim = remember { Animatable(0f) }
     val density = LocalDensity.current

@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -223,7 +224,7 @@ fun SquidApp(
             }
         }
 
-        Box(Modifier.fillMaxSize().background(SquidColor.Canvas)) {
+        Box(Modifier.fillMaxSize().background(SquidColor.Canvas).safeDrawingPadding()) {
             when (val gate = state.gate) {
                 AppGate.Splash -> Splash()
                 AppGate.Auth -> AuthScreen(
