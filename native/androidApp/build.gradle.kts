@@ -23,8 +23,8 @@ android {
         // builds, which Android passkeys + App Links verification need.
         // Absent env -> falls back to the default auto-generated debug key.
         create("debugEnv") {
-            val storeFilePath = providers.environmentVariable("SQUIDCLOUD_KEYSTORE_PATH").orNull
-                ?: providers.gradleProperty("squid.keystore.path").orNull
+            val storeFilePath = (providers.environmentVariable("SQUIDCLOUD_KEYSTORE_PATH").orNull
+                ?: providers.gradleProperty("squid.keystore.path").orNull)?.takeIf { it.isNotBlank() }
             if (storeFilePath != null) {
                 storeFile = file(storeFilePath)
                 storePassword = providers.environmentVariable("SQUIDCLOUD_STORE_PASSWORD").orNull
@@ -37,8 +37,8 @@ android {
         create("release") {
             // Same keystore story as the old Capacitor shell: pass paths and
             // passwords via environment / gradle properties, never commit.
-            val storeFilePath = providers.environmentVariable("SQUIDCLOUD_KEYSTORE_PATH").orNull
-                ?: providers.gradleProperty("squid.keystore.path").orNull
+            val storeFilePath = (providers.environmentVariable("SQUIDCLOUD_KEYSTORE_PATH").orNull
+                ?: providers.gradleProperty("squid.keystore.path").orNull)?.takeIf { it.isNotBlank() }
             if (storeFilePath != null) {
                 storeFile = file(storeFilePath)
                 storePassword = providers.environmentVariable("SQUIDCLOUD_STORE_PASSWORD").orNull
@@ -52,9 +52,9 @@ android {
 
     buildTypes {
         getByName("debug") {
-            if (providers.environmentVariable("SQUIDCLOUD_KEYSTORE_PATH").orNull != null ||
-                providers.gradleProperty("squid.keystore.path").orNull != null
-            ) {
+            val debugKeystorePath = (providers.environmentVariable("SQUIDCLOUD_KEYSTORE_PATH").orNull
+                ?: providers.gradleProperty("squid.keystore.path").orNull)?.takeIf { it.isNotBlank() }
+            if (debugKeystorePath != null) {
                 signingConfig = signingConfigs.getByName("debugEnv")
             }
         }

@@ -5,8 +5,7 @@
       "namespace": "android_app",
       "package_name": "live.squidcloud.app",
       "sha256_cert_fingerprints": [
-        "REPLACE_WITH_DEBUG_OR_RELEASE_SHA256",
-        "REPLACE_WITH_PLAY_APP_SIGNING_SHA256"
+        "39:BD:68:92:55:0F:4A:D6:90:CF:CA:83:D5:91:12:38:33:84:3B:03:5D:E1:DE:74:DD:11:E4:AA:96:FA:67:E0"
       ]
     }
   }

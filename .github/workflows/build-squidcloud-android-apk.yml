@@ -72,6 +72,11 @@ jobs:
             exit 0
           fi
           printf '%s' "$SQUIDCLOUD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/squidcloud.keystore"
+          if ! keytool -list -keystore "$RUNNER_TEMP/squidcloud.keystore" -storepass "$SQUIDCLOUD_STORE_PASSWORD" > /dev/null 2>&1; then
+            echo "::warning::SQUIDCLOUD_KEYSTORE_BASE64 did not decode to a valid keystore for the given password — falling back to the ephemeral debug key."
+            echo "SQUIDCLOUD_KEYSTORE_PATH=" >> "$GITHUB_ENV"
+            exit 0
+          fi
           echo "SQUIDCLOUD_KEYSTORE_PATH=$RUNNER_TEMP/squidcloud.keystore" >> "$GITHUB_ENV"
 
           # Detect the real alias (secret may name a different one), then
