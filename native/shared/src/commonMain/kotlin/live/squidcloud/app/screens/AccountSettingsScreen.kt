@@ -463,11 +463,14 @@ fun AccountSettingsScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(SetColor.Bg)
+                        // graphicsLayer BEFORE background: the opaque
+                        // background must move with the layer, otherwise it
+                        // stays full-screen and paints over the home page.
                         .graphicsLayer {
                             translationX = -0.28f * size.width * openAnim.value
                             alpha = 1f - 0.8f * openAlphaAnim.value
                         }
+                        .background(SetColor.Bg)
                 ) {
                     pageContent(Modifier.fillMaxSize()) {
                         SettingsHome(
@@ -490,10 +493,13 @@ fun AccountSettingsScreen(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .background(SetColor.Bg)
+                        // graphicsLayer BEFORE background: otherwise the
+                        // detail pane's opaque background sits at x=0 and
+                        // covers the entire home page (blank Account tab).
                         .graphicsLayer {
                             translationX = (1f - openAnim.value) * size.width
                         }
+                        .background(SetColor.Bg)
                 ) {
                     pageContent(Modifier.fillMaxSize()) {
                         SettingsDetail(

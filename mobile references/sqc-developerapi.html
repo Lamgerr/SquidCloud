@@ -70,7 +70,7 @@ function home(){$('#home .wrap').innerHTML=`<header><button class="round" data-a
 <h1>Developer API</h1><p class="desc">Keys and endpoints for your scripts.</p>
 <button class="url" data-a="copybase" style="width:100%;text-align:left">${svg('lock-keyhole')}<span>${BASE}</span></button>
 <div class="cards">${card('sage','Requests','12,480','This month','data-go="playground"','activity','data-go="playground"')}${card('','API keys',keys.length+' keys',keys.length?'Tap to manage':'None yet','data-go="keys"','key-round','data-go="keys"')}</div>
-<div class="chart"><small>Requests · last 7 days</small><div class="bars">${st.reqs.map(v=>`<i style="height:${v}%"></i>`).join('')}</div><div class="chartdays"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Today</span></div></div>
+<div class="chart"><small>Requests · last 7 days</small><div class="bars">${st.req7.map(v=>`<i style="height:${v}%"></i>`).join('')}</div><div class="chartdays"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Today</span></div></div>
 <h3>Manage</h3>${row('key-round','API keys','Keys for your scripts','data-go="keys"')}${row('terminal','Playground','Try endpoints live','data-go="playground"')}${row('activity','Status','Service health','data-go="status"')}${row('book-open','Docs','Guides and examples','data-go="docs"')}
 <div class="low"><button class="cta" data-go="keys">Create API key</button></div>`;notch()}
 function epRows(sel){return EP.map((e,i)=>`<button class="row ep ${i==sel?'sel':''}" data-ep="${i}">${meth(e.m)}<span><b>${e.p}</b><small>${e.d}</small></span>${svg('chevron-right')}</button>`).join('')}
