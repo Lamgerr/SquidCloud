@@ -35,7 +35,7 @@ jobs:
         run: |
           set -euo pipefail
           curl -sS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Accept: application/json" \
-            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/auth/config" -o "$RUNNER_TEMP/auth.json"
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/config/auth" -o "$RUNNER_TEMP/auth.json"
           python3 - <<'PY'
           import json, os
           cfg = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "auth.json")))
@@ -43,6 +43,7 @@ jobs:
           want = [
               "https://squidcloud.vercel.app/oauth/callback",
               "https://squidcloud.vercel.app/dashboard",
+              "https://squidcloud.vercel.app/auth",
               "live.squidcloud.app://oauth/callback",
               "live.squidcloud.app://auth**",
           ]
@@ -59,7 +60,7 @@ jobs:
             -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
             -H "Content-Type: application/json" \
             --data @"$RUNNER_TEMP/patch.json" \
-            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/auth/config" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/config/auth" \
             -o "$RUNNER_TEMP/resp.json" -w "HTTP %{http_code}\n"
           python3 - <<'PY'
           import json, os, sys

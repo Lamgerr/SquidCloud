@@ -1649,7 +1649,9 @@ private fun encode(value: String): String =
 private fun nowSec(): Long = nowEpochSec()
 
 /** Offline/preview implementation: every screen renders with fixture data. */
-class FakeSquidApi : SquidApi {
+class FakeSquidApi(
+    private val config: SquidConfig = SquidConfig("https://aouqcwbdoyrccjcrhzzi.supabase.co", "")
+) : SquidApi {
     private var tickets = listOf(
         SupportTicket("t1", "Cannot unlock vault on a second device", "account", "high", "in_progress", "2026-12-26T10:00:00Z", "2026-12-27T09:00:00Z"),
         SupportTicket("t2", "Question about v4 previews", "general", "low", "open", "2026-12-27T08:00:00Z", "2026-12-27T08:00:00Z")
@@ -1679,8 +1681,17 @@ class FakeSquidApi : SquidApi {
 
     override suspend fun trackLoginSuccess(session: AuthSession) = Unit
 
-    override suspend fun startOAuth(provider: String): String =
-        "https://squidcloud.vercel.app/oauth/callback?provider=$provider"
+    override suspend fun startOAuth(provider: String): String {
+        // Demo mode still opens the REAL provider flow (PKCE + app-scheme
+        // return); the exchange itself resolves to a fake session below.
+        val verifier = base64UrlEncode(randomBytes(32))
+        SessionStore.savePkceVerifier(verifier)
+        val challenge = sha256Base64Url(verifier)
+        val base = config.supabaseUrl.ifBlank { "https://aouqcwbdoyrccjcrhzzi.supabase.co" }
+        return "$base/auth/v1/authorize?provider=$provider" +
+            "&code_challenge=$challenge&code_challenge_method=s256" +
+            "&redirect_to=${encode("live.squidcloud.app://oauth/callback")}"
+    }
 
     override suspend fun exchangeOAuthCode(code: String): AuthSession =
         AuthSession("fake-access", "fake-refresh", "fake-user", "you@example.com")
