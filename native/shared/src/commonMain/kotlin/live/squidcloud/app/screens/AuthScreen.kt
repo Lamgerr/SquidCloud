@@ -1185,7 +1185,7 @@ private fun OAuthButton(
             imageVector = icon,
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = if (provider == "discord") Modifier.width(38.dp).height(29.dp) else Modifier.size(24.dp)
+            modifier = if (provider == "discord") Modifier.width(44.dp).height(34.dp) else Modifier.size(24.dp)
         )
     }
 }

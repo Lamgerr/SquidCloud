@@ -174,53 +174,39 @@ fun SquidApp(
         // in-memory until the reset completes in AuthScreen.
         LaunchedEffect(deepLink) {
             val link = deepLink ?: return@LaunchedEffect
-            onDeepLinkHandled()
             // Web auth redirects: ?next= (stored pre-OAuth) and ?tab=signup.
             link.next?.let { viewModel.queueTab(tabForNext(it)) }
             if (link.tabSignup) startSignUp = true
             if (link.passkeyRegistered) passkeySignal++
             if (link.error != null) {
                 viewModel.setError(link.error)
+                onDeepLinkHandled()
                 return@LaunchedEffect
             }
-            try {
-                if (link.accessToken != null) {
-                    val session = api.exchangeImplicitTokens(link.accessToken, link.refreshToken.orEmpty())
-                    if (link.type == "recovery") recoverySession = session
-                    else viewModel.onSignedIn(session)
-                } else if (link.code.isNotBlank()) {
-                    val session = api.exchangeOAuthCode(link.code)
-                    if (link.type == "recovery") {
-                        recoverySession = session
-                    } else {
-                        viewModel.onSignedIn(session)
+            // Exchange in the composition scope, NOT this effect: clearing
+            // the deep link changes the effect key and would cancel the
+            // in-flight exchange mid-flight (scope left the composition).
+            scope.launch {
+                try {
+                    if (link.accessToken != null) {
+                        val session = api.exchangeImplicitTokens(link.accessToken, link.refreshToken.orEmpty())
+                        if (link.type == "recovery") recoverySession = session
+                        else viewModel.onSignedIn(session)
+                    } else if (link.code.isNotBlank()) {
+                        val session = api.exchangeOAuthCode(link.code)
+                        if (link.type == "recovery") {
+                            recoverySession = session
+                        } else {
+                            viewModel.onSignedIn(session)
+                        }
                     }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    viewModel.setError(e.message ?: "Sign-in failed. Please try again.")
+                } finally {
+                    onDeepLinkHandled()
                 }
-            } catch (e: Exception) {
-                viewModel.setError(e.message ?: "Sign-in failed. Please try again.")
-            }
-        }
-
-        // Biometric app lock (web: AppStartupBiometricCheck): when the
-        // account enabled it with require-on-startup and the timeout has
-        // expired, the shell stays behind an unlock prompt.
-        var bioUnlocked by remember { mutableStateOf(false) }
-        var bioRequired by remember { mutableStateOf(false) }
-        LaunchedEffect(state.session?.userId, state.gate) {
-            val sess = state.session
-            if (sess == null || state.gate !is AppGate.Main) {
-                bioRequired = false
-            } else if (!bioUnlocked) {
-                val settings = runCatching { api.getBiometricSettings(sess) }.getOrNull()
-                val needs = settings != null && settings.enabled && settings.requireOnStartup &&
-                    isBiometricAvailable() &&
-                    run {
-                        val last = live.squidcloud.app.screens.parseIsoMs(settings.lastAuthIso)
-                        last == null || live.squidcloud.app.data.nowEpochMs() - last >
-                            settings.timeoutMinutes * 60_000L
-                    }
-                bioRequired = needs
-                if (!needs) bioUnlocked = true
             }
         }
 
