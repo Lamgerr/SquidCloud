@@ -294,7 +294,12 @@ fun SquidApp(
                         Column(Modifier.fillMaxSize()) {
                             Box(Modifier.weight(1f)) {
                                 when (gate.tab) {
-                                    MainTab.DASHBOARD -> DashboardScreen(api, session)
+                                    MainTab.DASHBOARD -> DashboardScreen(
+                                        api = api,
+                                        session = session,
+                                        publicAppUrl = publicAppUrl,
+                                        onOpenAccount = { viewModel.selectTab(MainTab.ACCOUNT) }
+                                    )
                                     MainTab.ACCOUNT -> AccountSettingsScreen(
                                         api = api,
                                         session = session,
@@ -311,7 +316,13 @@ fun SquidApp(
                                         },
                                         passkeyRegisteredSignal = passkeySignal
                                     )
-                                    MainTab.DEVELOPER -> DeveloperApiScreen(api, session, supabaseUrl)
+                                    MainTab.DEVELOPER -> DeveloperApiScreen(
+                                        api = api,
+                                        session = session,
+                                        supabaseUrl = supabaseUrl,
+                                        onBack = { viewModel.selectTab(MainTab.DASHBOARD) },
+                                        onOpenAccount = { viewModel.selectTab(MainTab.ACCOUNT) }
+                                    )
                                     MainTab.SUPPORT -> SupportScreen(api, session)
                                 }
                             }

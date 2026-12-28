@@ -45,8 +45,34 @@ interface SquidApi {
     ): Profile
 
     // Files (PostgREST `files` / `folders`, same queries as src/lib/api.ts)
-    suspend fun listFiles(session: AuthSession, parentFolder: String?): List<FileItem>
-    suspend fun listFolders(session: AuthSession, parentFolder: String?): List<FolderItem>
+    suspend fun listFiles(session: AuthSession, parentFolder: String?, workspaceId: String? = null): List<FileItem>
+    suspend fun listFolders(session: AuthSession, parentFolder: String?, workspaceId: String? = null): List<FolderItem>
+    suspend fun listAllFolders(session: AuthSession, workspaceId: String? = null): List<FolderItem>
+
+    // Dashboard (web: Dashboard.tsx / FilesPage / TrashTab / SharedView / ManageFileRequests)
+    suspend fun listTrash(session: AuthSession, workspaceId: String? = null): List<FileItem>
+    suspend fun moveFileToTrash(session: AuthSession, fileId: String, originalFolder: String?)
+    suspend fun deleteFolder(session: AuthSession, folderId: String)
+    suspend fun restoreFromTrash(session: AuthSession, fileId: String)
+    suspend fun permanentlyDeleteFile(session: AuthSession, fileId: String)
+    suspend fun createFolder(session: AuthSession, name: String, parentFolder: String?, workspaceId: String? = null): FolderItem
+    suspend fun moveFile(session: AuthSession, fileId: String, targetFolder: String?)
+    suspend fun moveFolder(session: AuthSession, folderId: String, folderName: String, oldPath: String, targetFolder: String?)
+    suspend fun listShares(session: AuthSession): List<ShareLink>
+    suspend fun revokeFileShare(session: AuthSession, fileId: String)
+    suspend fun deleteShare(session: AuthSession, shareId: String)
+    suspend fun createFileShare(session: AuthSession, fileId: String): String
+    suspend fun createFolderShare(session: AuthSession, folderId: String): String
+    suspend fun listFileRequests(session: AuthSession): List<FileRequest>
+    suspend fun createFileRequest(session: AuthSession, title: String): FileRequest
+    suspend fun toggleFileRequest(session: AuthSession, id: String, active: Boolean)
+    suspend fun deleteFileRequest(session: AuthSession, id: String)
+    suspend fun listWorkspaces(session: AuthSession): List<Workspace>
+    suspend fun createWorkspace(session: AuthSession, name: String): Workspace
+
+    // Developer API account stats + live endpoint probes (web: DeveloperAPI.tsx)
+    suspend fun getApiUsageStats(session: AuthSession): ApiUsageStats
+    suspend fun checkApiHealth(): List<EndpointHealth>
 
     // Developer API keys (edge fn mints, PostgREST lists/deletes)
     suspend fun listApiKeys(session: AuthSession): List<ApiKey>
@@ -1286,8 +1312,13 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         return getProfile(session)
     }
 
-    override suspend fun listFiles(session: AuthSession, parentFolder: String?): List<FileItem> {
-        // Same filter shape as getFiles() in src/lib/api.ts.
+    private fun scopeFilter(session: AuthSession, workspaceId: String?): String =
+        if (workspaceId.isNullOrBlank()) "user_id=eq.${session.userId}"
+        else "workspace_id=eq.${encode(workspaceId)}"
+
+    override suspend fun listFiles(session: AuthSession, parentFolder: String?, workspaceId: String?): List<FileItem> {
+        // Same filter shape as Dashboard.fetchFiles / getFiles() in src/lib/api.ts.
+        val scope = scopeFilter(session, workspaceId)
         val parentFilter = if (parentFolder.isNullOrEmpty()) {
             "&or=(parent_folder.is.null,parent_folder.eq.)"
         } else {
@@ -1296,7 +1327,7 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         val res = call(
             HttpRequest(
                 "GET",
-                "${config.supabaseUrl}/rest/v1/files?select=*&user_id=eq.${session.userId}" +
+                "${config.supabaseUrl}/rest/v1/files?select=*&is_deleted=eq.false&$scope" +
                     "&order=created_at.desc$parentFilter",
                 headers(session)
             )
@@ -1306,18 +1337,571 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         }
     }
 
-    override suspend fun listFolders(session: AuthSession, parentFolder: String?): List<FolderItem> {
-        val parentFilter = if (parentFolder.isNullOrEmpty()) "" else "&parent_folder=eq.${encode(parentFolder)}"
+    override suspend fun listFolders(session: AuthSession, parentFolder: String?, workspaceId: String?): List<FolderItem> {
+        val scope = scopeFilter(session, workspaceId)
+        val parentFilter = if (parentFolder.isNullOrEmpty()) {
+            "&or=(parent_folder.is.null,parent_folder.eq.)"
+        } else {
+            "&parent_folder=eq.${encode(parentFolder)}"
+        }
         val res = call(
             HttpRequest(
                 "GET",
-                "${config.supabaseUrl}/rest/v1/folders?select=*&user_id=eq.${session.userId}" +
+                "${config.supabaseUrl}/rest/v1/folders?select=*&$scope" +
                     "&order=created_at.desc$parentFilter",
                 headers(session)
             )
         )
         return json.parseToJsonElement(res.body).jsonArray.mapNotNull { el ->
             runCatching { el.jsonObject.toFolder() }.getOrNull()
+        }
+    }
+
+    override suspend fun listAllFolders(session: AuthSession, workspaceId: String?): List<FolderItem> {
+        // Flat folder list for the Move-to sheet (MoveToFolderDialog).
+        val scope = scopeFilter(session, workspaceId)
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/folders?select=*&$scope&order=name.asc",
+                headers(session)
+            )
+        )
+        return runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrDefault(emptyList()).mapNotNull { el ->
+            runCatching { el.jsonObject.toFolder() }.getOrNull()
+        }
+    }
+
+    // -- Dashboard ---------------------------------------------------------
+
+    override suspend fun listTrash(session: AuthSession, workspaceId: String?): List<FileItem> {
+        // TrashTab: files where is_deleted=true, scoped to workspace or user.
+        val scope = scopeFilter(session, workspaceId)
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/files?select=*&is_deleted=eq.true&$scope" +
+                    "&order=deleted_at.desc",
+                headers(session)
+            )
+        )
+        return json.parseToJsonElement(res.body).jsonArray.mapNotNull { el ->
+            runCatching { el.jsonObject.toFile() }.getOrNull()
+        }
+    }
+
+    override suspend fun moveFileToTrash(session: AuthSession, fileId: String, originalFolder: String?) {
+        val body = buildJsonObject { put("file_uuid", fileId) }.toString()
+        try {
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/rest/v1/rpc/move_to_trash_secure",
+                    headers(session, jsonBody = true), body
+                )
+            )
+        } catch (e: Exception) {
+            // Dashboard.handleFileDelete fallback when the RPC is unavailable.
+            val fallback = buildJsonObject {
+                put("is_deleted", true)
+                put("deleted_at", nowIsoUtc())
+                if (originalFolder.isNullOrEmpty()) put("original_parent_folder", JsonNull)
+                else put("original_parent_folder", originalFolder)
+            }.toString()
+            call(
+                HttpRequest(
+                    "PATCH", "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(fileId)}",
+                    headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), fallback
+                )
+            )
+        }
+    }
+
+    override suspend fun deleteFolder(session: AuthSession, folderId: String) {
+        val body = buildJsonObject { put("folder_uuid", folderId) }.toString()
+        call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/delete_folder_secure",
+                headers(session, jsonBody = true), body
+            )
+        )
+    }
+
+    override suspend fun restoreFromTrash(session: AuthSession, fileId: String) {
+        val body = buildJsonObject { put("file_uuid", fileId) }.toString()
+        call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/restore_from_trash",
+                headers(session, jsonBody = true), body
+            )
+        )
+    }
+
+    override suspend fun permanentlyDeleteFile(session: AuthSession, fileId: String) {
+        val body = buildJsonObject { put("file_uuid", fileId) }.toString()
+        try {
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/rest/v1/rpc/permanently_delete_file",
+                    headers(session, jsonBody = true), body
+                )
+            )
+        } catch (e: Exception) {
+            // TrashTab.permanentDelete fallback: direct row delete.
+            call(
+                HttpRequest(
+                    "DELETE", "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(fileId)}",
+                    headers(session)
+                )
+            )
+        }
+    }
+
+    override suspend fun createFolder(
+        session: AuthSession,
+        name: String,
+        parentFolder: String?,
+        workspaceId: String?
+    ): FolderItem {
+        val body = buildJsonObject {
+            put("p_name", name)
+            put("p_parent_folder", parentFolder.orEmpty())
+            if (workspaceId.isNullOrBlank()) put("p_workspace_id", JsonNull)
+            else put("p_workspace_id", workspaceId)
+            put("p_storage_provider_id", JsonNull)
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/create_folder_secure",
+                headers(session, jsonBody = true), body
+            )
+        )
+        val root = runCatching { json.parseToJsonElement(res.body) }.getOrNull()
+        val obj = (root as? JsonObject) ?: (root as? JsonArray)?.firstOrNull()?.jsonObject
+        val folder = runCatching { obj?.toFolder() }.getOrNull()
+        val folderName = folder?.name?.ifBlank { name } ?: name
+        val path = folder?.path?.takeIf { it.isNotBlank() }
+            ?: listOf(parentFolder.orEmpty(), name).filter { it.isNotBlank() }.joinToString("/")
+        return FolderItem(
+            id = folder?.id.orEmpty(),
+            name = folderName,
+            parentFolder = parentFolder,
+            createdAt = folder?.createdAt.orEmpty(),
+            path = path
+        )
+    }
+
+    override suspend fun moveFile(session: AuthSession, fileId: String, targetFolder: String?) {
+        val body = buildJsonObject {
+            if (targetFolder.isNullOrEmpty()) put("parent_folder", JsonNull)
+            else put("parent_folder", targetFolder)
+        }.toString()
+        call(
+            HttpRequest(
+                "PATCH", "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(fileId)}",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), body
+            )
+        )
+    }
+
+    override suspend fun moveFolder(
+        session: AuthSession,
+        folderId: String,
+        folderName: String,
+        oldPath: String,
+        targetFolder: String?
+    ) {
+        val newPath = if (targetFolder.isNullOrEmpty()) folderName else "$targetFolder/$folderName"
+        val body = buildJsonObject {
+            if (targetFolder.isNullOrEmpty()) put("parent_folder", JsonNull)
+            else put("parent_folder", targetFolder)
+            put("path", newPath)
+        }.toString()
+        call(
+            HttpRequest(
+                "PATCH", "${config.supabaseUrl}/rest/v1/folders?id=eq.${encode(folderId)}",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), body
+            )
+        )
+        if (oldPath.isNotBlank()) {
+            // Re-point descendant folder paths (MoveToFolderDialog).
+            val res = runCatching {
+                call(
+                    HttpRequest(
+                        "GET",
+                        "${config.supabaseUrl}/rest/v1/folders?select=id,path&user_id=eq.${session.userId}",
+                        headers(session)
+                    )
+                )
+            }.getOrNull() ?: return
+            val rows = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrDefault(emptyList())
+            rows.forEach { el ->
+                val o = runCatching { el.jsonObject }.getOrNull() ?: return@forEach
+                val id = o.str("id")
+                val path = o.str("path")
+                if (id.isNotBlank() && id != folderId && path.startsWith("$oldPath/")) {
+                    val rel = path.removePrefix(oldPath)
+                    val patch = buildJsonObject { put("path", "$newPath$rel") }.toString()
+                    runCatching {
+                        call(
+                            HttpRequest(
+                                "PATCH", "${config.supabaseUrl}/rest/v1/folders?id=eq.${encode(id)}",
+                                headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), patch
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    override suspend fun listShares(session: AuthSession): List<ShareLink> {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/shares?select=id,share_id,file_id,folder_id,created_at,expires_at,is_active,share_views,download_count" +
+                    "&user_id=eq.${session.userId}&order=created_at.desc",
+                headers(session)
+            )
+        )
+        val rows = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrDefault(emptyList())
+        val fileNames = mutableMapOf<String, Pair<String, Long>>()
+        runCatching {
+            val filesRes = call(
+                HttpRequest(
+                    "GET",
+                    "${config.supabaseUrl}/rest/v1/files?select=id,name,size&user_id=eq.${session.userId}",
+                    headers(session)
+                )
+            )
+            json.parseToJsonElement(filesRes.body).jsonArray.forEach { el ->
+                val o = el.jsonObject
+                val id = o.str("id")
+                if (id.isNotBlank()) fileNames[id] = o.str("name") to (o.prim("size")?.contentOrNull?.toLongOrNull() ?: 0L)
+            }
+        }
+        val folderNames = mutableMapOf<String, String>()
+        runCatching {
+            val foldersRes = call(
+                HttpRequest(
+                    "GET",
+                    "${config.supabaseUrl}/rest/v1/folders?select=id,name&user_id=eq.${session.userId}",
+                    headers(session)
+                )
+            )
+            json.parseToJsonElement(foldersRes.body).jsonArray.forEach { el ->
+                val o = el.jsonObject
+                val id = o.str("id")
+                if (id.isNotBlank()) folderNames[id] = o.str("name")
+            }
+        }
+        return rows.mapNotNull { el ->
+            runCatching {
+                val o = el.jsonObject
+                val fileId = o.strOrNull("file_id")
+                val folderId = o.strOrNull("folder_id")
+                when {
+                    folderId != null -> ShareLink(
+                        id = o.str("id"),
+                        shareId = o.strOrNull("share_id"),
+                        fileId = null,
+                        folderId = folderId,
+                        name = folderNames[folderId] ?: "Unnamed folder",
+                        kind = "folder",
+                        createdAt = o.strOrNull("created_at"),
+                        expiresAt = o.strOrNull("expires_at"),
+                        active = o.prim("is_active")?.contentOrNull?.toBooleanStrictOrNull() ?: true,
+                        views = o.prim("share_views")?.contentOrNull?.toIntOrNull() ?: 0,
+                        downloads = o.prim("download_count")?.contentOrNull?.toIntOrNull() ?: 0,
+                        sizeBytes = 0L
+                    )
+                    fileId != null -> {
+                        val info = fileNames[fileId]
+                        ShareLink(
+                            id = o.str("id"),
+                            shareId = o.strOrNull("share_id"),
+                            fileId = fileId,
+                            folderId = null,
+                            name = info?.first ?: "File",
+                            kind = "file",
+                            createdAt = o.strOrNull("created_at"),
+                            expiresAt = o.strOrNull("expires_at"),
+                            active = o.prim("is_active")?.contentOrNull?.toBooleanStrictOrNull() ?: true,
+                            views = o.prim("share_views")?.contentOrNull?.toIntOrNull() ?: 0,
+                            downloads = o.prim("download_count")?.contentOrNull?.toIntOrNull() ?: 0,
+                            sizeBytes = info?.second ?: 0L
+                        )
+                    }
+                    else -> null
+                }
+            }.getOrNull()
+        }
+    }
+
+    override suspend fun revokeFileShare(session: AuthSession, fileId: String) {
+        val body = buildJsonObject { put("file_id_param", fileId) }.toString()
+        call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/revoke_file_share",
+                headers(session, jsonBody = true), body
+            )
+        )
+        runCatching {
+            val patch = buildJsonObject { put("shared", false) }.toString()
+            call(
+                HttpRequest(
+                    "PATCH", "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(fileId)}",
+                    headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), patch
+                )
+            )
+        }
+    }
+
+    override suspend fun deleteShare(session: AuthSession, shareId: String) {
+        // SharedView.stopSharing: folder shares are removed from `shares`.
+        call(
+            HttpRequest(
+                "DELETE", "${config.supabaseUrl}/rest/v1/shares?share_id=eq.${encode(shareId)}",
+                headers(session)
+            )
+        )
+    }
+
+    override suspend fun createFileShare(session: AuthSession, fileId: String): String {
+        val body = buildJsonObject {
+            put("file_id_param", fileId)
+            put("shared_encryption_key_param", JsonNull)
+            put("share_secret_hash_param", JsonNull)
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/create_file_share",
+                headers(session, jsonBody = true), body
+            )
+        )
+        val root = json.parseToJsonElement(res.body)
+        val obj = (root as? JsonArray)?.firstOrNull()?.jsonObject ?: root.jsonObject
+        val shareId = obj.strOrNull("share_id")
+            ?: throw SquidApiException("The server did not return a share link.")
+        runCatching {
+            val patch = buildJsonObject { put("shared", true) }.toString()
+            call(
+                HttpRequest(
+                    "PATCH", "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(fileId)}",
+                    headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), patch
+                )
+            )
+        }
+        return shareId
+    }
+
+    override suspend fun createFolderShare(session: AuthSession, folderId: String): String {
+        val body = buildJsonObject {
+            put("folder_id_param", folderId)
+            put("shared_encryption_key_param", JsonNull)
+            put("share_secret_hash_param", JsonNull)
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/create_folder_share",
+                headers(session, jsonBody = true), body
+            )
+        )
+        val root = json.parseToJsonElement(res.body)
+        val obj = (root as? JsonArray)?.firstOrNull()?.jsonObject ?: root.jsonObject
+        return obj.strOrNull("share_id")
+            ?: throw SquidApiException("The server did not return a share link.")
+    }
+
+    override suspend fun listFileRequests(session: AuthSession): List<FileRequest> {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/file_requests?select=*&user_id=eq.${session.userId}" +
+                    "&order=created_at.desc",
+                headers(session)
+            )
+        )
+        return runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrDefault(emptyList()).mapNotNull { el ->
+            runCatching { el.jsonObject.toFileRequest() }.getOrNull()
+        }
+    }
+
+    override suspend fun createFileRequest(session: AuthSession, title: String): FileRequest {
+        val body = buildJsonObject {
+            put("p_user_id", session.userId)
+            put("p_title", title)
+            put("p_description", "")
+            put("p_folder_path", "")
+            put("p_max_files", 10)
+            put("p_max_size_per_file", 104857600L)
+            put("p_allowed_types", JsonNull)
+            put("p_expires_at", JsonNull)
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/create_file_request",
+                headers(session, jsonBody = true), body
+            )
+        )
+        val root = json.parseToJsonElement(res.body)
+        val obj = (root as? JsonObject) ?: (root as? JsonArray)?.firstOrNull()?.jsonObject ?: JsonObject(emptyMap())
+        val id = obj.str("id")
+        return FileRequest(
+            id = id,
+            title = obj.str("title").ifBlank { title },
+            slug = obj.str("slug"),
+            isActive = true
+        ).takeIf { id.isNotBlank() } ?: run {
+            // Fall back to the list so the screen still shows the created row.
+            listFileRequests(session).firstOrNull { it.slug == obj.str("slug") }
+                ?: FileRequest(id = "", title = title, slug = obj.str("slug"), isActive = true)
+        }
+    }
+
+    override suspend fun toggleFileRequest(session: AuthSession, id: String, active: Boolean) {
+        val body = buildJsonObject { put("is_active", active) }.toString()
+        call(
+            HttpRequest(
+                "PATCH", "${config.supabaseUrl}/rest/v1/file_requests?id=eq.${encode(id)}",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), body
+            )
+        )
+    }
+
+    override suspend fun deleteFileRequest(session: AuthSession, id: String) {
+        call(
+            HttpRequest(
+                "DELETE", "${config.supabaseUrl}/rest/v1/file_requests?id=eq.${encode(id)}",
+                headers(session)
+            )
+        )
+    }
+
+    override suspend fun listWorkspaces(session: AuthSession): List<Workspace> {
+        // Dashboard.fetchWorkspaces: default RPC first, then list.
+        runCatching {
+            val body = buildJsonObject { put("p_user_id", session.userId) }.toString()
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/rest/v1/rpc/get_or_create_default_workspace",
+                    headers(session, jsonBody = true), body
+                )
+            )
+        }
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/workspaces?select=id,name,is_default" +
+                    "&order=is_default.desc,created_at.asc",
+                headers(session)
+            )
+        )
+        return runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrDefault(emptyList()).mapNotNull { el ->
+            runCatching {
+                val o = el.jsonObject
+                Workspace(
+                    id = o.str("id"),
+                    name = o.str("name").ifBlank { "Personal" },
+                    isDefault = o.boolOrFalse("is_default")
+                )
+            }.getOrNull()
+        }
+    }
+
+    override suspend fun createWorkspace(session: AuthSession, name: String): Workspace {
+        val body = buildJsonObject {
+            put("user_id", session.userId)
+            put("name", name)
+            put("is_default", false)
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/workspaces",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=representation"), body
+            )
+        )
+        val root = json.parseToJsonElement(res.body)
+        val obj = (root as? JsonArray)?.firstOrNull()?.jsonObject ?: root.jsonObject
+        return Workspace(
+            id = obj.str("id"),
+            name = obj.str("name").ifBlank { name },
+            isDefault = obj.boolOrFalse("is_default")
+        )
+    }
+
+    // -- Developer API -----------------------------------------------------
+
+    override suspend fun getApiUsageStats(session: AuthSession): ApiUsageStats {
+        val today = isoDateDaysAgo(0)
+        val monthPrefix = today.take(7)
+        val since = isoDateDaysAgo(31)
+        val logsBody = runCatching {
+            call(
+                HttpRequest(
+                    "GET",
+                    "${config.supabaseUrl}/rest/v1/api_request_logs?select=id,created_at&user_id=eq.${session.userId}" +
+                        "&created_at=gte.${encode(since + "T00:00:00Z")}&order=created_at.desc",
+                    headers(session)
+                )
+            ).body
+        }.getOrNull()
+        val rows = runCatching { json.parseToJsonElement(logsBody ?: "[]").jsonArray }.getOrDefault(emptyList())
+        val byDate = HashMap<String, Int>()
+        rows.forEach { el ->
+            val date = runCatching { el.jsonObject.str("created_at").take(10) }.getOrDefault("")
+            if (date.isNotBlank()) byDate[date] = (byDate[date] ?: 0) + 1
+        }
+        val days = (6 downTo 0).map { byDate[isoDateDaysAgo(it)] ?: 0 }
+        val credits = runCatching {
+            val res = call(
+                HttpRequest(
+                    "GET",
+                    "${config.supabaseUrl}/rest/v1/api_credits?select=credits_remaining,daily_limit&user_id=eq.${session.userId}",
+                    headers(session)
+                )
+            )
+            val root = json.parseToJsonElement(res.body)
+            val obj = (root as? JsonArray)?.firstOrNull()?.jsonObject ?: return@runCatching null
+            (obj.prim("credits_remaining")?.contentOrNull?.toIntOrNull()) to
+                (obj.prim("daily_limit")?.contentOrNull?.toIntOrNull())
+        }.getOrNull()
+        return ApiUsageStats(
+            requestsMonth = byDate.filterKeys { it.startsWith(monthPrefix) }.values.sum(),
+            requestsToday = byDate[today] ?: 0,
+            last7Days = days,
+            creditsRemaining = credits?.first,
+            dailyLimit = credits?.second
+        )
+    }
+
+    override suspend fun checkApiHealth(): List<EndpointHealth> {
+        // Same probes as DeveloperAPI.tsx checkEndpointStatus: 200/401 = online.
+        val targets = listOf(
+            Triple("API gateway", "HEAD", "/files"),
+            Triple("Storage", "HEAD", "/storage"),
+            Triple("Edge functions", "GET", "/health"),
+            Triple("Authentication", "GET", "/user")
+        )
+        return targets.map { (label, method, path) ->
+            val started = nowEpochMs()
+            val online = runCatching {
+                val res = HttpTransport.execute(
+                    HttpRequest(
+                        method,
+                        "https://aouqcwbdoyrccjcrhzzi.supabase.co/functions/v1/cloudbliss-api$path",
+                        mapOf("X-SquidCloud-Key" to "status-check")
+                    )
+                )
+                res.statusCode == 200 || res.statusCode == 401
+            }.getOrDefault(false)
+            val latency = (nowEpochMs() - started).toInt()
+            EndpointHealth(
+                label = label,
+                path = path,
+                method = method,
+                online = online,
+                latencyMs = if (online) latency else null
+            )
         }
     }
 
@@ -1474,13 +2058,29 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         parentFolder = strOrNull("parent_folder"),
         encrypted = boolOrFalse("encrypted"),
         shared = boolOrFalse("shared"),
-        isFolder = boolOrFalse("is_folder")
+        isFolder = boolOrFalse("is_folder"),
+        deletedAt = strOrNull("deleted_at"),
+        originalParentFolder = strOrNull("original_parent_folder")
     )
 
     private fun JsonObject.toFolder(): FolderItem = FolderItem(
         id = str("id"),
         name = str("name"),
         parentFolder = strOrNull("parent_folder"),
+        createdAt = str("created_at"),
+        path = str("path")
+    )
+
+    private fun JsonObject.toFileRequest(): FileRequest = FileRequest(
+        id = str("id"),
+        title = str("title"),
+        description = str("description"),
+        slug = str("slug"),
+        folderPath = str("folder_path"),
+        maxFiles = prim("max_files")?.contentOrNull?.toIntOrNull() ?: 0,
+        maxSizePerFile = prim("max_size_per_file")?.contentOrNull?.toLongOrNull() ?: 0L,
+        expiresAt = strOrNull("expires_at"),
+        isActive = prim("is_active")?.contentOrNull?.toBooleanStrictOrNull() ?: true,
         createdAt = str("created_at")
     )
 }
@@ -1648,6 +2248,24 @@ private fun encode(value: String): String =
 
 private fun nowSec(): Long = nowEpochSec()
 
+private fun pad2(v: Int): String = if (v < 10) "0$v" else "$v"
+
+/** UTC calendar date (`yyyy-MM-dd`) for N days ago (web uses toISOString().slice(0,10)). */
+private fun isoDateDaysAgo(daysAgo: Int): String {
+    val daysSinceEpoch = nowEpochMs() / 86_400_000L - daysAgo
+    val z = daysSinceEpoch + 719468L
+    val era = (if (z >= 0) z else z - 146096L) / 146097L
+    val doe = z - era * 146097L
+    val yoe = (doe - doe / 1460L + doe / 36524L - doe / 146096L) / 365L
+    val y = yoe + era * 400L
+    val doy = doe - (365L * yoe + yoe / 4L - yoe / 100L)
+    val mp = (5L * doy + 2L) / 153L
+    val d = doy - (153L * mp + 2L) / 5L + 1L
+    val m = (mp + if (mp < 10L) 3L else -9L).toInt()
+    val yy = y + if (m <= 2) 1L else 0L
+    return "$yy-${pad2(m)}-${pad2(d.toInt())}"
+}
+
 /** Offline/preview implementation: every screen renders with fixture data. */
 class FakeSquidApi(
     private val config: SquidConfig = SquidConfig("https://aouqcwbdoyrccjcrhzzi.supabase.co", "")
@@ -1780,15 +2398,93 @@ class FakeSquidApi(
     override suspend fun completeOnboarding(session: AuthSession, username: String, workspaceName: String, photoBytes: ByteArray?): Profile =
         Profile(session.userId, session.email, username = username.ifBlank { "ada" })
 
-    override suspend fun listFiles(session: AuthSession, parentFolder: String?): List<FileItem> = listOf(
+    override suspend fun listFiles(session: AuthSession, parentFolder: String?, workspaceId: String?): List<FileItem> = if (parentFolder.isNullOrEmpty()) listOf(
         FileItem("f1", "field-notes.md", "text/markdown", 12_480, "2026-12-27T09:12:00Z", encrypted = true),
         FileItem("f2", "studio-archive.zip", "application/zip", 84_000_000, "2026-12-25T18:40:00Z", encrypted = true),
         FileItem("f3", "harbor-light.png", "image/png", 2_400_000, "2026-12-24T07:03:00Z", shared = true)
+    ) else listOf(
+        FileItem("f4", "moodboard.png", "image/png", 2_400_000, "2026-12-22T10:00:00Z", encrypted = true)
     )
 
-    override suspend fun listFolders(session: AuthSession, parentFolder: String?): List<FolderItem> = listOf(
-        FolderItem("d1", "Personal", createdAt = "2026-12-20T00:00:00Z"),
-        FolderItem("d2", "Client work", createdAt = "2026-12-21T00:00:00Z")
+    override suspend fun listFolders(session: AuthSession, parentFolder: String?, workspaceId: String?): List<FolderItem> = if (parentFolder.isNullOrEmpty()) listOf(
+        FolderItem("d1", "Personal", createdAt = "2026-12-20T00:00:00Z", path = "Personal"),
+        FolderItem("d2", "Client work", createdAt = "2026-12-21T00:00:00Z", path = "Client work")
+    ) else emptyList()
+
+    override suspend fun listAllFolders(session: AuthSession, workspaceId: String?): List<FolderItem> = listOf(
+        FolderItem("d1", "Personal", createdAt = "2026-12-20T00:00:00Z", path = "Personal"),
+        FolderItem("d2", "Client work", createdAt = "2026-12-21T00:00:00Z", path = "Client work"),
+        FolderItem("d3", "Invoices", parentFolder = "Client work", createdAt = "2026-12-21T00:00:00Z", path = "Client work/Invoices")
+    )
+
+    override suspend fun listTrash(session: AuthSession, workspaceId: String?): List<FileItem> = listOf(
+        FileItem("t1", "old-backup.zip", "application/zip", 14_000_000, "2026-12-18T08:00:00Z",
+            deletedAt = "2026-12-26T12:00:00Z", originalParentFolder = null)
+    )
+
+    override suspend fun moveFileToTrash(session: AuthSession, fileId: String, originalFolder: String?) = Unit
+
+    override suspend fun deleteFolder(session: AuthSession, folderId: String) = Unit
+
+    override suspend fun restoreFromTrash(session: AuthSession, fileId: String) = Unit
+
+    override suspend fun permanentlyDeleteFile(session: AuthSession, fileId: String) = Unit
+
+    override suspend fun createFolder(session: AuthSession, name: String, parentFolder: String?, workspaceId: String?): FolderItem =
+        FolderItem("d_new", name, parentFolder, path = listOf(parentFolder.orEmpty(), name).filter { it.isNotBlank() }.joinToString("/"))
+
+    override suspend fun moveFile(session: AuthSession, fileId: String, targetFolder: String?) = Unit
+
+    override suspend fun moveFolder(session: AuthSession, folderId: String, folderName: String, oldPath: String, targetFolder: String?) = Unit
+
+    override suspend fun listShares(session: AuthSession): List<ShareLink> = listOf(
+        ShareLink("s1", "fakeShare1", fileId = "f3", folderId = null, name = "harbor-light.png",
+            kind = "file", createdAt = "2026-12-24T09:00:00Z", views = 12, downloads = 3, sizeBytes = 2_400_000),
+        ShareLink("s2", "fakeShare2", fileId = null, folderId = "d2", name = "Client work",
+            kind = "folder", createdAt = "2026-12-21T09:00:00Z", views = 4, downloads = 0)
+    )
+
+    override suspend fun revokeFileShare(session: AuthSession, fileId: String) = Unit
+
+    override suspend fun deleteShare(session: AuthSession, shareId: String) = Unit
+
+    override suspend fun createFileShare(session: AuthSession, fileId: String): String = "fakeShare_$fileId"
+
+    override suspend fun createFolderShare(session: AuthSession, folderId: String): String = "fakeFolderShare_$folderId"
+
+    override suspend fun listFileRequests(session: AuthSession): List<FileRequest> = listOf(
+        FileRequest("fr1", "Client uploads", description = "", slug = "client-uploads-3f2a1b7c",
+            folderPath = "", maxFiles = 10, maxSizePerFile = 104_857_600L, isActive = true,
+            createdAt = "2026-12-22T10:00:00Z")
+    )
+
+    override suspend fun createFileRequest(session: AuthSession, title: String): FileRequest =
+        FileRequest("fr_new", title, slug = "request-3f2a1b7c", isActive = true)
+
+    override suspend fun toggleFileRequest(session: AuthSession, id: String, active: Boolean) = Unit
+
+    override suspend fun deleteFileRequest(session: AuthSession, id: String) = Unit
+
+    override suspend fun listWorkspaces(session: AuthSession): List<Workspace> = listOf(
+        Workspace("w1", "Personal", isDefault = true),
+        Workspace("w2", "Studio")
+    )
+
+    override suspend fun createWorkspace(session: AuthSession, name: String): Workspace = Workspace("w_new", name)
+
+    override suspend fun getApiUsageStats(session: AuthSession): ApiUsageStats = ApiUsageStats(
+        requestsMonth = 12_480,
+        requestsToday = 42,
+        last7Days = listOf(42, 58, 51, 74, 66, 88, 72),
+        creditsRemaining = 958,
+        dailyLimit = 1_000
+    )
+
+    override suspend fun checkApiHealth(): List<EndpointHealth> = listOf(
+        EndpointHealth("API gateway", "/files", "HEAD", online = true, latencyMs = 38),
+        EndpointHealth("Storage", "/storage", "HEAD", online = true, latencyMs = 24),
+        EndpointHealth("Edge functions", "/health", "GET", online = true, latencyMs = 31),
+        EndpointHealth("Authentication", "/user", "GET", online = true, latencyMs = 19)
     )
 
     override suspend fun listApiKeys(session: AuthSession): List<ApiKey> = listOf(

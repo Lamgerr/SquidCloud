@@ -65,7 +65,8 @@ data class Profile(
 
 data class Workspace(
     val id: String,
-    val name: String
+    val name: String,
+    val isDefault: Boolean = false
 )
 
 data class FileItem(
@@ -77,14 +78,65 @@ data class FileItem(
     val parentFolder: String? = null,
     val encrypted: Boolean = false,
     val shared: Boolean = false,
-    val isFolder: Boolean = false
+    val isFolder: Boolean = false,
+    val deletedAt: String? = null,
+    val originalParentFolder: String? = null
 )
 
 data class FolderItem(
     val id: String,
     val name: String,
     val parentFolder: String? = null,
+    val createdAt: String = "",
+    val path: String = ""
+)
+
+/** One public share link (web: SharedView rows from the `shares` table). */
+data class ShareLink(
+    val id: String,
+    val shareId: String?,
+    val fileId: String?,
+    val folderId: String?,
+    val name: String,
+    val kind: String = "file",
+    val createdAt: String? = null,
+    val expiresAt: String? = null,
+    val active: Boolean = true,
+    val views: Int = 0,
+    val downloads: Int = 0,
+    val sizeBytes: Long = 0
+)
+
+/** One public file-request link (web: ManageFileRequests). */
+data class FileRequest(
+    val id: String,
+    val title: String,
+    val description: String = "",
+    val slug: String = "",
+    val folderPath: String = "",
+    val maxFiles: Int = 0,
+    val maxSizePerFile: Long = 0,
+    val expiresAt: String? = null,
+    val isActive: Boolean = true,
     val createdAt: String = ""
+)
+
+/** Developer API account usage (web: api_request_logs / api_credits). */
+data class ApiUsageStats(
+    val requestsMonth: Int = 0,
+    val requestsToday: Int = 0,
+    val last7Days: List<Int> = List(7) { 0 },
+    val creditsRemaining: Int? = null,
+    val dailyLimit: Int? = null
+)
+
+/** Result of a live HEAD/GET probe against cloudbliss-api (web: checkEndpointStatus). */
+data class EndpointHealth(
+    val label: String,
+    val path: String,
+    val method: String = "GET",
+    val online: Boolean = false,
+    val latencyMs: Int? = null
 )
 
 data class ApiKey(

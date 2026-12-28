@@ -111,6 +111,12 @@ actual fun openUrl(url: String) {
     runCatching { context.startActivity(intent) }
 }
 
+actual fun copyToClipboard(text: String) {
+    val context = AndroidHost.context ?: return
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+    cm.setPrimaryClip(android.content.ClipData.newPlainText("SquidCloud", text))
+}
+
 actual object SessionStore {
     private const val PREFS = "squidcloud-session"
     private const val KEY_ACCESS = "access_token"

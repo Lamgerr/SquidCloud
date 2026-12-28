@@ -257,6 +257,9 @@ expect suspend fun authenticateBiometric(): Boolean
 /** Opens [url] in the system browser (OAuth authorize, support links). */
 expect fun openUrl(url: String)
 
+/** Copies text into the system clipboard (share links, API keys, base URL). */
+expect fun copyToClipboard(text: String)
+
 /** Wall-clock seconds — session expiry without a time library. */
 expect fun nowEpochSec(): Long
 

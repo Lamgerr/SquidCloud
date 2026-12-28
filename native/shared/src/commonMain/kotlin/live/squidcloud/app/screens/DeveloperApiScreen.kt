@@ -1,20 +1,29 @@
 package live.squidcloud.app.screens
 
-import androidx.compose.ui.unit.sp
-
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -25,275 +34,656 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
-import live.squidcloud.app.components.HairlineRow
-import live.squidcloud.app.components.MonoLabel
-import live.squidcloud.app.components.ScreenHead
-import live.squidcloud.app.components.SquidButton
-import live.squidcloud.app.components.SquidField
 import live.squidcloud.app.components.Text
+import live.squidcloud.app.components.icons.ActivityIcon
+import live.squidcloud.app.components.icons.BookOpenIcon
+import live.squidcloud.app.components.icons.ChevronLeftIcon
+import live.squidcloud.app.components.icons.CodeIcon
+import live.squidcloud.app.components.icons.HardDriveIcon
+import live.squidcloud.app.components.icons.KeyRoundIcon
+import live.squidcloud.app.components.icons.LockKeyholeIcon
+import live.squidcloud.app.components.icons.ShieldCheckIcon
 import live.squidcloud.app.data.ApiKey
+import live.squidcloud.app.data.ApiUsageStats
 import live.squidcloud.app.data.AuthSession
+import live.squidcloud.app.data.EndpointHealth
 import live.squidcloud.app.data.SquidApi
-import live.squidcloud.app.theme.LocalSquidPalette
-import live.squidcloud.app.theme.SquidColor
-import live.squidcloud.app.theme.SquidType
+import live.squidcloud.app.data.authFontFamily
+import live.squidcloud.app.data.copyToClipboard
+import live.squidcloud.app.data.prefersReducedMotion
 
-private val DEV_TABS = listOf("Overview", "Keys", "Playground", "Status", "Docs")
+private enum class DevPage { Home, Keys, Status, Docs }
+
+private data class DocEndpoint(
+    val method: String,
+    val path: String,
+    val description: String
+)
+
+/** Endpoint list from src/components/DeveloperAPIMobile.tsx (cloudbliss-api v4). */
+private val DOC_ENDPOINTS = listOf(
+    DocEndpoint("POST", "/upload", "Initialize upload — get signed B2 URLs + raw encryption key (save it, shown once). Server picks chunk_size: 512KB/1MB/2MB"),
+    DocEndpoint("POST", "/upload/complete", "Complete upload — server verifies chunks, re-encrypts them (RES54 v2, AES-256-GCM) and registers the file"),
+    DocEndpoint("GET", "/download/:id", "Download decrypted file. Add ?signed=true for B2 URLs + raw key to decrypt client-side (RES54 v2)"),
+    DocEndpoint("GET", "/files", "List all files and folders"),
+    DocEndpoint("GET", "/files/:id/metadata", "Get file metadata and encryption info"),
+    DocEndpoint("GET", "/files/:id/download", "Download decrypted file (legacy)"),
+    DocEndpoint("POST", "/files/upload/init", "Legacy: Initialize chunked upload — get signed B2 URLs"),
+    DocEndpoint("POST", "/files/upload/complete", "Legacy: Complete upload and register file"),
+    DocEndpoint("DELETE", "/files/:id", "Soft delete a file (trash)"),
+    DocEndpoint("POST", "/stream/init", "Get short-lived streaming session token (120s)"),
+    DocEndpoint("GET", "/stream", "Stream encrypted file (Range proxy, server-side decrypt)"),
+    DocEndpoint("GET", "/search", "Search files by name, type, or metadata"),
+    DocEndpoint("GET", "/user", "Get profile with credit balance and storage usage (alias /whoami)"),
+    DocEndpoint("GET", "/keys", "List your API keys"),
+    DocEndpoint("GET", "/storage", "Get storage usage and quota"),
+    DocEndpoint("GET", "/health", "Health check (no auth required)")
+)
 
 /**
- * Native Developer API (web: src/pages/DeveloperAPI.tsx, same five tabs).
- * Keys are minted by the `api-key-management` Edge Function and listed /
- * revoked over PostgREST — identical calls to the web page. The playground
- * and status panes list the live endpoints; request tracing stays on the
- * web for v1.
+ * Developer API rebuilt from mobile references/sqc-developerapi.html
+ * (home / keys / status / docs, Playground removed) and wired to the same
+ * backend as src/components/DeveloperAPIMobile.tsx + ApiKeyManagement.tsx:
+ * api-key-management for minting, PostgREST api_keys for listing/deleting,
+ * api_request_logs/api_credits for usage, and live cloudbliss-api probes.
  */
 @Composable
 fun DeveloperApiScreen(
     api: SquidApi,
     session: AuthSession,
     supabaseUrl: String,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit = {},
+    onOpenAccount: () -> Unit = {}
 ) {
-    val palette = LocalSquidPalette.current
     val scope = rememberCoroutineScope()
-    var tab by remember { mutableStateOf(0) }
-    var keys by remember { mutableStateOf<List<ApiKey>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var newKeyName by remember { mutableStateOf("") }
-    var mintedSecret by remember { mutableStateOf<String?>(null) }
-    var creating by remember { mutableStateOf(false) }
+    val reduced = remember { live.squidcloud.app.data.prefersReducedMotion() }
+    val font = remember { authFontFamily() }
+    val baseUrl = remember(supabaseUrl) {
+        supabaseUrl.trimEnd('/').ifBlank { "https://aouqcwbdoyrccjcrhzzi.supabase.co" } +
+            "/functions/v1/cloudbliss-api"
+    }
 
-    fun reload() {
+    val toast = remember { V6ToastState() }
+    val sheet = remember { V6SheetController(scope, toast, reduced) }
+
+    var page by remember { mutableStateOf(DevPage.Home) }
+    var opened by remember { mutableStateOf(false) }
+    val openAnim = remember { Animatable(0f) }
+    val openAlpha = remember { Animatable(0f) }
+
+    var keys by remember { mutableStateOf<List<ApiKey>>(emptyList()) }
+    var usage by remember { mutableStateOf(ApiUsageStats()) }
+    var keysLoading by remember { mutableStateOf(true) }
+    var usageLoading by remember { mutableStateOf(true) }
+
+    var health by remember { mutableStateOf<List<EndpointHealth>>(emptyList()) }
+    var healthLoading by remember { mutableStateOf(false) }
+
+    var keyName by remember { mutableStateOf("") }
+    var mintedSecret by remember { mutableStateOf("") }
+
+    fun openPage(next: DevPage) {
+        page = next
+        // Reset any open detail slide back to its start before animating in.
         scope.launch {
-            loading = true
-            try {
-                keys = api.listApiKeys(session)
-                error = null
-            } catch (e: Exception) {
-                error = e.message ?: "Could not load API keys."
-            } finally {
-                loading = false
+            if (!opened) {
+                openAnim.snapTo(0f)
+                openAlpha.snapTo(0f)
+            }
+            opened = true
+            launch { openAnim.animateTo(1f, tween(if (reduced) 1 else 700, easing = VarE)) }
+            launch { openAlpha.animateTo(1f, tween(if (reduced) 1 else 700, easing = CssEase)) }
+        }
+        if (next == DevPage.Keys) {
+            scope.launch {
+                keysLoading = true
+                runCatching { api.listApiKeys(session) }
+                    .onSuccess { keys = it }
+                    .onFailure { toast.show(it.message ?: "Failed to load API keys") }
+                keysLoading = false
+            }
+        }
+        if (next == DevPage.Status) {
+            scope.launch {
+                healthLoading = true
+                health = runCatching { api.checkApiHealth() }.getOrDefault(emptyList())
+                healthLoading = false
             }
         }
     }
 
-    LaunchedEffect(session) { reload() }
+    fun closePage() {
+        opened = false
+        scope.launch {
+            launch { openAnim.animateTo(0f, tween(if (reduced) 1 else 700, easing = VarE)) }
+            launch { openAlpha.animateTo(0f, tween(if (reduced) 1 else 700, easing = CssEase)) }
+        }
+    }
 
-    Column(
-        modifier = modifier
-            .fillMaxSize()
-            .background(palette.background)
-            .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp)
-    ) {
-        ScreenHead(
-            title = "Developer API",
-            caption = "Keys, limits and the request playground.",
-            count = if (loading) "…" else "${keys.size} keys"
-        )
-        Spacer(Modifier.height(18.dp))
+    fun copy(value: String, message: String) {
+        copyToClipboard(value)
+        toast.show(message)
+    }
 
-        Row(Modifier.fillMaxWidth()) {
-            DEV_TABS.forEachIndexed { index, label ->
-                val active = index == tab
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .border(1.dp, if (active) palette.ink else palette.line)
-                        .background(if (active) palette.ink else Color.Transparent)
-                        .clickable { tab = index }
-                        .padding(vertical = 10.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text(
-                        label,
-                        style = SquidType.MonoData.copy(fontSize = (11).sp),
-                        color = if (active) Color.Black else SquidColor.Mute
+    fun newKeySheet() {
+        keyName = ""
+        sheet.open(
+            V6SheetSpec(
+                title = "New API key",
+                okText = "Create",
+                check = { if (keyName.isBlank()) "Name the key" else null },
+                apply = {
+                    val secret = api.createApiKey(session, keyName.trim())
+                    mintedSecret = secret
+                    keys = runCatching { api.listApiKeys(session) }.getOrElse {
+                        keys + ApiKey(id = "new-${secret.takeLast(6)}", name = keyName.trim(), keyPrefix = secret.take(12))
+                    }
+                    // Follow-up sheet: the secret is shown exactly once.
+                    sheet.open(
+                        V6SheetSpec(
+                            title = "Copy it now",
+                            okText = "Done",
+                            apply = { toast.show("Key created") },
+                            content = {
+                                Column {
+                                    Text(
+                                        "This key is shown only once. Store it in a password manager.",
+                                        style = authText(font, 13),
+                                        color = V6Color.Mute
+                                    )
+                                    Box(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 18.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(Color.Black)
+                                            .clickable { copy(mintedSecret, "Key copied") }
+                                            .padding(horizontal = 18.dp, vertical = 14.dp)
+                                    ) {
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            V6Icon(LockKeyholeIcon, V6Color.Sage, 16.dp)
+                                            Spacer(Modifier.width(10.dp))
+                                            Text(
+                                                mintedSecret,
+                                                style = authText(font, 13).copy(fontSize = 13.sp),
+                                                color = V6Color.Ink
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        )
                     )
+                },
+                content = {
+                    V6Field("Key name", keyName, { keyName = it }, font)
+                }
+            )
+        )
+    }
+
+    fun revokeSheet(key: ApiKey) {
+        sheet.open(
+            V6SheetSpec(
+                title = "Revoke key?",
+                okText = "Revoke",
+                danger = true,
+                apply = {
+                    api.deleteApiKey(session, key.id)
+                    keys = keys.filterNot { it.id == key.id }
+                    toast.show("Key revoked")
+                },
+                content = {
+                    Text(
+                        "Apps using it stop working.",
+                        style = authText(font, 13),
+                        color = V6Color.Mute
+                    )
+                }
+            )
+        )
+    }
+
+    LaunchedEffect(session) {
+        runCatching { api.listApiKeys(session) }
+            .onSuccess { keys = it }
+            .onFailure { toast.show(it.message ?: "Failed to load API keys") }
+        keysLoading = false
+        runCatching { api.getApiUsageStats(session) }
+            .onSuccess { usage = it }
+        usageLoading = false
+    }
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize().background(V6Color.Bg)) {
+        val split = maxWidth >= 840.dp || (maxHeight < 500.dp && maxWidth > maxHeight * 1.4f)
+        val rootMaxHeight = maxHeight
+
+        @Composable
+        fun pageContent(
+            modifier: Modifier,
+            content: @Composable ColumnScope.() -> Unit
+        ) {
+            Column(
+                modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = rootMaxHeight)
+                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 32.dp))
+                        .imePadding()
+                ) {
+                    content()
                 }
             }
         }
-        Spacer(Modifier.height(20.dp))
 
-        if (error != null) {
-            Text(error!!, style = SquidType.BodySmall, color = SquidColor.Danger)
-            Spacer(Modifier.height(14.dp))
-        }
-
-        when (tab) {
-            0 -> {
-                MonoLabel("Base URL", color = SquidColor.Mute)
-                Spacer(Modifier.height(8.dp))
-                CopyLine("$supabaseUrl/functions/v1")
-                Spacer(Modifier.height(18.dp))
-                MonoLabel("Active keys", color = SquidColor.Mute)
-                Spacer(Modifier.height(8.dp))
-                Text(
-                    if (loading) "…" else "${keys.count { it.isActive }} of 10 allowed",
-                    style = SquidType.ScreenTitle, color = palette.ink
-                )
-                Spacer(Modifier.height(18.dp))
-                Text(
-                    "Keys are minted by the api-key-management function and shown once. " +
-                        "Leaked keys can be revoked here instantly — the same controls as the web console.",
-                    style = SquidType.BodySmall, color = SquidColor.Mute
-                )
-            }
-
-            1 -> {
-                if (mintedSecret != null) {
+        @Composable
+        fun homeBody() {
+            pageContent(Modifier.fillMaxSize()) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    V6RoundButton(onClick = onBack, reduced = reduced, description = "Back to files", size = 44.dp) {
+                        V6Icon(ChevronLeftIcon, V6Color.Ink, 22.dp)
+                    }
                     Box(
                         Modifier
-                            .fillMaxWidth()
-                            .border(1.dp, SquidColor.Brand.copy(alpha = 0.4f))
-                            .background(SquidColor.Brand.copy(alpha = 0.07f))
-                            .padding(14.dp)
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(V6Color.Ink)
+                            .clickable { onOpenAccount() },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Column {
-                            MonoLabel("New key — copy it now", color = SquidColor.Brand)
-                            Spacer(Modifier.height(8.dp))
-                            Text(mintedSecret!!, style = SquidType.MonoData, color = SquidColor.Bone)
-                            Spacer(Modifier.height(8.dp))
-                            Text(
-                                "This is the only time it is shown. Store it in a password manager.",
-                                style = SquidType.BodySmall, color = SquidColor.Mute
-                            )
-                            Spacer(Modifier.height(10.dp))
-                            Text(
-                                "DISMISS",
-                                style = SquidType.Eyebrow, color = SquidColor.Mute,
-                                modifier = Modifier.clickable { mintedSecret = null }.padding(4.dp)
+                        val initial = remember(session.email, session.fullName) {
+                            (session.fullName.ifBlank { null } ?: session.email)
+                                .firstOrNull()?.uppercase() ?: "A"
+                        }
+                        Text(initial, style = authText(font, 18, bold = true), color = Color.Black)
+                    }
+                }
+                Text(
+                    "Developer API",
+                    style = authText(font, 32, bold = true),
+                    color = V6Color.Ink,
+                    modifier = Modifier.padding(top = 16.dp)
+                )
+                Text(
+                    "Keys and endpoints for your scripts.",
+                    style = authText(font, 15),
+                    color = V6Color.Mute,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color.Black)
+                        .clickable { copy(baseUrl, "Base URL copied") }
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    V6Icon(LockKeyholeIcon, V6Color.Sage, 16.dp)
+                    Spacer(Modifier.width(10.dp))
+                    Text(baseUrl, style = authText(font, 13), color = V6Color.Ink)
+                }
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    V6NotchCard(
+                        sage = true,
+                        label = "Requests",
+                        value = if (usageLoading) "…" else formatCount(usage.requestsMonth),
+                        sub = "This month",
+                        pinIcon = ActivityIcon,
+                        font = font,
+                        reduced = reduced,
+                        modifier = Modifier.weight(1f),
+                        onFace = { openPage(DevPage.Status) },
+                        onPin = { openPage(DevPage.Status) }
+                    )
+                    V6NotchCard(
+                        sage = false,
+                        label = "API keys",
+                        value = when {
+                            keysLoading -> "…"
+                            keys.size == 1 -> "1 key"
+                            else -> "${keys.size} keys"
+                        },
+                        sub = if (keysLoading) "Loading" else if (keys.isEmpty()) "None yet" else "Tap to manage",
+                        pinIcon = KeyRoundIcon,
+                        font = font,
+                        reduced = reduced,
+                        modifier = Modifier.weight(1f),
+                        onFace = { openPage(DevPage.Keys) },
+                        onPin = { openPage(DevPage.Keys) }
+                    )
+                }
+                // 7-day requests chart (api_request_logs).
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .clip(RoundedCornerShape(28.dp))
+                        .background(V6Color.Row)
+                        .padding(18.dp)
+                ) {
+                    Text("Requests · last 7 days", style = authText(font, 13), color = V6Color.Mute)
+                    val max = (usage.last7Days.maxOrNull() ?: 0).coerceAtLeast(1)
+                    Row(
+                        Modifier.fillMaxWidth().height(88.dp).padding(top = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        usage.last7Days.forEach { value ->
+                            val pct = (value * 100 / max).coerceIn(8, 100)
+                            Box(
+                                Modifier
+                                    .weight(1f)
+                                    .height((88 * pct / 100).dp)
+                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                    .background(V6Color.Sage)
                             )
                         }
                     }
-                    Spacer(Modifier.height(18.dp))
+                    Row(
+                        Modifier.fillMaxWidth().padding(top = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Today").forEach { day ->
+                            Text(day, style = authText(font, 11), color = V6Color.Mute)
+                        }
+                    }
                 }
-
-                SquidField("Key name", newKeyName, { newKeyName = it }, placeholder = "e.g. ci-backup")
-                Spacer(Modifier.height(12.dp))
-                SquidButton(
-                    "Create key",
-                    onClick = {
-                        if (newKeyName.isBlank()) {
-                            error = "Please enter a name for the key"; return@SquidButton
-                        }
-                        creating = true
-                        scope.launch {
-                            try {
-                                mintedSecret = api.createApiKey(session, newKeyName.trim())
-                                newKeyName = ""
-                                reload()
-                            } catch (e: Exception) {
-                                error = e.message ?: "Could not create the key."
-                            } finally {
-                                creating = false
-                            }
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                    loading = creating
-                )
-                Spacer(Modifier.height(20.dp))
-
-                if (keys.isEmpty() && !loading) {
-                    Text("No API keys yet.", style = SquidType.BodySmall, color = palette.faint)
-                }
-                keys.forEach { key ->
-                    HairlineRow(
-                        title = key.name,
-                        meta = listOfNotNull(
-                            key.keyPrefix.takeIf { it.isNotBlank() },
-                            key.lastUsedAt?.let { "USED ${relativeTime(it).uppercase()}" },
-                            key.createdAt.takeIf { it.isNotBlank() }?.let { relativeTime(it) }
-                        ).joinToString(" · ").uppercase().ifBlank { "ACTIVE" },
-                        trailing = {
-                            Text(
-                                "REVOKE",
-                                style = SquidType.Eyebrow, color = SquidColor.Danger,
-                                modifier = Modifier.clickable {
-                                    scope.launch {
-                                        runCatching { api.deleteApiKey(session, key.id) }
-                                            .onFailure { error = it.message }
-                                            .onSuccess { keys = keys.filter { k -> k.id != key.id } }
-                                    }
-                                }.padding(6.dp)
-                            )
-                        }
+                V6SectionLabel("Manage", font)
+                Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    V6Row(
+                        icon = KeyRoundIcon,
+                        title = "API keys",
+                        sub = "Keys for your scripts",
+                        font = font,
+                        reduced = reduced,
+                        onClick = { openPage(DevPage.Keys) }
+                    )
+                    V6Row(
+                        icon = ActivityIcon,
+                        title = "Status",
+                        sub = "Service health",
+                        font = font,
+                        reduced = reduced,
+                        onClick = { openPage(DevPage.Status) }
+                    )
+                    V6Row(
+                        icon = BookOpenIcon,
+                        title = "Docs",
+                        sub = "Guides and examples",
+                        font = font,
+                        reduced = reduced,
+                        onClick = { openPage(DevPage.Docs) }
                     )
                 }
-            }
-
-            2 -> {
-                MonoLabel("Playground targets", color = SquidColor.Mute)
-                Spacer(Modifier.height(8.dp))
-                listOf(
-                    "api-key-management — mint & inspect keys" to "POST $supabaseUrl/functions/v1/api-key-management",
-                    "support-ops — tickets & refunds queue" to "POST $supabaseUrl/functions/v1/support-ops",
-                    "paygate-proxy — crypto checkout" to "POST $supabaseUrl/functions/v1/paygate-proxy",
-                    "report-bug — diagnostics intake" to "POST $supabaseUrl/functions/v1/report-bug"
-                ).forEach { (title, endpoint) ->
-                    HairlineRow(title = title, meta = endpoint)
-                }
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    "Live request tracing and log filters stay in the web console for v1; " +
-                        "the endpoints above are the same ones the web playground calls.",
-                    style = SquidType.BodySmall, color = SquidColor.Mute
-                )
-            }
-
-            3 -> {
-                HairlineRow(
-                    title = "API gateway",
-                    meta = supabaseUrl.uppercase(),
-                    trailing = { Text("OPERATIONAL", style = SquidType.Eyebrow, color = SquidColor.Ok) }
-                )
-                HairlineRow(
-                    title = "Auth",
-                    meta = "SUPABASE AUTH · PKCE",
-                    trailing = { Text("OPERATIONAL", style = SquidType.Eyebrow, color = SquidColor.Ok) }
-                )
-                HairlineRow(
-                    title = "Status page",
-                    meta = "FULL HISTORY ON THE WEB",
-                    trailing = { Text("›", style = SquidType.Body, color = palette.faint) }
-                )
-            }
-
-            else -> {
-                MonoLabel("Quick start", color = SquidColor.Mute)
-                Spacer(Modifier.height(10.dp))
-                CopyLine(
-                    "curl -X POST $supabaseUrl/functions/v1/api-key-management \\\n" +
-                        "  -H \"apikey: <ANON_KEY>\" \\\n" +
-                        "  -H \"Authorization: Bearer <YOUR_KEY>\""
-                )
-                Spacer(Modifier.height(14.dp))
-                Text(
-                    "Full guides live in Docs (/help/docs) and the CLI page. " +
-                        "Keys follow the same limits everywhere: 10 active per account.",
-                    style = SquidType.BodySmall, color = SquidColor.Mute
-                )
+                Spacer(Modifier.weight(1f))
+                V6PrimaryCta(text = "Create API key", font = font, reduced = reduced, onClick = { newKeySheet() })
             }
         }
-        Spacer(Modifier.height(24.dp))
+
+        @Composable
+        fun detailBody() {
+            pageContent(Modifier.fillMaxSize()) {
+                V6RoundButton(onClick = { closePage() }, reduced = reduced, description = "Back", size = 50.dp) {
+                    V6Icon(ChevronLeftIcon, V6Color.Ink, 22.dp)
+                }
+                when (page) {
+                    DevPage.Keys -> {
+                        Text(
+                            "Keys",
+                            style = authText(font, 32, bold = true),
+                            color = V6Color.Ink,
+                            modifier = Modifier.padding(top = 16.dp)
+                        )
+                        Text(
+                            "Keys are shown once. Revoke any you don’t use.",
+                            style = authText(font, 15),
+                            color = V6Color.Mute,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
+                        )
+                        if (keysLoading) {
+                            Text("Loading keys…", style = authText(font, 13), color = V6Color.Mute)
+                        } else if (keys.isEmpty()) {
+                            Text("No keys yet.", style = authText(font, 15), color = V6Color.Mute)
+                        } else {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                keys.forEach { key ->
+                                    val prefix = key.keyPrefix.ifBlank { "sqc_live_" }
+                                    V6Row(
+                                        icon = KeyRoundIcon,
+                                        title = key.name,
+                                        sub = "$prefix••••••••, tap to revoke",
+                                        font = font,
+                                        reduced = reduced,
+                                        onClick = { revokeSheet(key) }
+                                    )
+                                }
+                            }
+                        }
+                        Spacer(Modifier.weight(1f))
+                        V6PrimaryCta(text = "Create API key", font = font, reduced = reduced, onClick = { newKeySheet() })
+                    }
+
+                    DevPage.Status -> {
+                        Text(
+                            "Status",
+                            style = authText(font, 32, bold = true),
+                            color = V6Color.Ink,
+                            modifier = Modifier.padding(top = 16.dp)
+                        )
+                        Text(
+                            "Every system, right now.",
+                            style = authText(font, 15),
+                            color = V6Color.Mute,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
+                        )
+                        val rows = if (health.isNotEmpty()) health else listOf(
+                            EndpointHealth("API gateway", "/files"),
+                            EndpointHealth("Storage", "/storage"),
+                            EndpointHealth("Edge functions", "/health"),
+                            EndpointHealth("Authentication", "/user")
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            rows.forEach { item ->
+                                val icon = when {
+                                    item.path == "/files" -> ActivityIcon
+                                    item.path == "/storage" -> HardDriveIcon
+                                    item.path == "/user" -> ShieldCheckIcon
+                                    else -> CodeIcon
+                                }
+                                val checking = healthLoading || health.isEmpty()
+                                val online = item.online
+                                V6Row(
+                                    icon = icon,
+                                    title = item.label,
+                                    sub = when {
+                                        checking -> "Checking…"
+                                        online && item.latencyMs != null -> "${item.latencyMs} ms p50"
+                                        online -> "Online"
+                                        else -> "Probe failed"
+                                    },
+                                    font = font,
+                                    reduced = reduced,
+                                    badgeColor = when {
+                                        checking -> V6Color.LineBtn
+                                        online -> V6Color.Sage
+                                        else -> V6Color.Coral
+                                    },
+                                    iconTint = Color.Black,
+                                    trailing = {
+                                        Text(
+                                            when {
+                                                checking -> "Checking"
+                                                online -> "Operational"
+                                                else -> "Offline"
+                                            },
+                                            style = authText(font, 14, bold = true),
+                                            color = when {
+                                                checking -> V6Color.Mute
+                                                online -> V6Color.Sage
+                                                else -> V6Color.Coral
+                                            }
+                                        )
+                                    },
+                                    onClick = {}
+                                )
+                            }
+                        }
+                        Text(
+                            "Updated just now. Past incidents are posted to the status page on the web.",
+                            style = authText(font, 15),
+                            color = V6Color.Mute,
+                            modifier = Modifier.padding(top = 18.dp)
+                        )
+                    }
+
+                    DevPage.Docs -> {
+                        Text(
+                            "Docs",
+                            style = authText(font, 32, bold = true),
+                            color = V6Color.Ink,
+                            modifier = Modifier.padding(top = 16.dp)
+                        )
+                        Text(
+                            "Guides and examples.",
+                            style = authText(font, 15),
+                            color = V6Color.Mute,
+                            modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
+                        )
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(Color.Black)
+                                .clickable { copy(baseUrl, "Base URL copied") }
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            V6Icon(LockKeyholeIcon, V6Color.Sage, 16.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(baseUrl, style = authText(font, 13), color = V6Color.Ink)
+                        }
+                        V6SectionLabel("Authentication", font)
+                        Text(
+                            "Send your key on every request. Keys are shown once — store them like passwords and revoke any you don’t use.",
+                            style = authText(font, 15),
+                            color = V6Color.Mute,
+                            modifier = Modifier.padding(top = 6.dp)
+                        )
+                        V6CodeBlock(
+                            "curl $baseUrl/files \\\n  -H \"X-SquidCloud-Key: sqc_live_…\"",
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                        V6SectionLabel("Quick start", font)
+                        V6CodeBlock(
+                            "curl -X POST $baseUrl/upload \\\n  -F file=@report.pdf \\\n  -H \"X-SquidCloud-Key: sqc_live_…\"",
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                        V6SectionLabel("Endpoints", font)
+                        Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            DOC_ENDPOINTS.forEach { endpoint ->
+                                DocEndpointRow(endpoint, font)
+                            }
+                        }
+                    }
+
+                    DevPage.Home -> Unit
+                }
+            }
+        }
+
+        if (split) {
+            Row(Modifier.fillMaxSize()) {
+                Box(Modifier.weight(1f).background(V6Color.Bg)) { homeBody() }
+                Box(Modifier.weight(1f).background(V6Color.Bg)) {
+                    if (opened || page != DevPage.Home) detailBody()
+                }
+            }
+        } else {
+            Box(Modifier.fillMaxSize()) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = -0.28f * size.width * openAnim.value
+                            alpha = 1f - 0.8f * openAlpha.value
+                        }
+                        .background(V6Color.Bg)
+                ) {
+                    homeBody()
+                }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            translationX = (1f - openAnim.value) * size.width
+                        }
+                        .background(V6Color.Bg)
+                ) {
+                    if (opened || page != DevPage.Home) detailBody()
+                }
+            }
+        }
+
+        V6SheetHost(controller = sheet, maxHeight = rootMaxHeight, font = font, reduced = reduced)
+        V6ToastHost(state = toast, reduced = reduced, font = font)
     }
 }
 
 @Composable
-private fun CopyLine(text: String) {
-    val palette = LocalSquidPalette.current
+private fun DocEndpointRow(endpoint: DocEndpoint, font: androidx.compose.ui.text.font.FontFamily) {
+    val (bg, ink) = when (endpoint.method) {
+        "GET" -> V6Color.Sage to V6Color.CtaInk
+        "POST" -> V6Color.Ink to Color.Black
+        "DELETE" -> V6Color.Coral to Color(0xFF150B09)
+        "PUT" -> V6Color.Sage to V6Color.CtaInk
+        else -> V6Color.Mute to Color.Black
+    }
     Box(
         Modifier
             .fillMaxWidth()
-            .border(1.dp, palette.line)
-            .background(Color.White.copy(alpha = 0.03f))
-            .padding(14.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(V6Color.Row)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
-        Text(text, style = SquidType.MonoData, color = SquidColor.Bone)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(bg)
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    endpoint.method,
+                    style = authText(font, 10, bold = true),
+                    color = ink
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(endpoint.path, style = authText(font, 14, bold = true), color = V6Color.Ink)
+                Text(endpoint.description, style = authText(font, 12), color = V6Color.Mute)
+            }
+        }
     }
 }
+

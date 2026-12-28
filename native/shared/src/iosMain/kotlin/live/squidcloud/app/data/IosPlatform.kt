@@ -20,6 +20,7 @@ import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
 import platform.UIKit.UIApplication
+import platform.UIKit.UIPasteboard
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -73,6 +74,10 @@ actual object HttpTransport {
 actual fun openUrl(url: String) {
     val nsUrl = NSURL(string = url) ?: return
     UIApplication.sharedApplication.openURL(nsUrl)
+}
+
+actual fun copyToClipboard(text: String) {
+    UIPasteboard.generalPasteboard.string = text
 }
 
 actual fun nowEpochSec(): Long = NSDate.timeIntervalSince1970.toLong()
