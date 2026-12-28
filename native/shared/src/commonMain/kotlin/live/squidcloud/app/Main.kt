@@ -210,6 +210,29 @@ fun SquidApp(
             }
         }
 
+        // Biometric app lock (web: AppStartupBiometricCheck): when the
+        // account enabled it with require-on-startup and the timeout has
+        // expired, the shell stays behind an unlock prompt.
+        var bioUnlocked by remember { mutableStateOf(false) }
+        var bioRequired by remember { mutableStateOf(false) }
+        LaunchedEffect(state.session?.userId, state.gate) {
+            val sess = state.session
+            if (sess == null || state.gate !is AppGate.Main) {
+                bioRequired = false
+            } else if (!bioUnlocked) {
+                val settings = runCatching { api.getBiometricSettings(sess) }.getOrNull()
+                val needs = settings != null && settings.enabled && settings.requireOnStartup &&
+                    isBiometricAvailable() &&
+                    run {
+                        val last = live.squidcloud.app.screens.parseIsoMs(settings.lastAuthIso)
+                        last == null || live.squidcloud.app.data.nowEpochMs() - last >
+                            settings.timeoutMinutes * 60_000L
+                    }
+                bioRequired = needs
+                if (!needs) bioUnlocked = true
+            }
+        }
+
         Box(Modifier.fillMaxSize().background(SquidColor.Canvas).safeDrawingPadding()) {
             when (val gate = state.gate) {
                 AppGate.Splash -> Splash()
