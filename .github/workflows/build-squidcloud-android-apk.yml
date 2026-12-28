@@ -77,11 +77,11 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: squidcloud-test-apk
-          path: native/androidApp/build/outputs/apk/debug/app-debug.apk
+          path: native/androidApp/build/outputs/apk/debug/*.apk
           if-no-files-found: error
           retention-days: 14
 
       - name: Summarize APK
         run: |
           ls -lh native/androidApp/build/outputs/apk/debug/
-          sha256sum native/androidApp/build/outputs/apk/debug/app-debug.apk
+          sha256sum native/androidApp/build/outputs/apk/debug/*.apk
