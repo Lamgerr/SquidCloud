@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -236,11 +238,33 @@ fun OnboardingScreen(
 
     fun registerPasskeyTap() {
         if (secPk || registeringPk || !canPasskey) return
-        // Registration runs on the TS site (browser origin matches the
-        // passkey-auth verifier); success returns via deep link signal.
         registeringPk = true
         toast("Please authenticate with your biometric.")
-        onPasskeyBrowser()
+        scope.launch {
+            val outcome = runCatching { api.passkeyRegister(session) }
+                .getOrElse {
+                    live.squidcloud.app.data.PasskeyOutcome(
+                        available = canPasskey, message = it.message
+                    )
+                }
+            when {
+                outcome.registered -> {
+                    secPk = runCatching { api.hasRegisteredPasskey(session) }.getOrDefault(true)
+                    registeringPk = false
+                    toast("Passkey registered!")
+                }
+                outcome.message?.contains("cancelled") == true -> {
+                    registeringPk = false
+                    toast("Passkey registration was cancelled or failed.")
+                }
+                else -> {
+                    // No local prompt or the server refused the native
+                    // attestation: fall back to the TS site's browser flow
+                    // (result returns via ?passkey_registered=1 signal).
+                    onPasskeyBrowser()
+                }
+            }
+        }
     }
 
     fun submit() {
@@ -345,17 +369,22 @@ fun OnboardingScreen(
             )
         }
 
-        val panelModifier = if (split) {
-            Modifier.fillMaxHeight().padding(start = maxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
-        } else {
-            Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 0.dp).padding(top = 90.dp, bottom = 32.dp)
-        }
         Column(
-            modifier = panelModifier
+            modifier = Modifier
+                .fillMaxSize()
                 .verticalScroll(scrollState)
-                .height(maxHeight),
-            verticalArrangement = if (split) androidx.compose.foundation.layout.Arrangement.Center else androidx.compose.foundation.layout.Arrangement.Top
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = maxHeight)
+                    .padding(
+                        if (split) PaddingValues(start = maxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
+                        else PaddingValues(horizontal = 28.dp, vertical = 0.dp, top = 90.dp, bottom = 32.dp)
+                    )
+                    .imePadding(),
+                verticalArrangement = if (split) androidx.compose.foundation.layout.Arrangement.Center else androidx.compose.foundation.layout.Arrangement.Top
+            ) {
             if (!split) Spacer(Modifier.weight(1f))
             Column(
                 modifier = Modifier
@@ -417,8 +446,9 @@ fun OnboardingScreen(
                     )
                 }
             }
-        }
 
+            }
+            }
         // #top: logo (steps 0/1/5), back circle (steps 2-4), step pills (1-4).
         Row(
             modifier = Modifier
@@ -860,7 +890,7 @@ private fun StrokeUploadIcon(modifier: Modifier = Modifier, color: Color) {
 }
 
 @Composable
-private fun StrokeShieldCheckIcon(modifier: Modifier = Modifier, color: Color) {
+internal fun StrokeShieldCheckIcon(modifier: Modifier = Modifier, color: Color) {
     Canvas(modifier) {
         val s = size.minDimension / 24f
         val stroke = Stroke(width = 1.5f * s, cap = StrokeCap.Round, join = StrokeJoin.Round)

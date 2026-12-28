@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
         AndroidHost.context = applicationContext
+        AndroidHost.activity = this
         AndroidHost.photoLauncher = registerForActivityResult(
             ActivityResultContracts.GetContent()
         ) { uri -> AndroidHost.deliverPhoto(uri) }
@@ -59,6 +60,11 @@ class MainActivity : ComponentActivity() {
                 onDeepLinkHandled = { deepLink = null }
             )
         }
+    }
+
+    override fun onDestroy() {
+        if (AndroidHost.activity === this) AndroidHost.activity = null
+        super.onDestroy()
     }
 
     override fun onNewIntent(intent: Intent) {

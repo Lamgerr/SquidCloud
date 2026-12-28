@@ -174,12 +174,39 @@ fun base64UrlEncode(data: ByteArray): String {
 }
 
 /**
- * Whether passkeys can be offered. Both platforms run the ceremony on
- * the TS site in the browser (PasskeyPage), so there is no local
- * credential-manager check: actuals return true and the page itself
- * reports "unsupported" when the browser has no authenticator.
+ * Passkey outcomes (web: lib/webauthn PasskeyAuthResult). Native-first:
+ * the platform prompt runs via Credential Manager (Android) against the
+ * same passkey-auth function; when unavailable, callers fall back to
+ * the TS-site browser flow (PasskeyPage).
+ */
+data class PasskeyOutcome(
+    val available: Boolean,
+    val session: AuthSession? = null,
+    val emailConfirmation: Boolean = false,
+    val registered: Boolean = false,
+    val email: String? = null,
+    val message: String? = null
+)
+
+sealed interface CredentialPromptResult {
+    data class Success(val responseJson: String) : CredentialPromptResult
+    data object Unavailable : CredentialPromptResult
+    data object Cancelled : CredentialPromptResult
+    data class Error(val message: String) : CredentialPromptResult
+}
+
+/**
+ * Whether a platform authenticator prompt can be offered locally.
+ * Android: returns true when a credential provider may exist (the
+ * prompt itself reports accurately + callers fall back to browser).
  */
 expect fun isPasskeyAvailable(): Boolean
+
+/** System passkey picker for [requestOptionsJson]; returns assertion JSON. */
+expect suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult
+
+/** System passkey creation prompt for [creationOptionsJson]; returns attestation JSON. */
+expect suspend fun credentialCreate(creationOptionsJson: String): CredentialPromptResult
 
 /** Base64url-decode (padding optional). */
 fun base64UrlDecode(value: String): ByteArray {

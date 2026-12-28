@@ -45,6 +45,24 @@ function expectedOrigin(): string {
   return 'https://squidcloud.vercel.app';
 }
 
+/**
+ * Android app origins accepted alongside the web origin. Native
+ * Credential Manager assertions carry origin
+ * `android:apk-key-hash:<base64url(sha256(signing cert))>`.
+ * Configure via secret ANDROID_APP_CERT_SHA256_FINGERPRINTS
+ * (comma-separated hex fingerprints, colon separators ok) listing the
+ * debug/release/Play-signing certs of live.squidcloud.app.
+ */
+function androidOrigins(): string[] {
+  const raw = Deno.env.get('ANDROID_APP_CERT_SHA256_FINGERPRINTS') ?? '';
+  return raw.split(',').map((fp) => fp.trim()).filter(Boolean).map((fp) => {
+    const hex = fp.replace(/[:\s]/g, '');
+    const bytes = new Uint8Array(hex.length / 2);
+    for (let i = 0; i < bytes.length; i++) bytes[i] = parseInt(hex.slice(i * 2, i * 2 + 2), 16);
+    return `android:apk-key-hash:${base64UrlEncode(bytes.buffer)}`;
+  });
+}
+
 async function rpIdHash(rpId: string): Promise<Uint8Array> {
   return new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(rpId)));
 }
@@ -142,6 +160,7 @@ async function handleRegisterVerify(req: Request, supabase: any, params: any) {
     credential,
     challenge: cd.challenge,
     origin: expectedOrigin(),
+    allowedOrigins: androidOrigins(),
     rpIdHash: await rpIdHash(rpId),
     publicKeyJwk,
   });
@@ -228,6 +247,7 @@ async function handleAuthVerify(supabase: any, params: any) {
       credential,
       challenge: cd.challenge,
       origin: expectedOrigin(),
+      allowedOrigins: androidOrigins(),
       publicKeyJwk,
       rpIdHash: await rpIdHash(rpId),
     });

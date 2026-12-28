@@ -67,26 +67,12 @@ fun Text(
 }
 
 /**
- * The pixel cross: five 10x10 squares in a 40x40 box, white on transparent
- * (public/brand/mark.svg). Drawn, not rasterised, so it stays crisp at
- * navbar (26dp), splash, and empty-state sizes alike.
+ * The pixel cross (five 10x10 squares in a 40x40 box) from the proper
+ * brand asset (public/brand/mark.png, white; mark-dark.png otherwise).
+ * Android renders the bundled PNG; iOS draws the same geometry.
  */
 @Composable
-fun PixelMark(size: androidx.compose.ui.unit.Dp = 26.dp, color: Color = Color.White) {
-    Canvas(modifier = Modifier.size(size)) {
-        val cell = this.size.minDimension / 4f
-        val cells = listOf(
-            1f to 0f, 0f to 1f, 1f to 1f, 2f to 1f, 1f to 2f
-        )
-        cells.forEach { (x, y) ->
-            drawRect(
-                color = color,
-                topLeft = Offset(x * cell, y * cell),
-                size = Size(cell, cell)
-            )
-        }
-    }
-}
+expect fun PixelMark(size: androidx.compose.ui.unit.Dp = 26.dp, color: Color = Color.White)
 
 @Composable
 fun MonoLabel(

@@ -2,6 +2,7 @@ package live.squidcloud.app.data
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.layout.size
 import kotlinx.cinterop.ExperimentalForeignApi
 import kotlinx.cinterop.memScoped
 import kotlinx.cinterop.toCValues
@@ -140,6 +141,21 @@ actual fun authFontFamily(): androidx.compose.ui.text.font.FontFamily =
 
 actual fun prefersReducedMotion(): Boolean = platform.UIKit.UIAccessibility.isReduceMotionEnabled
 
+@Composable
+actual fun PixelMark(size: androidx.compose.ui.unit.Dp, color: Color) {
+    androidx.compose.foundation.Canvas(Modifier.size(size)) {
+        val cell = this.size.minDimension / 4f
+        val cells = listOf(1f to 0f, 0f to 1f, 1f to 1f, 2f to 1f, 1f to 2f)
+        cells.forEach { (x, y) ->
+            drawRect(
+                color = color,
+                topLeft = androidx.compose.ui.geometry.Offset(x * cell, y * cell),
+                size = androidx.compose.ui.geometry.Size(cell, cell)
+            )
+        }
+    }
+}
+
 actual fun platformUserAgent(): String = "SquidCloud/12.0.0 (iPhone; iOS)"
 
 @OptIn(ExperimentalForeignApi::class)
@@ -200,9 +216,15 @@ actual fun sha256Base64Url(input: String): String =
 // TODO(ios-passkey): wire ASAuthorizationPlatformPublicKeyCredentialProvider
 // here — the passkey-auth server flow in SquidApi is platform-neutral and
 // only the system prompt is missing on iOS.
-// Same TS-site browser flow as Android (see PasskeyPage): availability
-// is decided by the browser, not a local check.
-actual fun isPasskeyAvailable(): Boolean = true
+// TODO(ios-passkey): ASAuthorizationPlatformPublicKeyCredentialProvider.
+// Until then iOS uses the TS-site browser flow exclusively.
+actual fun isPasskeyAvailable(): Boolean = false
+
+actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult =
+    CredentialPromptResult.Unavailable
+
+actual suspend fun credentialCreate(creationOptionsJson: String): CredentialPromptResult =
+    CredentialPromptResult.Unavailable
 
 actual object PhotoPicker {
     actual fun launch(onResult: (ByteArray?) -> Unit) {

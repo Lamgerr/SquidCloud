@@ -15,6 +15,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
@@ -26,7 +29,10 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -86,11 +92,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import live.squidcloud.app.components.TotpChallenge
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.DiscordIcon
 import live.squidcloud.app.components.icons.GitHubIcon
 import live.squidcloud.app.components.icons.GoogleIcon
 import live.squidcloud.app.data.AuthSession
+import live.squidcloud.app.data.MfaFactor
+import live.squidcloud.app.data.PasskeyOutcome
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.authFontFamily
 import live.squidcloud.app.data.prefersReducedMotion
@@ -141,6 +150,7 @@ fun AuthScreen(
     startSignUp: Boolean = false,
     onPasskey: () -> Unit = {},
     onPasskeyBrowser: (String?) -> Unit = {},
+    onSignOut: () -> Unit = {},
     startInReset: Boolean = false,
     recoverySession: AuthSession? = null,
     mfaSession: AuthSession? = null,
@@ -159,11 +169,31 @@ fun AuthScreen(
     var ctaLoading by remember { mutableStateOf(false) }
     var passkeyLoading by remember { mutableStateOf(false) }
     var pendingMfa by remember { mutableStateOf(mfaSession) }
+    var mfaVerifying by remember { mutableStateOf(false) }
+    var mfaError by remember { mutableStateOf<String?>(null) }
+    var mfaErrorTick by remember { mutableStateOf(0) }
+    var mfaFactors by remember { mutableStateOf<List<MfaFactor>>(emptyList()) }
+    var selectedFactorId by remember { mutableStateOf<String?>(null) }
     var toastMessage by remember { mutableStateOf<String?>(null) }
     var toastTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(mfaSession) {
         if (mfaSession != null) pendingMfa = mfaSession
+    }
+    LaunchedEffect(pendingMfa) {
+        val mfa = pendingMfa
+        if (mfa != null) {
+            val fs = runCatching { api.listMfaFactors(mfa) }.getOrDefault(emptyList())
+            mfaFactors = fs
+            selectedFactorId = fs.firstOrNull()?.id
+        }
+    }
+    // Browser-flow fallback: clear the spinner if the user returns manually.
+    LaunchedEffect(passkeyLoading) {
+        if (passkeyLoading) {
+            delay(90_000)
+            passkeyLoading = false
+        }
     }
     // Recovery deep link: land on the reset flow with a clean password
     // (reference: opening the reset link deletes d.pw).
@@ -249,26 +279,29 @@ fun AuthScreen(
         }
     }
 
+    fun submitMfa(code: String) {
+        val mfa = pendingMfa ?: return
+        if (code.length != 6 || mfaVerifying) return
+        mfaVerifying = true
+        mfaError = null
+        scope.launch {
+            try {
+                val session = api.verifyMfa(mfa, code, selectedFactorId)
+                mfaVerifying = false
+                pendingMfa = null
+                mfaError = null
+                onSignedIn(session)
+            } catch (e: Exception) {
+                mfaVerifying = false
+                mfaError = "Invalid verification code. Please try again."
+                mfaErrorTick++
+            }
+        }
+    }
+
     fun submit() {
         if (busy || ctaLoading) return
-        val mfa = pendingMfa
-        if (mfa != null) {
-            val code = values["mfa"].orEmpty()
-            if (code.isBlank()) return fail("Please fill this in")
-            ctaLoading = true
-            scope.launch {
-                try {
-                    val session = api.verifyMfa(mfa, code)
-                    ctaLoading = false
-                    pendingMfa = null
-                    onSignedIn(session)
-                } catch (e: Exception) {
-                    ctaLoading = false
-                    fail(e.message ?: "Verification failed. Please try again.")
-                }
-            }
-            return
-        }
+        if (pendingMfa != null) return
         when (key) {
             "home" -> return go("login", 0)
             "sent" -> return go("login", 0, -1)
@@ -399,19 +432,27 @@ fun AuthScreen(
         )
 
         // Panel (form + foot), bottom-anchored like the reference.
-        val panelModifier = if (split) {
-            Modifier.fillMaxHeight().padding(start = maxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
-        } else {
-            Modifier.fillMaxSize().padding(horizontal = 28.dp, vertical = 0.dp).padding(top = 90.dp, bottom = 32.dp)
-        }
+        // The scroll viewport is exactly the screen; the inner column is
+        // at least viewport-height (never taller), so content never
+        // spawns below the fold. imePadding lifts it above the keyboard.
         Column(
-            modifier = panelModifier
+            modifier = Modifier
+                .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .height(maxHeight),
-            // Split panels center the form vertically (justify-content:safe
-            // center + form margin-top:0); portrait bottom-anchors it.
-            verticalArrangement = if (split) androidx.compose.foundation.layout.Arrangement.Center else androidx.compose.foundation.layout.Arrangement.Top
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = maxHeight)
+                    .padding(
+                        if (split) PaddingValues(start = maxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
+                        else PaddingValues(horizontal = 28.dp, vertical = 0.dp, top = 90.dp, bottom = 32.dp)
+                    )
+                    .imePadding(),
+                // Split panels center the form vertically (justify-content:safe
+                // center + form margin-top:0); portrait bottom-anchors it.
+                verticalArrangement = if (split) androidx.compose.foundation.layout.Arrangement.Center else androidx.compose.foundation.layout.Arrangement.Top
+            ) {
             if (!split) Spacer(Modifier.weight(1f))
             Column(
                 modifier = Modifier
@@ -432,14 +473,22 @@ fun AuthScreen(
                     onEyeToggle = { showPassword = !showPassword },
                     showPassword = showPassword,
                     mfaPending = pendingMfa != null,
-                    onMfaCancel = { pendingMfa = null },
+                    mfaVerifying = mfaVerifying,
+                    mfaError = mfaError,
+                    mfaErrorTick = mfaErrorTick,
+                    mfaFactors = mfaFactors,
+                    selectedFactorId = selectedFactorId,
+                    onSelectFactor = { selectedFactorId = it },
+                    onVerifyMfa = { code -> submitMfa(code) },
+                    onSignOut = onSignOut,
                     onForgot = { go("forgot", 0) },
                     onChipBack = { back() },
                     onValueChange = { k, v -> values[k] = v },
                     onSubmit = { submit() }
                 )
             }
-            // #foot
+            // #foot (hidden during MFA — TotpChallenge owns its button)
+            if (pendingMfa == null) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -471,17 +520,42 @@ fun AuthScreen(
                             loading = passkeyLoading,
                             reduced = reduced,
                             onClick = {
-                                // The TS site's own passkey flow (browser
-                                // origin matches the verifier); the session
-                                // returns via live.squidcloud.app://auth
-                                // implicit tokens. Native Credential Manager
-                                // assertions carry an android:apk-key-hash
-                                // origin the server rejects, so they are
-                                // not used here.
-                                passkeyLoading = true
-                                toast("Waiting for your device…")
-                                onPasskey()
-                                onPasskeyBrowser(values["email"]?.takeIf { it.isNotBlank() })
+                                if (!passkeyLoading) {
+                                    passkeyLoading = true
+                                    toast("Waiting for your device…")
+                                    onPasskey()
+                                    scope.launch {
+                                        val email = values["email"]?.takeIf { it.isNotBlank() }
+                                        val outcome = runCatching { api.passkeySignIn(email) }
+                                            .getOrElse { PasskeyOutcome(available = false) }
+                                        when {
+                                            outcome.session != null -> {
+                                                passkeyLoading = false
+                                                if (outcome.session.aal2Required) {
+                                                    pendingMfa = outcome.session
+                                                } else {
+                                                    onSignedIn(outcome.session)
+                                                }
+                                            }
+                                            outcome.emailConfirmation -> {
+                                                passkeyLoading = false
+                                                toast("Check your email — open the sign-in link sent to ${outcome.email ?: email ?: "your email"} to finish.")
+                                            }
+                                            outcome.message?.contains("cancelled") == true -> {
+                                                passkeyLoading = false
+                                                toast(outcome.message!!)
+                                            }
+                                            else -> {
+                                                // No local prompt (old OS / no provider)
+                                                // or the server refused the native
+                                                // assertion: fall back to the TS
+                                                // site's own passkey flow, whose
+                                                // browser origin always matches.
+                                                onPasskeyBrowser(email)
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         )
                         }
@@ -519,6 +593,8 @@ fun AuthScreen(
                     moreIndexOffset = bodyChildCount(flow, key),
                     onOAuth = { provider -> onOAuth(provider) }
                 )
+            }
+            }
             }
         }
 
@@ -651,17 +727,16 @@ private fun AuthBody(
     exitAnim: Animatable<Float, *>, shakeX: Float,
     fieldFocused: Boolean, onFieldFocus: (Boolean) -> Unit,
     onEyeToggle: () -> Unit, showPassword: Boolean,
-    mfaPending: Boolean, onMfaCancel: () -> Unit,
+    mfaPending: Boolean,
+    mfaVerifying: Boolean, mfaError: String?, mfaErrorTick: Int,
+    mfaFactors: List<MfaFactor>, selectedFactorId: String?,
+    onSelectFactor: (String) -> Unit, onVerifyMfa: (String) -> Unit,
+    onSignOut: () -> Unit,
     onForgot: () -> Unit, onChipBack: () -> Unit,
     onValueChange: (String, String) -> Unit,
     onSubmit: () -> Unit
 ) {
-    val spec = if (mfaPending) {
-        ViewSpec("Two-step verification", "Enter the 6-digit code from your authenticator app.", "Verify", "number", "6-digit code", "off")
-    } else {
-        viewSpec(flow, key)
-    }
-    val fieldKey = if (mfaPending) "mfa" else key
+    val spec = viewSpec(flow, key)
     val isHome = key == "home"
     val exitModifier = exitModifier(exitAnim, transitionDir, reduced)
     var childIndex = 0
@@ -676,10 +751,26 @@ private fun AuthBody(
     }
 
     Column(Modifier.fillMaxWidth().then(exitModifier(exitAnim, transitionDir, reduced))) {
-        if (key == "done") {
+        if (mfaPending) {
+            animChild {
+                TotpChallenge(
+                    verifying = mfaVerifying,
+                    error = mfaError,
+                    errorTick = mfaErrorTick,
+                    factors = mfaFactors,
+                    selectedFactorId = selectedFactorId,
+                    onSelectFactor = onSelectFactor,
+                    onVerify = onVerifyMfa,
+                    onCancel = onSignOut,
+                    font = font,
+                    reduced = reduced
+                )
+            }
+        }
+        if (!mfaPending && key == "done") {
             animChild { DoneTick(reduced = reduced) }
         }
-        animChild {
+        if (!mfaPending) animChild {
             val size = when {
                 isHome -> 42.sp
                 short -> 26.sp
@@ -695,7 +786,7 @@ private fun AuthBody(
                 color = AuthColor.Ink
             )
         }
-        if (spec.subtitle.isNotBlank()) {
+        if (!mfaPending && spec.subtitle.isNotBlank()) {
             animChild {
                 Column {
                     Spacer(Modifier.height(if (isHome) 16.dp else 10.dp))
@@ -703,11 +794,11 @@ private fun AuthBody(
                 }
             }
         }
-        if ((key == "pw" && flow != "reset") || mfaPending) {
+        if (!mfaPending && key == "pw" && flow != "reset") {
             animChild {
               Column {
                 Spacer(Modifier.height(16.dp))
-                PressBox(onClick = if (mfaPending) onMfaCancel else onChipBack, reduced = reduced) {
+                PressBox(onClick = onChipBack, reduced = reduced) {
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(99.dp))
@@ -724,19 +815,19 @@ private fun AuthBody(
               }
             }
         }
-        if (spec.fieldType != null) {
+        if (!mfaPending && spec.fieldType != null) {
             animChild {
                 AuthField(
-                    spec = spec, value = values[fieldKey].orEmpty(), font = font,
+                    spec = spec, value = values[key].orEmpty(), font = font,
                     short = short, reduced = reduced, shakeX = shakeX,
                     focused = fieldFocused, onFocusChange = onFieldFocus,
                     passwordVisible = showPassword, onEyeToggle = onEyeToggle,
-                    onValueChange = { onValueChange(fieldKey, it) },
+                    onValueChange = { onValueChange(key, it) },
                     onSubmit = onSubmit
                 )
             }
         }
-        if (key == "pw" && (flow == "signup" || flow == "reset")) {
+        if (!mfaPending && key == "pw" && (flow == "signup" || flow == "reset")) {
             animChild { PasswordMeter(password = values["pw"].orEmpty(), reduced = reduced) }
         }
         if (key == "pw" && flow == "login" && !mfaPending) {
@@ -820,6 +911,7 @@ private fun AuthMore(
 // ---------------------------------------------------------------------------
 
 @Composable
+@OptIn(ExperimentalFoundationApi::class)
 internal fun AuthField(
     spec: ViewSpec, value: String,
     font: androidx.compose.ui.text.font.FontFamily,
@@ -835,6 +927,10 @@ internal fun AuthField(
         animationSpec = if (reduced) tween(1) else tween(600, easing = VarE),
         label = "field-underline"
     )
+    val bringRequester = remember { BringIntoViewRequester() }
+    LaunchedEffect(focused) {
+        if (focused) runCatching { bringRequester.bringIntoView() }
+    }
     val isPassword = spec.fieldType == "password"
     val density = LocalDensity.current
     Column(
@@ -843,7 +939,7 @@ internal fun AuthField(
             .padding(top = topPadding ?: if (short) 14.dp else 28.dp)
             .graphicsLayer { translationX = shakeX * density.density }
     ) {
-        Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.fillMaxWidth().bringIntoViewRequester(bringRequester)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Box(Modifier.weight(1f).height(54.dp), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
@@ -1084,7 +1180,8 @@ private fun OAuthButton(
         androidx.compose.foundation.Image(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier.size(24.dp)
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            modifier = if (provider == "discord") Modifier.width(28.dp).height(22.dp) else Modifier.size(24.dp)
         )
     }
 }
@@ -1134,23 +1231,8 @@ internal fun AuthLogo(visible: Boolean, reduced: Boolean, modifier: Modifier = M
             .background(Color.Black)
             .padding(10.dp)
     ) {
-        Canvas(Modifier.fillMaxSize()) {
-            // Reference svg: viewBox -6.1 -6.1 1541.6, five 382.4 rects.
-            val span = 1541.6f
-            val s = this.size.minDimension / span
-            fun rect(x: Float, y: Float) {
-                drawRect(
-                    color = Color.White,
-                    topLeft = Offset((x + 6.1f) * s, (y + 6.1f) * s),
-                    size = Size(382.4f * s, 382.4f * s)
-                )
-            }
-            rect(573.5f, 76.5f)
-            rect(76.5f, 573.5f)
-            rect(573.5f, 573.5f)
-            rect(1070.6f, 573.5f)
-            rect(573.5f, 1070.6f)
-        }
+        // Proper brand asset (public/brand/mark.png via PixelMark expect).
+        live.squidcloud.app.components.PixelMark(size = 32.dp)
     }
 }
 

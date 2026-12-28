@@ -8,6 +8,19 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.browser.customtabs.CustomTabsIntent
+import androidx.credentials.CreateCredentialRequest
+import androidx.credentials.CreatePublicKeyCredentialOption
+import androidx.credentials.CreatePublicKeyCredentialResponse
+import androidx.credentials.CredentialManager
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.GetPublicKeyCredentialOption
+import androidx.credentials.PublicKeyCredential
+import androidx.credentials.exceptions.CreateCredentialCancellationException
+import androidx.credentials.exceptions.CreateCredentialException
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialException
 import androidx.compose.foundation.background
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -56,6 +69,10 @@ object AndroidHost {
     @Volatile
     var context: Context? = null
 
+    /** Foreground activity (set by MainActivity), for Custom Tabs launches. */
+    @Volatile
+    var activity: android.app.Activity? = null
+
     /** Registered by MainActivity (proper lifecycle); used by PhotoPicker. */
     @Volatile
     var photoLauncher: androidx.activity.result.ActivityResultLauncher<String>? = null
@@ -78,11 +95,20 @@ object AndroidHost {
 }
 
 actual fun openUrl(url: String) {
+    val activity = AndroidHost.activity
+    if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+        try {
+            CustomTabsIntent.Builder().build().launchUrl(activity, android.net.Uri.parse(url))
+            return
+        } catch (_: Exception) {
+            // fall through to the plain browser intent
+        }
+    }
     val context = AndroidHost.context ?: return
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+    val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url)).apply {
         addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    context.startActivity(intent)
+    runCatching { context.startActivity(intent) }
 }
 
 actual object SessionStore {
@@ -153,6 +179,21 @@ actual fun prefersReducedMotion(): Boolean {
     return scale == 0f
 }
 
+@Composable
+actual fun PixelMark(size: androidx.compose.ui.unit.Dp, color: Color) {
+    val resId = if (color == Color.White) {
+        live.squidcloud.shared.R.drawable.brand_mark
+    } else {
+        live.squidcloud.shared.R.drawable.brand_mark_dark
+    }
+    Image(
+        painter = androidx.compose.ui.res.painterResource(resId),
+        contentDescription = null,
+        modifier = Modifier.size(size),
+        contentScale = ContentScale.Fit
+    )
+}
+
 actual fun platformUserAgent(): String =
     "SquidCloud/12.0.0 (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MODEL})"
 
@@ -191,12 +232,54 @@ actual fun sha256Base64Url(input: String): String =
     base64UrlEncode(sha256(input.toByteArray(Charsets.UTF_8)))
 
 actual fun isPasskeyAvailable(): Boolean =
-    // No local passkey plumbing on Android: ceremonies run on the TS site
-    // in the browser (PasskeyPage), which reports "unsupported" itself
-    // when the device/browser really has no platform authenticator.
-    // A Credential Manager feature check here would only wrongly disable
-    // the row on devices where Chrome/GMS can still do passkeys.
-    true
+    // Credential Manager prompts exist on API 34+ (Play Services covers
+    // older devices via its own path in the credentials library, and
+    // callers fall back to the TS-site browser flow on any failure).
+    android.os.Build.VERSION.SDK_INT >= 34
+
+actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult {
+    val ctx = AndroidHost.context ?: return CredentialPromptResult.Unavailable
+    if (android.os.Build.VERSION.SDK_INT < 34) return CredentialPromptResult.Unavailable
+    val manager = runCatching { CredentialManager.create(ctx) }.getOrNull()
+        ?: return CredentialPromptResult.Unavailable
+    val request = GetCredentialRequest.Builder()
+        .addCredentialOption(GetPublicKeyCredentialOption(requestOptionsJson))
+        .build()
+    return try {
+        val response = manager.getCredential(ctx, request)
+        val credential = response.credential as? PublicKeyCredential
+            ?: return CredentialPromptResult.Error("Unexpected credential type from the system prompt.")
+        CredentialPromptResult.Success(credential.authenticationResponseJson)
+    } catch (e: GetCredentialCancellationException) {
+        CredentialPromptResult.Cancelled
+    } catch (e: GetCredentialException) {
+        CredentialPromptResult.Error(e.message ?: e.type)
+    } catch (e: Exception) {
+        CredentialPromptResult.Error(e.message ?: "Passkey sign-in failed.")
+    }
+}
+
+actual suspend fun credentialCreate(creationOptionsJson: String): CredentialPromptResult {
+    val ctx = AndroidHost.context ?: return CredentialPromptResult.Unavailable
+    if (android.os.Build.VERSION.SDK_INT < 34) return CredentialPromptResult.Unavailable
+    val manager = runCatching { CredentialManager.create(ctx) }.getOrNull()
+        ?: return CredentialPromptResult.Unavailable
+    val request = CreateCredentialRequest.Builder()
+        .addCredentialOption(CreatePublicKeyCredentialOption(creationOptionsJson))
+        .build()
+    return try {
+        val response = manager.createCredential(ctx, request)
+        val created = response as? CreatePublicKeyCredentialResponse
+            ?: return CredentialPromptResult.Error("Unexpected credential type from the system prompt.")
+        CredentialPromptResult.Success(created.registrationResponseJson)
+    } catch (e: CreateCredentialCancellationException) {
+        CredentialPromptResult.Cancelled
+    } catch (e: CreateCredentialException) {
+        CredentialPromptResult.Error(e.message ?: e.type)
+    } catch (e: Exception) {
+        CredentialPromptResult.Error(e.message ?: "Passkey registration failed.")
+    }
+}
 
 actual object PhotoPicker {
     actual fun launch(onResult: (ByteArray?) -> Unit) {

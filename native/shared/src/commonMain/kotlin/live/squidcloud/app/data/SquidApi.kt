@@ -55,8 +55,11 @@ interface SquidApi {
     suspend fun createApiKey(session: AuthSession, name: String): String
     suspend fun deleteApiKey(session: AuthSession, keyId: String)
 
+    /** Verified TOTP factors for the picker (web: mfaService.listFactors). */
+    suspend fun listMfaFactors(session: AuthSession): List<MfaFactor>
+
     /** TOTP second step (web: mfaService.challengeAndVerify). Returns aal2 session. */
-    suspend fun verifyMfa(session: AuthSession, code: String): AuthSession
+    suspend fun verifyMfa(session: AuthSession, code: String, factorId: String? = null): AuthSession
 
     /** Success-only security-event via the BFF (web: securityService.trackLogin). */
     suspend fun trackLoginSuccess(session: AuthSession)
@@ -95,6 +98,12 @@ interface SquidApi {
      * master key (or unwraps the existing one), then derives the zk vault
      * key into VaultSession. False from unlock means no vault exists yet.
      */
+    /** Passkey sign-in via the passkey-auth function (web: authenticateWithPasskey). */
+    suspend fun passkeySignIn(email: String?): PasskeyOutcome
+
+    /** Passkey registration via the passkey-auth function (web: registerPasskey). */
+    suspend fun passkeyRegister(session: AuthSession): PasskeyOutcome
+
     suspend fun createVault(session: AuthSession, password: String)
 
     /** Unlocks master + vault keys with [password]. Throws "Incorrect vault password". */
@@ -302,7 +311,21 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         )
     }
 
-    override suspend fun verifyMfa(session: AuthSession, code: String): AuthSession {
+    override suspend fun listMfaFactors(session: AuthSession): List<MfaFactor> {
+        val res = call(
+            HttpRequest("GET", "${config.supabaseUrl}/auth/v1/user", headers(session))
+        )
+        val user = json.parseToJsonElement(res.body).jsonObject
+        val factors = user["factors"] as? JsonArray ?: return emptyList()
+        return factors.mapNotNull { f ->
+            val o = f as? JsonObject ?: return@mapNotNull null
+            if (o.str("factor_type") == "totp" && o.str("status") == "verified") {
+                MfaFactor(o.str("id"), o.str("friendly_name"))
+            } else null
+        }
+    }
+
+    override suspend fun verifyMfa(session: AuthSession, code: String, factorId: String?): AuthSession {
         val userRes = call(
             HttpRequest("GET", "${config.supabaseUrl}/auth/v1/user", headers(session))
         )
@@ -369,9 +392,15 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         val verifier = base64UrlEncode(randomBytes(32))
         SessionStore.savePkceVerifier(verifier)
         val challenge = sha256Base64Url(verifier)
+        // Native return: app scheme, NOT the web callback. The https
+        // redirect lands in the browser (session completes there and the
+        // web app opens its dashboard — the stuck loop); the scheme
+        // delivers ?code= back into the app for PKCE exchange above.
+        // Requires live.squidcloud.app://oauth/callback in the Supabase
+        // project's Auth redirect URL allowlist.
         return "${config.supabaseUrl}/auth/v1/authorize?provider=$provider" +
             "&code_challenge=$challenge&code_challenge_method=s256" +
-            "&redirect_to=${encode("${config.publicAppUrl}/oauth/callback")}"
+            "&redirect_to=${encode("live.squidcloud.app://oauth/callback")}"
     }
 
     override suspend fun exchangeOAuthCode(code: String): AuthSession {
@@ -689,6 +718,142 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         pw.fill(0)
     }
 
+    private suspend fun invokePasskeyAuth(
+        session: AuthSession?,
+        body: JsonObject
+    ): JsonObject {
+        val hdrs = if (session != null) headers(session, jsonBody = true)
+        else headers(jsonBody = true) + ("Authorization" to "Bearer ${config.anonKey}")
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/passkey-auth",
+                hdrs, body.toString()
+            )
+        )
+        return runCatching { json.parseToJsonElement(res.body).jsonObject }
+            .getOrDefault(JsonObject(emptyMap()))
+    }
+
+    override suspend fun passkeySignIn(email: String?): PasskeyOutcome {
+        val options = runCatching {
+            invokePasskeyAuth(
+                null,
+                buildJsonObject {
+                    put("action", "auth_options")
+                    if (email != null) put("email", email) else put("email", JsonNull)
+                }
+            )
+        }.getOrElse { return PasskeyOutcome(available = isPasskeyAvailable(), message = it.message) }
+        val publicKey = options["publicKey"] as? JsonObject
+            ?: return PasskeyOutcome(available = false)
+        val challengeId = options.str("challenge_id")
+        return when (val prompt = credentialGet(publicKey.toString())) {
+            CredentialPromptResult.Unavailable -> PasskeyOutcome(available = false)
+            CredentialPromptResult.Cancelled ->
+                PasskeyOutcome(available = true, message = "Passkey sign-in cancelled.")
+            is CredentialPromptResult.Error ->
+                PasskeyOutcome(available = true, message = prompt.message)
+            is CredentialPromptResult.Success -> {
+                val assertion = runCatching { json.parseToJsonElement(prompt.responseJson).jsonObject }
+                    .getOrNull()
+                    ?: return PasskeyOutcome(available = true, message = "Passkey sign-in failed.")
+                val verified = runCatching {
+                    invokePasskeyAuth(
+                        null,
+                        buildJsonObject {
+                            put("action", "auth_verify")
+                            put("challenge_id", challengeId)
+                            put("credential", assertion)
+                        }
+                    )
+                }.getOrElse {
+                    return PasskeyOutcome(available = true, message = it.message ?: "Passkey sign-in failed.")
+                }
+                if (verified["email_confirmation_required"]?.let { it is JsonPrimitive && it.content == "true" } == true) {
+                    return PasskeyOutcome(
+                        available = true,
+                        emailConfirmation = true,
+                        email = verified.str("email").ifBlank { email }
+                    )
+                }
+                val otp = verified.str("otp")
+                val verifiedEmail = verified.str("email")
+                if (otp.isBlank() || verifiedEmail.isBlank()) {
+                    return PasskeyOutcome(available = true, message = "Passkey sign-in failed.")
+                }
+                val type = verified.str("verification_type").ifBlank { "magiclink" }
+                val verifyBody = buildJsonObject {
+                    put("email", verifiedEmail); put("token", otp); put("type", type)
+                }.toString()
+                val sessionRes = call(
+                    HttpRequest(
+                        "POST", "${config.supabaseUrl}/auth/v1/verify",
+                        headers(jsonBody = true), verifyBody
+                    )
+                )
+                val session = parseSession(sessionRes.body, verifiedEmail).withAal()
+                PasskeyOutcome(available = true, session = session, email = verifiedEmail)
+            }
+        }
+    }
+
+    override suspend fun passkeyRegister(session: AuthSession): PasskeyOutcome {
+        val options = runCatching {
+            invokePasskeyAuth(
+                session,
+                buildJsonObject {
+                    put("action", "register_options")
+                    put("user_id", session.userId)
+                    put("email", session.email)
+                    put("display_name", session.email)
+                }
+            )
+        }.getOrElse { return PasskeyOutcome(available = isPasskeyAvailable(), message = it.message) }
+        val publicKey = options["publicKey"] as? JsonObject
+            ?: return PasskeyOutcome(available = false)
+        val challengeId = options.str("challenge_id")
+        return when (val prompt = credentialCreate(publicKey.toString())) {
+            CredentialPromptResult.Unavailable -> PasskeyOutcome(available = false)
+            CredentialPromptResult.Cancelled ->
+                PasskeyOutcome(available = true, message = "Passkey registration was cancelled or failed.")
+            is CredentialPromptResult.Error ->
+                PasskeyOutcome(available = true, message = prompt.message)
+            is CredentialPromptResult.Success -> {
+                val credential = runCatching { json.parseToJsonElement(prompt.responseJson).jsonObject }
+                    .getOrNull()
+                    ?: return PasskeyOutcome(available = true, message = "Passkey registration failed.")
+                val attestation = credential["response"]
+                    ?.let { it as? JsonObject }?.str("attestationObject").orEmpty()
+                val jwk = extractJwkFromAttestation(attestation)
+                    ?: return PasskeyOutcome(available = true, message = "Could not read the passkey attestation.")
+                val verified = runCatching {
+                    invokePasskeyAuth(
+                        session,
+                        buildJsonObject {
+                            put("action", "register_verify")
+                            put("user_id", session.userId)
+                            put("email", session.email)
+                            put("challenge_id", challengeId)
+                            put("credential", credential)
+                            put("publicKeyJwk", jwk)
+                        }
+                    )
+                }.getOrElse {
+                    return PasskeyOutcome(available = true, message = it.message ?: "Passkey registration failed.")
+                }
+                if (verified["success"]?.let { it is JsonPrimitive && it.content == "true" } == true) {
+                    PasskeyOutcome(available = true, registered = true)
+                } else {
+                    PasskeyOutcome(
+                        available = true,
+                        message = verified["error"]?.let { (it as? JsonPrimitive)?.contentOrNull }
+                            ?: "Passkey registration failed."
+                    )
+                }
+            }
+        }
+    }
+
     override suspend fun emitPasswordChangedSignal(session: AuthSession) {
         val body = buildJsonObject {
             put("type", "password_changed")
@@ -966,6 +1131,140 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
     )
 }
 
+// -- attestation JWK extraction -------------------------------------------
+// The passkey-auth function stores the credential public key as a JWK
+// (web: getPublicKeyJwk via SPKI import). Native attestation arrives as a
+// CBOR attestationObject; pull the COSE EC point out of authData instead.
+
+private fun extractJwkFromAttestation(attestationObjectB64: String): JsonObject? {
+    val bytes = runCatching { base64UrlDecode(attestationObjectB64) }.getOrNull() ?: return null
+    val root = runCatching { CborReader(bytes).readValue() as? Map<*, *> }.getOrNull() ?: return null
+    val authData = root["authData"] as? ByteArray ?: return null
+    if (authData.size < 37) return null
+    val flags = authData[32].toInt() and 0xFF
+    if (flags and 0x40 == 0) return null
+    var pos = 37 + 16
+    if (pos + 2 > authData.size) return null
+    val credIdLen = ((authData[pos].toInt() and 0xFF) shl 8) or (authData[pos + 1].toInt() and 0xFF)
+    pos += 2 + credIdLen
+    if (pos >= authData.size) return null
+    val cose = runCatching { CborReader(authData.copyOfRange(pos, authData.size)).readValue() as? Map<*, *> }
+        .getOrNull() ?: return null
+    val x = cose[-2L] as? ByteArray ?: return null
+    val y = cose[-3L] as? ByteArray ?: return null
+    if (x.size != 32 || y.size != 32) return null
+    return buildJsonObject {
+        put("kty", "EC")
+        put("crv", "P-256")
+        put("x", base64UrlEncode(x))
+        put("y", base64UrlEncode(y))
+    }
+}
+
+/** Minimal definite-length CBOR reader (maps/arrays/bytes/text/ints/tags). */
+private class CborReader(private val bytes: ByteArray) {
+    private var pos = 0
+
+    fun readValue(): Any? {
+        if (pos >= bytes.size) return null
+        val initial = bytes[pos++].toInt() and 0xFF
+        val major = initial ushr 5
+        val info = initial and 0x1F
+        return when (major) {
+            0 -> readArg(info)
+            1 -> -1 - readArg(info)
+            2 -> readBytes(info)
+            3 -> readBytes(info)?.toString(Charsets.UTF_8)
+            4 -> {
+                val len = readArg(info)
+                if (len < 0) {
+                    val list = mutableListOf<Any?>()
+                    while (!isBreak()) list.add(readValue())
+                    list
+                } else {
+                    List(len.toInt()) { readValue() }
+                }
+            }
+            5 -> {
+                val len = readArg(info)
+                val map = LinkedHashMap<Any?, Any?>()
+                if (len < 0) {
+                    while (!isBreak()) {
+                        val k = readValue(); val v = readValue(); map[k] = v
+                    }
+                } else {
+                    repeat(len.toInt()) {
+                        val k = readValue(); val v = readValue(); map[k] = v
+                    }
+                }
+                map
+            }
+            6 -> {
+                readArg(info)
+                readValue()
+            }
+            else -> {
+                when (info) {
+                    20 -> false
+                    21 -> true
+                    22, 23 -> null
+                    24 -> { skip(1); null }
+                    25 -> { skip(2); null }
+                    26 -> { skip(4); null }
+                    27 -> { skip(8); null }
+                    else -> null
+                }
+            }
+        }
+    }
+
+    private fun isBreak(): Boolean {
+        if (pos < bytes.size && (bytes[pos].toInt() and 0xFF) == 0xFF) {
+            pos++
+            return true
+        }
+        return false
+    }
+
+    private fun readArg(info: Int): Long = when {
+        info < 24 -> info.toLong()
+        info == 24 -> readByteU()
+        info == 25 -> (readByteU() shl 8) or readByteU()
+        info == 26 -> (readByteU() shl 24) or (readByteU() shl 16) or (readByteU() shl 8) or readByteU()
+        info == 27 -> {
+            var v = 0L
+            repeat(8) { v = (v shl 8) or readByteU() }
+            v
+        }
+        else -> -1L
+    }
+
+    private fun readByteU(): Long {
+        if (pos >= bytes.size) return 0
+        return (bytes[pos++].toInt() and 0xFF).toLong()
+    }
+
+    private fun readBytes(info: Int): ByteArray? {
+        val len = readArg(info)
+        if (len < 0) {
+            val chunks = mutableListOf<Byte>()
+            while (!isBreak()) {
+                val chunk = readBytes((bytes[pos - 1].toInt() and 0x1F)) ?: break
+                chunks.addAll(chunk.toList())
+            }
+            return chunks.toByteArray()
+        }
+        val end = minOf(bytes.size, pos + len.toInt())
+        val out = bytes.copyOfRange(pos, end)
+        pos = end
+        return out
+    }
+
+    private fun skip(n: Int) {
+        pos = minOf(bytes.size, pos + n)
+    }
+}
+
 // -- tiny JSON helpers (tolerant of the server's loose typing) -------------
 
 private fun JsonObject.prim(key: String): JsonPrimitive? = this[key] as? JsonPrimitive
@@ -1018,7 +1317,10 @@ class FakeSquidApi : SquidApi {
 
     override suspend fun requestPasswordReset(email: String) = Unit
 
-    override suspend fun verifyMfa(session: AuthSession, code: String): AuthSession =
+    override suspend fun listMfaFactors(session: AuthSession): List<MfaFactor> =
+        listOf(MfaFactor("fake-totp", "Authenticator App"))
+
+    override suspend fun verifyMfa(session: AuthSession, code: String, factorId: String?): AuthSession =
         session.copy(aal2Required = false)
 
     override suspend fun trackLoginSuccess(session: AuthSession) = Unit
@@ -1056,6 +1358,12 @@ class FakeSquidApi : SquidApi {
 
     override suspend fun exchangeImplicitTokens(accessToken: String, refreshToken: String): AuthSession =
         AuthSession(accessToken, refreshToken, "fake-user", "you@example.com")
+
+    override suspend fun passkeySignIn(email: String?): PasskeyOutcome =
+        PasskeyOutcome(available = isPasskeyAvailable(), message = "Passkeys are not available in demo mode.")
+
+    override suspend fun passkeyRegister(session: AuthSession): PasskeyOutcome =
+        PasskeyOutcome(available = isPasskeyAvailable(), message = "Passkeys are not available in demo mode.")
 
     override suspend fun emitPasswordChangedSignal(session: AuthSession) = Unit
 

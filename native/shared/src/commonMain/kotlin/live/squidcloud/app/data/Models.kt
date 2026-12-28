@@ -102,4 +102,9 @@ data class SupportMessage(
     val createdAt: String? = null
 )
 
+data class MfaFactor(
+    val id: String,
+    val name: String = ""
+)
+
 class SquidApiException(message: String, val statusCode: Int? = null) : Exception(message)

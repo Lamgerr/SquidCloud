@@ -140,7 +140,7 @@ Play App Signing) and the AASA Team ID, deploy, then verify
 (`adb shell pm verify-app-links --verify-all`; tap a claimed link on a
 physical iOS device). See `iosApp/README.md`.
 
-OAuth is PKCE end to end: verifier stored in the session store,
+OAuth is PKCE end to end (app-scheme return `live.squidcloud.app://oauth/callback` — add it to the Supabase Auth redirect allowlist; the https web callback would strand the session in the browser): verifier stored in the session store,
 S256 challenge, universal-link return to `/oauth/callback` (plus
 `/dashboard` for signup confirmations), provider `?error=` surfaced,
 code exchanged in the shared root. Recovery returns via

@@ -13,9 +13,93 @@ export type VerifyAssertionInput = {
   credential: Credential;
   challenge: string;
   origin: string;
+  /** Extra accepted origins (Android: android:apk-key-hash:<cert>). */
+  allowedOrigins?: string[];
   publicKeyJwk: JsonWebKey;
   rpIdHash?: Uint8Array;
 };
+
+function originAllowed(clientOrigin: string | undefined, input: { origin: string; allowedOrigins?: string[] }): boolean {
+  if (!clientOrigin) return false;
+  if (clientOrigin === input.origin) return true;
+  return input.allowedOrigins?.includes(clientOrigin) ?? false;
+}
+
+function containsBytes(haystack: Uint8Array, needle: number[]): boolean {
+  outer: for (let i = 0; i + needle.length <= haystack.length; i++) {
+    for (let j = 0; j < needle.length; j++) if (haystack[i + j] !== needle[j]) continue outer;
+    return true;
+  }
+  return false;
+}
+
+/** Minimal CBOR reader for the COSE_Key inside attested credential data. */
+function readCborValue(buf: Uint8Array, pos: { i: number }): unknown {
+  if (pos.i >= buf.length) return null;
+  const initial = buf[pos.i++];
+  const major = initial >> 5;
+  const info = initial & 0x1f;
+  const arg = (): number => {
+    if (info < 24) return info;
+    if (info === 24) return buf[pos.i++];
+    if (info === 25) { const v = (buf[pos.i] << 8) | buf[pos.i + 1]; pos.i += 2; return v; }
+    if (info === 26) { const v = ((buf[pos.i] << 24) | (buf[pos.i + 1] << 16) | (buf[pos.i + 2] << 8) | buf[pos.i + 3]) >>> 0; pos.i += 4; return v; }
+    if (info === 27) { let v = 0; for (let k = 0; k < 4; k++) v = v * 256 + buf[pos.i++]; return v; }
+    return -1;
+  };
+  switch (major) {
+    case 0: return arg();
+    case 1: return -1 - arg();
+    case 2: case 3: {
+      const len = arg();
+      if (len < 0) return null;
+      const slice = buf.slice(pos.i, pos.i + len);
+      pos.i += len;
+      return major === 2 ? slice : new TextDecoder().decode(slice);
+    }
+    case 4: {
+      const len = arg();
+      const arr: unknown[] = [];
+      for (let k = 0; k < len; k++) arr.push(readCborValue(buf, pos));
+      return arr;
+    }
+    case 5: {
+      const len = arg();
+      const map = new Map<unknown, unknown>();
+      for (let k = 0; k < len; k++) {
+        const key = readCborValue(buf, pos);
+        map.set(key, readCborValue(buf, pos));
+      }
+      return map;
+    }
+    default: return null;
+  }
+}
+
+/** EC COSE key (x/y/crv) from attested credential data, or null. */
+function extractCoseEcKey(authData: Uint8Array): { x: Uint8Array; y: Uint8Array; crv: number } | null {
+  if ((authData[32] & 0x40) === 0) return null;
+  let pos = 37 + 16;
+  if (pos + 2 > authData.length) return null;
+  const credLen = (authData[pos] << 8) | authData[pos + 1];
+  pos += 2 + credLen;
+  if (pos >= authData.length) return null;
+  const cursor = { i: pos };
+  const cose = readCborValue(authData, cursor);
+  if (!(cose instanceof Map)) return null;
+  const x = cose.get(-2);
+  const y = cose.get(-3);
+  const crv = cose.get(-1);
+  if (!(x instanceof Uint8Array) || !(y instanceof Uint8Array) || typeof crv !== "number") return null;
+  return { x, y, crv };
+}
+
+function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i++) diff |= a[i] ^ b[i];
+  return diff === 0;
+}
 
 function fromBase64Url(value: string): Uint8Array {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((value.length + 3) % 4);
@@ -165,6 +249,7 @@ export async function verifyRegistration(input: {
   credential: any;
   challenge: string;
   origin: string;
+  allowedOrigins?: string[];
   rpIdHash: Uint8Array;
   publicKeyJwk: JsonWebKey;
 }): Promise<boolean> {
@@ -176,7 +261,7 @@ export async function verifyRegistration(input: {
     try { client = JSON.parse(new TextDecoder().decode(clientJSON)); } catch { return false; }
     if (client.type !== "webauthn.create") return false;
     if (client.challenge !== input.challenge) return false;
-    if (client.origin !== input.origin) return false;
+    if (!originAllowed(client.origin, input)) return false;
     if (client.crossOrigin === true) return false;
     const att = fromBase64Url(response.attestationObject);
     const authData = extractCborByteString(att, "authData");
@@ -191,7 +276,22 @@ export async function verifyRegistration(input: {
     if (jwk.kty === "EC" && !jwk.crv) return false;
     if (jwk.kty === "RSA" && (!jwk.n || !jwk.e)) return false;
     const signature = extractCborByteString(att, "signature");
-    if (!signature) return false;
+    if (!signature) {
+      // attestation="none" (Android platform authenticators always return
+      // this): no attestation signature exists. Bind the claimed JWK to
+      // the COSE key embedded in authData instead — challenge, origin,
+      // rpIdHash and flags were already verified above, and registration
+      // itself requires an authenticated session.
+      const isNoneFmt = containsBytes(att, [0x64, 0x6e, 0x6f, 0x6e, 0x65]); // CBOR text(4) "none"
+      if (!isNoneFmt) return false;
+      const cose = extractCoseEcKey(authData);
+      if (!cose) return false;
+      if (jwk.kty !== "EC") return false;
+      if (jwk.crv && jwk.crv !== "P-256") return false;
+      if (cose.crv !== 1) return false;
+      if (!jwk.x || !jwk.y) return false;
+      return bytesEqual(cose.x, fromBase64Url(jwk.x)) && bytesEqual(cose.y, fromBase64Url(jwk.y));
+    }
     const clientHash = new Uint8Array(await crypto.subtle.digest("SHA-256", clientJSON));
     const signedData = concat(authData, clientHash);
     const isRsa = jwk.kty === "RSA";

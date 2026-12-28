@@ -5,6 +5,12 @@ Kotlin Multiplatform `shared` module produces the `Shared` framework,
 and Swift only hosts its `ComposeUIViewController` and forwards opened
 URLs into it.
 
+## App icon
+
+`AppIcon-1024.png` (from `public/logo-1024.png`, the cross on a
+near-black tile) is ready for the Xcode asset catalog's 1024pt slot
+when the project is generated; derive the remaining sizes from it.
+
 ## Open-by-default links (Universal Links)
 
 Domain: `https://squidcloud.vercel.app`
