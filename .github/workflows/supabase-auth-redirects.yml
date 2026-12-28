@@ -1,0 +1,74 @@
+name: Supabase Auth Redirects
+
+# Merges the native OAuth redirect URLs into the hosted project's auth
+# config via the Management API (preserving every existing entry and
+# the current site_url). Manual dispatch only — the Supabase deploy
+# workflow deliberately does not push full auth config.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  patch-allowlist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SBP_TOKEN }}
+      PROJECT_REF_VAR: ${{ vars.SUPABASE_PROJECT_REF }}
+    steps:
+      - name: Require SBP_TOKEN secret
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ]; then
+            echo "::error::Actions secret SBP_TOKEN is not set (Settings > Secrets and variables > Actions)."
+            exit 1
+          fi
+
+      - name: Resolve project ref
+        run: |
+          REF="${PROJECT_REF_VAR:-aouqcwbdoyrccjcrhzzi}"
+          echo "SUPABASE_PROJECT_REF=$REF" >> "$GITHUB_ENV"
+          echo "Project ref: $REF"
+
+      - name: Merge redirect allowlist via Management API
+        run: |
+          set -euo pipefail
+          curl -sS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" -H "Accept: application/json" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/auth/config" -o "$RUNNER_TEMP/auth.json"
+          python3 - <<'PY'
+          import json, os
+          cfg = json.load(open(os.path.join(os.environ["RUNNER_TEMP"], "auth.json")))
+          current = [u.strip() for u in str(cfg.get("uri_allow_list") or "").split(",") if u.strip()]
+          want = [
+              "https://squidcloud.vercel.app/oauth/callback",
+              "https://squidcloud.vercel.app/dashboard",
+              "live.squidcloud.app://oauth/callback",
+              "live.squidcloud.app://auth**",
+          ]
+          merged = current + [u for u in want if u not in current]
+          patch = {"uri_allow_list": ",".join(merged)}
+          if cfg.get("site_url"):
+              patch["site_url"] = cfg["site_url"]
+          with open(os.path.join(os.environ["RUNNER_TEMP"], "patch.json"), "w") as f:
+              json.dump(patch, f)
+          print("site_url (preserved):", cfg.get("site_url"))
+          print("uri_allow_list:", merged)
+          PY
+          curl -sS -X PATCH \
+            -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            -H "Content-Type: application/json" \
+            --data @"$RUNNER_TEMP/patch.json" \
+            "https://api.supabase.com/v1/projects/$SUPABASE_PROJECT_REF/auth/config" \
+            -o "$RUNNER_TEMP/resp.json" -w "HTTP %{http_code}\n"
+          python3 - <<'PY'
+          import json, os, sys
+          resp = open(os.path.join(os.environ["RUNNER_TEMP"], "resp.json")).read()
+          print(resp[:500])
+          data = json.loads(resp) if resp.strip().startswith("{") else {}
+          allow = str(data.get("uri_allow_list") or "")
+          if "live.squidcloud.app://oauth/callback" not in allow:
+              print("::error::allowlist patch did not stick — check token scope / Management API response above.")
+              sys.exit(1)
+          print("Allowlist patched OK.")
+          PY
