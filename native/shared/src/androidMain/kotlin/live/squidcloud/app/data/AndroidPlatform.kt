@@ -260,14 +260,13 @@ actual fun sha256Base64Url(input: String): String =
     base64UrlEncode(sha256(input.toByteArray(Charsets.UTF_8)))
 
 actual fun isPasskeyAvailable(): Boolean =
-    // Credential Manager prompts exist on API 34+ (Play Services covers
-    // older devices via its own path in the credentials library, and
-    // callers fall back to the TS-site browser flow on any failure).
-    android.os.Build.VERSION.SDK_INT >= 34
+    // Availability is decided by attempting the prompt: the credentials
+    // library covers pre-34 devices via Play Services, and any failure
+    // falls back to the TS-site browser flow in the callers.
+    true
 
 actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult {
     val ctx = AndroidHost.context ?: return CredentialPromptResult.Unavailable
-    if (android.os.Build.VERSION.SDK_INT < 34) return CredentialPromptResult.Unavailable
     val manager = runCatching { CredentialManager.create(ctx) }.getOrNull()
         ?: return CredentialPromptResult.Unavailable
     val request = GetCredentialRequest.Builder()
@@ -289,7 +288,6 @@ actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptRe
 
 actual suspend fun credentialCreate(creationOptionsJson: String): CredentialPromptResult {
     val ctx = AndroidHost.context ?: return CredentialPromptResult.Unavailable
-    if (android.os.Build.VERSION.SDK_INT < 34) return CredentialPromptResult.Unavailable
     val manager = runCatching { CredentialManager.create(ctx) }.getOrNull()
         ?: return CredentialPromptResult.Unavailable
     val request = CreatePublicKeyCredentialRequest(creationOptionsJson)

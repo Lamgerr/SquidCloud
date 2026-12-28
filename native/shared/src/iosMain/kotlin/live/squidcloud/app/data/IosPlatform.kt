@@ -221,9 +221,9 @@ actual fun sha256Base64Url(input: String): String =
 // TODO(ios-passkey): wire ASAuthorizationPlatformPublicKeyCredentialProvider
 // here — the passkey-auth server flow in SquidApi is platform-neutral and
 // only the system prompt is missing on iOS.
-// TODO(ios-passkey): ASAuthorizationPlatformPublicKeyCredentialProvider.
-// Until then iOS uses the TS-site browser flow exclusively.
-actual fun isPasskeyAvailable(): Boolean = false
+// Ceremonies run on the TS site in the browser on iOS (see PasskeyPage);
+// availability is decided there, so the row/button stays enabled.
+actual fun isPasskeyAvailable(): Boolean = true
 
 actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult =
     CredentialPromptResult.Unavailable
