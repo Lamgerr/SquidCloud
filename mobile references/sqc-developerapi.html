@@ -53,7 +53,7 @@ header{position:relative;z-index:1}[data-back]{background:#101110cc}
 const I={"chevron-left": "  <path d=\"m15 18-6-6 6-6\" />", "chevron-right": "  <path d=\"m9 18 6-6-6-6\" />", "key-round": "  <path d=\"M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 0 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4z\" />  <circle cx=\"16.5\" cy=\"7.5\" r=\".5\" fill=\"currentColor\" />", "activity": "  <path d=\"M22 12h-4l-3 9L9 3l-3 9H2\" />", "terminal": "  <path d=\"m4 17 6-6-6-6\" />  <path d=\"M12 19h8\" />", "book-open": "  <path d=\"M12 7v14\" />  <path d=\"M3 18a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h5a4 4 0 0 1 4 4 4 4 0 0 1 4-4h5a1 1 0 0 1 1 1v13a1 1 0 0 1-1 1h-6a3 3 0 0 0-3 3 3 3 0 0 0-3-3z\" />", "lock-keyhole": "  <circle cx=\"12\" cy=\"16\" r=\"1\" />  <rect x=\"3\" y=\"10\" width=\"18\" height=\"12\" rx=\"2\" />  <path d=\"M7 10V7a5 5 0 0 1 10 0v3\" />", "copy": "  <rect width=\"14\" height=\"14\" x=\"8\" y=\"8\" rx=\"2\" ry=\"2\" />  <path d=\"M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2\" />", "play": "  <path d=\"M6 3l14 9-14 9V3z\" />", "check": "  <path d=\"M20 6 9 17l-5-5\" />", "hard-drive": "  <path d=\"M10 16h.01\" />  <path d=\"M2.212 11.577a2 2 0 0 0-.212.896V18a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-5.527a2 2 0 0 0-.212-.896L18.55 5.11A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z\" />  <path d=\"M21.946 12.013H2.054\" />  <path d=\"M6 16h.01\" />", "shield-check": "  <path d=\"M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z\" />  <path d=\"m9 12 2 2 4-4\" />", "code": "  <path d=\"m16 18 6-6-6-6\" />  <path d=\"m8 6-6 6 6 6\" />"},$=s=>document.querySelector(s),svg=n=>`<svg class="i" viewBox="0 0 24 24">${I[n]}</svg>`;
 const BASE='https://aouqcwbdoyrccjcrhzzi.supabase.co/functions/v1/cloudbliss-api';
 const st={name:'Ada',reqs:12480,req7:[42,58,51,74,66,88,72]};
-let keys=['CI deploy','Backup script'],open='keys',ep=0,sent=null,timer,check,apply;
+let keys=['CI deploy','Backup script'],open='keys',timer,check,apply;
 const esc=t=>t.replace(/[<>&"]/g,'');
 const row=(ic,t,s,attr,end=svg('chevron-right'),c='')=>`<button class="row" ${attr}><i class="dot ${c}">${svg(ic)}</i><span><b>${t}</b><small>${s}</small></span>${end}</button>`;
 const card=(c,label,val,sub,go,ic,pin)=>`<div class="nc ${c}"><button class="face" ${go}><small>${label}</small><b>${val}</b><small>${sub}</small></button><button class="pin" ${pin} aria-label="${label}">${svg(ic)}</button></div>`;
@@ -65,26 +65,18 @@ const EP=[
  {m:'GET',p:'/files/FILE_ID/download',d:'Download a file',param:'File ID',resp:'200 · binary stream\nContent-Disposition: attachment;\nfilename="report.pdf"'},
  {m:'DELETE',p:'/files/FILE_ID',d:'Delete a file',param:'File ID',resp:'{\n  "deleted": true, "id": "9f2c41…"\n}'},
  {m:'POST',p:'/files/FILE_ID/restore',d:'Restore a deleted file',param:'File ID',resp:'{\n  "restored": true\n}'}];
-const curlFor=e=>`curl -X ${e.m} ${BASE}${e.p.replace('FILE_ID', st.param||'FILE_ID')} \\\n  -H "X-SquidCloud-Key: sqc_live_…"`;st.param='';
 function home(){$('#home .wrap').innerHTML=`<header><button class="round" data-a="files" aria-label="Back to files">${svg('chevron-left')}</button><button class="round av" data-a="avatar" aria-label="Profile">A</button></header>
 <h1>Developer API</h1><p class="desc">Keys and endpoints for your scripts.</p>
 <button class="url" data-a="copybase" style="width:100%;text-align:left">${svg('lock-keyhole')}<span>${BASE}</span></button>
-<div class="cards">${card('sage','Requests','12,480','This month','data-go="playground"','activity','data-go="playground"')}${card('','API keys',keys.length+' keys',keys.length?'Tap to manage':'None yet','data-go="keys"','key-round','data-go="keys"')}</div>
+<div class="cards">${card('sage','Requests','12,480','This month','','activity','')}${card('','API keys',keys.length+' keys',keys.length?'Tap to manage':'None yet','data-go="keys"','key-round','data-go="keys"')}</div>
 <div class="chart"><small>Requests · last 7 days</small><div class="bars">${st.req7.map(v=>`<i style="height:${v}%"></i>`).join('')}</div><div class="chartdays"><span>Mon</span><span>Tue</span><span>Wed</span><span>Thu</span><span>Fri</span><span>Sat</span><span>Today</span></div></div>
-<h3>Manage</h3>${row('key-round','API keys','Keys for your scripts','data-go="keys"')}${row('terminal','Playground','Try endpoints live','data-go="playground"')}${row('activity','Status','Service health','data-go="status"')}${row('book-open','Docs','Guides and examples','data-go="docs"')}
+<h3>Manage</h3>${row('key-round','API keys','Keys for your scripts','data-go="keys"')}${row('activity','Status','Service health','data-go="status"')}${row('book-open','Docs','Guides and examples','data-go="docs"')}
 <div class="low"><button class="cta" data-go="keys">Create API key</button></div>`;notch()}
-function epRows(sel){return EP.map((e,i)=>`<button class="row ep ${i==sel?'sel':''}" data-ep="${i}">${meth(e.m)}<span><b>${e.p}</b><small>${e.d}</small></span>${svg('chevron-right')}</button>`).join('')}
-function playgroundHTML(){const e=EP[ep];return epRows(ep)+`<div class="url">${svg('lock-keyhole')}<span>${e.m} ${BASE}${e.p}</span></div>`
- +(e.param?`<label><small>${e.param}</small><input id="param" value="${esc(st.param||'')}" placeholder="${e.param}"></label>`:'')
- +`<button class="cta" id="send" data-a="send">${svg('play')} Send request</button>`
- +`<button class="row" data-a="copycurl" style="justify-content:center"><i class="dot">${svg('copy')}</i><span><b>Copy as cURL</b></span></button>`
- +(sent?`<span class="resp-pill">${sent.status} · ${sent.ms} ms</span><div class="code">${esc(sent.body)}</div>`:`<p class="desc">Responses appear here.</p>`)}
 const P={
 keys:['Developer API',()=>keys.map((k,i)=>row('key-round',esc(k),'sqc_••••••••, tap to revoke',`data-a="revoke" data-i="${i}"`)).join('')+(keys.length?'':'<p class="desc">No keys yet.</p>')+`<div class="low"><button class="cta" data-a="newkey">Create API key</button></div>`],
-playground:['Playground',()=>`<p class="desc" style="margin:-6px 0 6px">Pick an endpoint, then send a real-shaped request.</p>`+playgroundHTML()],
 status:['Status',()=>row('activity','API gateway','99.99% uptime · 38 ms p50','','<em>Operational</em>','green')+row('shield-check','Authentication','Passkeys + password','','<em>Operational</em>','green')+row('hard-drive','Storage','All regions','','<em>Operational</em>','green')+row('code','Edge functions','Cloudbliss API v1','','<em>Operational</em>','green')+`<p class="desc" style="margin-top:18px">Updated just now. Past incidents are posted to the status page on the web.</p>`],
-docs:['Docs',()=>`<button class="url" data-a="copybase" style="width:100%;text-align:left">${svg('lock-keyhole')}<span>${BASE}</span></button><h3>Authentication</h3><p class="desc" style="margin-top:6px">Send your key on every request. Keys are shown once — store them like passwords and revoke any you don’t use.</p><div class="code">curl ${BASE}/files \\\n  -H "X-SquidCloud-Key: sqc_live_…"</div><h3>Quick start</h3><div class="code">curl -X POST ${BASE}/upload \\\n  -F file=@report.pdf \\\n  -H "X-SquidCloud-Key: sqc_live_…"</div><h3>Endpoints</h3>`+EP.map((e,i)=>`<button class="row" data-ep="${i}">${meth(e.m)}<span><b>${e.p}</b><small>${e.d}</small></span>${svg('chevron-right')}</button>`).join('')+`<div class="low"><button class="cta" data-go="playground">Try it in the playground</button></div>`]};
-const D={keys:'Keys are shown once. Revoke any you don’t use.',playground:'Send a request to the live API.',status:'Every system, right now.',docs:'Guides and examples.'};
+docs:['Docs',()=>`<button class="url" data-a="copybase" style="width:100%;text-align:left">${svg('lock-keyhole')}<span>${BASE}</span></button><h3>Authentication</h3><p class="desc" style="margin-top:6px">Send your key on every request. Keys are shown once — store them like passwords and revoke any you don’t use.</p><div class="code">curl ${BASE}/files \\\n  -H "X-SquidCloud-Key: sqc_live_…"</div><h3>Quick start</h3><div class="code">curl -X POST ${BASE}/upload \\\n  -F file=@report.pdf \\\n  -H "X-SquidCloud-Key: sqc_live_…"</div><h3>Endpoints</h3>`+EP.map(e=>`<div class="row" style="cursor:default">${meth(e.m)}<span><b>${e.p}</b><small>${e.d}</small></span></div>`).join('')]};
+const D={keys:'Keys are shown once. Revoke any you don’t use.',status:'Every system, right now.',docs:'Guides and examples.'};
 const enter=(els,x=0)=>els.forEach((e,i)=>e.animate([{opacity:0,transform:`translate(${x}px,24px)`},{opacity:1,transform:'none'}],{duration:700,delay:100+i*50,easing:'cubic-bezier(.22,1,.36,1)',fill:'backwards'}));
 function page(anim){const w=$('#page .wrap'),[t,f]=P[open];w.innerHTML=`<header><button class="round" data-back aria-label="Back">${svg('chevron-left')}</button></header>`+(t?`<h1>${t}</h1><p class="desc" style="margin-bottom:14px">${D[open]}</p>`:'')+f();notch();if(anim)enter([...w.children].slice(1))}
 function notch(){document.querySelectorAll('.face').forEach(e=>{const w=e.offsetWidth,h=e.offsetHeight;e.style.clipPath=`path('M0 28Q0 0 28 0H${w-76}C${w-62} 0 ${w-58} 8 ${w-58} 22V30C${w-58} 46 ${w-46} 58 ${w-30} 58H${w-22}C${w-8} 58 ${w} 66 ${w} 80V${h-28}Q${w} ${h} ${w-28} ${h}H28Q0 ${h} 0 ${h-28}Z')`})}
@@ -97,18 +89,14 @@ const finish=(k,v,m)=>{draw();toast(m)};
 const A={
 newkey:()=>sheet('New API key',input('Key name','k','text'),'Create',()=>val('k').trim()?'':'Name the key',()=>{keys.push(val('k').trim());page();setTimeout(()=>sheet('Copy it now','<p class="desc">This key is shown only once. Store it in a password manager.</p><div class="url">'+svg('lock-keyhole')+'<span>sqc_live_7f3a9c21d4e8</span></div>','Done',null,()=>toast('Key created')),400)}),
 revoke:b=>sheet('Revoke key?','<p class="desc">Apps using it stop working.</p>','Revoke',null,()=>{keys.splice(+b.dataset.i,1);page();toast('Key revoked')},1),
-send:b=>{b.classList.add('load');b.disabled=true;setTimeout(()=>{sent={status:'200 OK',ms:180+Math.floor(Math.random()*160),body:EP[ep].resp};page()},900)},
 copybase:()=>{copy(BASE);toast('Base URL copied')},
-copycurl:()=>{copy(curlFor(EP[ep]));toast('cURL copied')},
 avatar:()=>toast('Profile lives in Account settings'),
 files:()=>toast('Returns to your files')};
 document.onclick=e=>{const b=e.target.closest('button');if(!b)return;const d=b.dataset;
 if(d.d)return size(d.d);if('x' in d)return close();if('back' in d)return $('#phone').classList.remove('open');
 if('ok' in d){const err=check?.();if(err)return toast(err);b.classList.add('load');b.disabled=true;return setTimeout(()=>{apply();close()},800)}
-if(d.go){open=d.go;sent=null;page(true);$('#page').scrollTop=0;return $('#phone').classList.add('open')}
-if(d.ep!==undefined){ep=+d.ep;if(open=='docs'){open='playground'}sent=null;page(true);$('#page').scrollTop=0;$('#phone').classList.add('open');return}
+if(d.go){open=d.go;page(true);$('#page').scrollTop=0;return $('#phone').classList.add('open')}
 A[d.a]?.(b)};
-document.oninput=e=>{if(e.target.id=='param')st.param=e.target.value};
 function size(s){const full=s=='full',[w,h,m]=full?[innerWidth,innerHeight]:s.split(','),p=$('#phone');p.style.width=w+'px';p.style.height=h+'px';p.style.zoom=full?1:Math.min(1,(innerWidth-24)/w);p.classList.toggle('split',m=='book'||+w>=840||(+h<500&&+w>h*1.4));notch()}
 size(innerWidth<600?'full':'393,820');draw();enter([...$('#home .wrap').children]);document.fonts.ready.then(notch);onresize=()=>size(cur);
 </script></body></html>
