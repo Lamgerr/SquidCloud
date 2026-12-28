@@ -415,6 +415,8 @@ fun AuthScreen(
         val split = maxWidth >= 840.dp || (maxHeight < 500.dp && maxWidth > maxHeight * 1.4f)
         val short = maxHeight < 500.dp && !split
         val density = LocalDensity.current
+        val rootMaxWidth = maxWidth
+        val rootMaxHeight = maxHeight
 
         val artHeight by animateDpAsState(
             targetValue = if (split) maxHeight else (formTopDp?.minus(12.dp) ?: (maxHeight * 0.5f)).coerceAtLeast(0.dp),
@@ -443,9 +445,9 @@ fun AuthScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = maxHeight)
+                    .heightIn(min = rootMaxHeight)
                     .padding(
-                        if (split) PaddingValues(start = maxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
+                        if (split) PaddingValues(start = rootMaxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
                         else PaddingValues(horizontal = 28.dp, vertical = 0.dp, top = 90.dp, bottom = 32.dp)
                     )
                     .imePadding(),

@@ -179,20 +179,6 @@ actual fun prefersReducedMotion(): Boolean {
     return scale == 0f
 }
 
-@Composable
-actual fun PixelMark(size: androidx.compose.ui.unit.Dp, color: Color) {
-    val resId = if (color == Color.White) {
-        live.squidcloud.shared.R.drawable.brand_mark
-    } else {
-        live.squidcloud.shared.R.drawable.brand_mark_dark
-    }
-    Image(
-        painter = androidx.compose.ui.res.painterResource(resId),
-        contentDescription = null,
-        modifier = Modifier.size(size),
-        contentScale = ContentScale.Fit
-    )
-}
 
 actual fun isBiometricAvailable(): Boolean {
     val ctx = AndroidHost.context ?: return false

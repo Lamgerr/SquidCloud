@@ -141,20 +141,6 @@ actual fun authFontFamily(): androidx.compose.ui.text.font.FontFamily =
 
 actual fun prefersReducedMotion(): Boolean = platform.UIKit.UIAccessibility.isReduceMotionEnabled
 
-@Composable
-actual fun PixelMark(size: androidx.compose.ui.unit.Dp, color: Color) {
-    androidx.compose.foundation.Canvas(Modifier.size(size)) {
-        val cell = this.size.minDimension / 4f
-        val cells = listOf(1f to 0f, 0f to 1f, 1f to 1f, 2f to 1f, 1f to 2f)
-        cells.forEach { (x, y) ->
-            drawRect(
-                color = color,
-                topLeft = androidx.compose.ui.geometry.Offset(x * cell, y * cell),
-                size = androidx.compose.ui.geometry.Size(cell, cell)
-            )
-        }
-    }
-}
 
 actual fun isBiometricAvailable(): Boolean {
     val ctx = platform.LocalAuthentication.LAContext()

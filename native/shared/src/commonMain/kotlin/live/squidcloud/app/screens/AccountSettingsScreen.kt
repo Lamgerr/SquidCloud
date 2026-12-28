@@ -9,6 +9,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -397,6 +399,7 @@ fun AccountSettingsScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(SetColor.Bg)) {
         val split = maxWidth >= 840.dp || (maxHeight < 500.dp && maxWidth > maxHeight * 1.4f)
         val density = LocalDensity.current
+        val rootMaxHeight = maxHeight
         val rootWidthPx = with(density) { maxWidth.toPx() }
 
         @Composable
@@ -412,7 +415,7 @@ fun AccountSettingsScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .heightIn(min = maxHeight)
+                        .heightIn(min = rootMaxHeight)
                         .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 32.dp))
                         .imePadding()
                 ) {
@@ -518,7 +521,7 @@ fun AccountSettingsScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .widthIn(max = 460.dp)
-                        .heightIn(max = maxHeight)
+                        .heightIn(max = rootMaxHeight)
                         .graphicsLayer {
                             alpha = if (sheetHeightPx <= 0f) 0f else 1f
                             translationY = (1f - sheetAnim.value) * sheetHeightPx
@@ -993,7 +996,7 @@ private fun SheetCta(
     onClick: () -> Unit
 ) {
     val interaction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-    val pressed by androidx.compose.foundation.interaction.collectIsPressedAsState(interaction)
+    val pressed by interaction.collectIsPressedAsState()
     val scale by animateFloatAsState(
         targetValue = if (pressed) 0.96f else 1f,
         animationSpec = tween(350, easing = VarE),
@@ -1126,6 +1129,7 @@ private fun SettingsDetail(
     ctx: SettingsCtx
 ) {
     val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     var idx = 0
 
     @Composable
@@ -1521,6 +1525,7 @@ private fun SettingsDetail(
             }
         }
 
+        @Composable
         fun titleBlock(title: String, desc: String) {
             animChild {
                 Text(title, style = authText(font, 32, bold = true), color = SetColor.Ink)
@@ -1594,7 +1599,7 @@ private fun SettingsDetail(
                                 .heightIn(min = 200.dp)
                                 .onSizeChanged {
                                     val d = it.height
-                                    planArtHeight = with(androidx.compose.ui.platform.LocalDensity.current) { d.toDp() }
+                                    planArtHeight = with(density) { d.toDp() }
                                 }
                         ) {
                             AuthArt(
@@ -1605,7 +1610,7 @@ private fun SettingsDetail(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
-                                        translationY = -with(androidx.compose.ui.platform.LocalDensity.current) { 90.dp.toPx() }
+                                        translationY = -with(density) { 90.dp.toPx() }
                                     }
                             )
                         }

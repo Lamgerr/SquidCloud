@@ -341,6 +341,8 @@ fun OnboardingScreen(
         val short = maxHeight < 500.dp && !split
         val density = LocalDensity.current
         val sheetMaxHeight = maxHeight
+        val rootMaxHeight = maxHeight
+        val rootMaxWidth = maxWidth
         val scrollState = rememberScrollState()
 
         val artHeight by animateDpAsState(
@@ -377,9 +379,9 @@ fun OnboardingScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(min = maxHeight)
+                    .heightIn(min = rootMaxHeight)
                     .padding(
-                        if (split) PaddingValues(start = maxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
+                        if (split) PaddingValues(start = rootMaxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
                         else PaddingValues(horizontal = 28.dp, vertical = 0.dp, top = 90.dp, bottom = 32.dp)
                     )
                     .imePadding(),
