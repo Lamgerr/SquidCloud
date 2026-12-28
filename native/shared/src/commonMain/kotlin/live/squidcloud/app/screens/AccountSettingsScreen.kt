@@ -189,7 +189,7 @@ fun AccountSettingsScreen(
         detail = page
         detailOpened = true
         detailEnterKey++
-        scope.launch {
+        scope.launchIfActive {
             launch { openAnim.animateTo(1f, tween(if (reduced) 1 else 700, easing = VarE)) }
             launch { openAlphaAnim.animateTo(1f, tween(if (reduced) 1 else 700, easing = CssEase)) }
         }
@@ -197,7 +197,7 @@ fun AccountSettingsScreen(
 
     fun closePage() {
         detailOpened = false
-        scope.launch {
+        scope.launchIfActive {
             launch { openAnim.animateTo(0f, tween(if (reduced) 1 else 700, easing = VarE)) }
             launch { openAlphaAnim.animateTo(0f, tween(if (reduced) 1 else 700, easing = CssEase)) }
         }
@@ -224,7 +224,7 @@ fun AccountSettingsScreen(
         sheetSpec = spec
         sheetVisible = true
         sheetId++
-        scope.launch {
+        scope.launchIfActive {
             launch { sheetAnim.animateTo(1f, tween(if (reduced) 1 else 650, easing = VarE)) }
             launch { scrimAnim.animateTo(1f, tween(if (reduced) 1 else 450, easing = CssEase)) }
         }
@@ -232,7 +232,7 @@ fun AccountSettingsScreen(
 
     fun closeSheet() {
         val id = sheetId
-        scope.launch {
+        scope.launchIfActive {
             launch { sheetAnim.animateTo(0f, tween(if (reduced) 1 else 650, easing = VarE)) }
             launch { scrimAnim.animateTo(0f, tween(if (reduced) 1 else 450, easing = CssEase)) }
             delay(if (reduced) 1 else 700)
@@ -250,9 +250,16 @@ fun AccountSettingsScreen(
         }
         val openedId = sheetId
         sheetBusy = true
-        scope.launch {
+        scope.launchIfActive {
             val startedAt = nowEpochMs()
-            val result = runCatching { spec.apply() }
+            val result: Result<Unit> = try {
+                Result.success(spec.apply())
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                sheetBusy = false
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
             val elapsed = nowEpochMs() - startedAt
             if (elapsed < 800) delay(800 - elapsed)
             sheetBusy = false
@@ -352,7 +359,7 @@ fun AccountSettingsScreen(
         onDisplayChange = { displayInput = it; profileTouched = true },
         profileDirty = fullInput.trim() != initialFull.trim() || displayInput.trim() != initialDisplay.trim(),
         onSaveProfile = {
-            scope.launch {
+            scope.launchIfActive {
                 val r = runCatching { api.updateProfileNames(session, fullInput, displayInput) }
                 r.onSuccess {
                     initialFull = fullInput.trim()
@@ -377,6 +384,7 @@ fun AccountSettingsScreen(
         reduced = reduced,
         toast = { toast(it) },
         openSheet = { spec -> openSheet(spec) },
+        closeSheet = { closeSheet() },
         onVaultChanged = { vaultTick++ },
         onPasskeyBrowser = onPasskeyBrowser,
         requestPasskeyRegister = { pendingPkRegister = true },
@@ -416,7 +424,7 @@ fun AccountSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = rootMaxHeight)
-                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 32.dp))
+                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 112.dp))
                         .imePadding()
                 ) {
                     content()
@@ -1181,16 +1189,39 @@ private fun SettingsDetail(
             SheetSpec(
                 title = "Unlock vault",
                 okText = "Unlock",
-                check = { if (unlockPw.isBlank()) "Enter your vault password" else null },
+                check = {
+                    when {
+                        unlockPw.isBlank() -> "Enter your vault password"
+                        unlockPw.length < 8 -> "Use at least 8 characters"
+                        else -> null
+                    }
+                },
                 apply = {
-                    val ok = ctx.api.unlockVaultWithPassword(ctx.session, unlockPw)
-                    if (!ok) throw live.squidcloud.app.data.SquidApiException("Incorrect vault password")
+                    val meta = ctx.api.getVaultMeta(ctx.session)
+                    if (meta == null) {
+                        // First run: the same dialog creates the verifier so a
+                        // new account is never asked to unlock a vault it
+                        // never made (web: VaultSetupDialog).
+                        ctx.api.createVault(ctx.session, unlockPw)
+                        ctx.toast("Vault created and unlocked")
+                    } else {
+                        val ok = ctx.api.unlockVaultWithPassword(ctx.session, unlockPw)
+                        if (!ok) throw live.squidcloud.app.data.SquidApiException("Incorrect vault password")
+                        ctx.toast("Vault unlocked")
+                    }
                     unlockPw = ""
                     ctx.onVaultChanged()
-                    ctx.toast("Vault unlocked")
                 },
                 content = {
-                    SettingsField("Vault password", unlockPw, { unlockPw = it }, font, password = true)
+                    Column {
+                        SettingsField("Vault password", unlockPw, { unlockPw = it }, font, password = true)
+                        Text(
+                            "If you haven't set a vault password yet, this one becomes it.",
+                            style = authText(font, 12),
+                            color = SetColor.Mute,
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
+                    }
                 }
             )
         )
@@ -1283,20 +1314,34 @@ private fun SettingsDetail(
                         }
                     when {
                         outcome.registered -> ctx.onPasskeyRegistered(true)
-                        outcome.message?.contains("cancelled") == true ->
-                            throw live.squidcloud.app.data.SquidApiException("Passkey registration was cancelled or failed.")
-                        else -> {
-                            ctx.requestPasskeyRegister()
-                            ctx.onPasskeyBrowser()
-                        }
+                        outcome.available.not() -> throw live.squidcloud.app.data.SquidApiException(
+                            "This device can't create a passkey. Add a screen lock and Google Password Manager, then try again."
+                        )
+                        else -> throw live.squidcloud.app.data.SquidApiException(
+                            outcome.message ?: "Passkey registration failed. Please try again."
+                        )
                     }
                 },
                 content = {
-                    Text(
-                        "Your device will ask for your face or fingerprint.",
-                        style = authText(font, 13),
-                        color = SetColor.Mute
-                    )
+                    Column {
+                        Text(
+                            "Your device will ask for your face or fingerprint. The passkey is created here and never leaves your phone.",
+                            style = authText(font, 13),
+                            color = SetColor.Mute
+                        )
+                        Text(
+                            "Trouble with the native prompt? Use the web instead",
+                            style = authText(font, 13, bold = true),
+                            color = SetColor.Sage,
+                            modifier = Modifier
+                                .padding(top = 16.dp)
+                                .clickable {
+                                    ctx.closeSheet()
+                                    ctx.onPasskeyBrowser()
+                                }
+                                .padding(vertical = 6.dp)
+                        )
+                    }
                 }
             )
         )
@@ -1308,7 +1353,7 @@ private fun SettingsDetail(
             ctx.toast("Biometric unlock isn't available on this device")
             return
         }
-        scope.launch {
+        scope.launchIfActive {
             val r = runCatching { ctx.api.setBiometricEnabled(ctx.session, turningOn) }
             if (r.isSuccess) {
                 ctx.onBioChanged(turningOn)
@@ -1329,7 +1374,7 @@ private fun SettingsDetail(
             }
             return
         }
-        scope.launch {
+        scope.launchIfActive {
             val enroll = runCatching { ctx.api.enrollTotp(ctx.session) }
             enroll.onSuccess { result ->
                 mfaEnrollSecret = result.secret
@@ -1535,7 +1580,7 @@ private fun SettingsDetail(
     fun togglePref(key: String, value: Boolean, apply: (NotifPrefs) -> NotifPrefs) {
         val updated = apply(ctx.notifPrefs)
         ctx.onNotifChanged(updated)
-        scope.launch { ctx.api.updateNotificationPref(ctx.session, key, JsonPrimitive(value)) }
+        scope.launchIfActive { ctx.api.updateNotificationPref(ctx.session, key, JsonPrimitive(value)) }
         ctx.toast("Saved")
     }
 
@@ -1786,7 +1831,7 @@ private fun SettingsDetail(
                                 PressBox(
                                     onClick = {
                                         ctx.onNotifChanged(ctx.notifPrefs.copy(warningLeadDays = days))
-                                        scope.launch {
+                                        scope.launchIfActive {
                                             ctx.api.updateNotificationPref(
                                                 ctx.session, "warning_lead_days", JsonPrimitive(days)
                                             )
@@ -1900,6 +1945,7 @@ private class SettingsCtx(
     val reduced: Boolean,
     val toast: (String) -> Unit,
     val openSheet: (SheetSpec) -> Unit,
+    val closeSheet: () -> Unit,
     val onVaultChanged: () -> Unit,
     val onPasskeyBrowser: () -> Unit,
     val requestPasskeyRegister: () -> Unit,

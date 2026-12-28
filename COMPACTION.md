@@ -172,3 +172,17 @@ All primitives exist (see above); UI wiring + new screens still needed. Use `mob
 2. Apply immediate bug fixes (#1-#3) + verify #4; rebuild via CI to confirm base compiles (uncommitted-in-this-session platform/SquidApi code was never compiled—expect/fix any CI errors).
 3. Build out upload/download/preview/share + UploadManager + MediaScreen + profile sheet/avatar ring + dock/nav/animations per mockups and the plan above; ensure cancellation-safe coroutines.
 4. Push to `fresh-main`, watch CI green, download APK, test on device: upload via picker + share intent, progress + avatar ring + notification, download to Downloads, image/text preview, share sheet for links, media backup toggle + backup now, old bottom bar gone, 2FA not re-prompted on relaunch, premium TOTP/OAuth screens, Discord icon aspect.
+
+## Session 2026-12-28 — production pass (native)
+
+All seven asks from the latest message are implemented in `native/` (web untouched):
+
+1. **Coroutine crash** — `screens/V6Ui.kt` `CoroutineScope.launchIfActive` is used by `V6SheetController` and every screen coroutine (Dashboard 9, Account 10, Auth 6, Onboarding 7, Developer 4, Support 4). `V6SheetController.ok()` rethrows `CancellationException` instead of swallowing it.
+2. **Dashboard mockup** — profile sheet on the avatar (Backup / Settings), avatar progress ring + 2.6 s done badge, upload queue cards, `UploadManager` (160 MB cap), shared-intent auto-upload, real download (`saveToDownloads`), image/text preview overlay, share-link native sheet, shared-link sheet with Copy / Share / Stop. Floating dock is solid `#1B1D1B`, no outline; hides on scroll down and returns near the top; Files tap scrolls to top. Old `BottomTabs` (orange bar) deleted from `Main.kt`; `FloatingAppDock` covers Account / Developer / Support.
+3. **Discord icon** — `DiscordIcon` default height 18.66 dp (256:199); GitHub/Google heights also matched to their viewports; OAuth pills got a hairline + gradient.
+4. **TOTP** — `components/TotpChallenge.kt` rebuilt: ambient sage/coral glow, elevated shield badge, 62 dp cells with active/error states, auto-submit, 30 s window bar, verifying spinner, factor chips, coral error + shake, quiet sign-out.
+5. **Passkeys** — Account settings registration is native Credential Manager first; the browser link is an explicit fallback row only. Registration still needs the release keystore fingerprint in assetlinks/`ANDROID_APP_CERT_SHA256_FINGERPRINTS`.
+6. **Vault** — create-before-unlock path in Dashboard and Account settings (`getVaultMeta` → `createVault` or `unlockVaultWithPassword`), `VaultSession.lock()` clears master/vault/fallback keys, and Android PBKDF2 uses `PBKDF2WithHmacSHA256` (Kotlin fallback below API 26).
+7. **Developer API** — base URL card with copy, notch stat cards, 7-day chart with total, key rows with prefix/last-used, copy buttons on docs snippets, weight-spacer fix in the scroll column.
+
+Verification: `:shared:compileDebugKotlinAndroid` and `:androidApp:assembleDebug` are green locally (`BUILD SUCCESSFUL`, 12 MB APK). No emulator/KVM in this sandbox, so no device screenshots; iOS targets were not compiled (Linux host). Remaining device checks: passkey registration with the CI keystore, media backup permission flow, large-file upload memory, and a visual pass against `mobile references/sqc-dashboard.html`.

@@ -1,0 +1,176 @@
+package live.squidcloud.app.data
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+
+enum class UploadState { Queued, Running, Done, Failed }
+
+data class UploadTask(
+    val id: Long,
+    val name: String,
+    val sizeBytes: Long,
+    val progress: Int,
+    val state: UploadState,
+    val uri: String = "",
+    val error: String? = null
+)
+
+/**
+ * Background upload queue for the dashboard and media backup. The mockup
+ * keeps uploads alive across tab switches (`Background upload · chunked`)
+ * and reports progress through the avatar ring, so the queue lives outside
+ * the composition and only exposes snapshot state.
+ */
+object UploadManager {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var seq = 0L
+
+    var tasks by mutableStateOf<List<UploadTask>>(emptyList())
+        private set
+    var completedTick by mutableIntStateOf(0)
+        private set
+    var lastCompletedAt by mutableStateOf(0L)
+        private set
+
+    val active: Boolean
+        get() = tasks.any { it.state == UploadState.Queued || it.state == UploadState.Running }
+
+    val progress: Int
+        get() {
+            val running = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
+            if (running.isEmpty()) return if (tasks.isNotEmpty()) 100 else 0
+            return running.sumOf { it.progress } / running.size
+        }
+
+    fun enqueue(
+        api: SquidApi,
+        session: AuthSession,
+        workspaceId: String?,
+        folderPath: String?,
+        items: List<SharedFileInfo>
+    ) {
+        if (items.isEmpty()) return
+        val queued = items.map { item ->
+            UploadTask(
+                id = ++seq,
+                name = item.name,
+                sizeBytes = item.sizeBytes,
+                progress = 0,
+                state = UploadState.Queued,
+                uri = item.uri
+            )
+        }
+        tasks = tasks + queued
+        keepUploadsAlive(true)
+        scope.launch {
+            queued.forEach { task ->
+                val item = items.firstOrNull { it.uri == task.uri && it.name == task.name }
+                if (item == null) {
+                    update(task.id) { it.copy(state = UploadState.Failed, error = "File is no longer available") }
+                    return@forEach
+                }
+                if (item.sizeBytes > 160L * 1024 * 1024) {
+                    update(task.id) {
+                        it.copy(state = UploadState.Failed, error = "Too large for on-device upload (max 160 MB)")
+                    }
+                    return@forEach
+                }
+                update(task.id) { it.copy(state = UploadState.Running, progress = 2) }
+                try {
+                    val bytes = readUriBytes(item.uri)
+                        ?: throw IllegalStateException("Could not read ${item.name}")
+                    api.cloudUploadFile(
+                        session = session,
+                        name = item.name,
+                        mime = mimeTypeForName(item.name),
+                        bytes = bytes,
+                        parentFolder = folderPath?.takeIf { it.isNotBlank() },
+                        workspaceId = workspaceId,
+                        onProgress = { p -> update(task.id) { it.copy(progress = p.coerceIn(2, 99)) } }
+                    )
+                    removeSharedFile(item.uri)
+                    update(task.id) { it.copy(progress = 100, state = UploadState.Done) }
+                    completedTick++
+                    lastCompletedAt = nowEpochMs()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    update(task.id) {
+                        it.copy(state = UploadState.Failed, error = e.message ?: "Upload failed")
+                    }
+                }
+            }
+            keepUploadsAlive(active)
+            delay(5_000)
+            tasks = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
+        }
+    }
+
+    fun clearFinished() {
+        tasks = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
+    }
+
+    private fun update(id: Long, transform: (UploadTask) -> UploadTask) {
+        tasks = tasks.map { if (it.id == id) transform(it) else it }
+    }
+}
+
+fun mimeTypeForName(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+    "jpg", "jpeg" -> "image/jpeg"
+    "png" -> "image/png"
+    "gif" -> "image/gif"
+    "webp" -> "image/webp"
+    "heic", "heif" -> "image/heic"
+    "mp4" -> "video/mp4"
+    "mov" -> "video/quicktime"
+    "webm" -> "video/webm"
+    "m4a", "aac" -> "audio/mp4"
+    "mp3" -> "audio/mpeg"
+    "wav" -> "audio/wav"
+    "ogg" -> "audio/ogg"
+    "pdf" -> "application/pdf"
+    "doc" -> "application/msword"
+    "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+    "xls" -> "application/vnd.ms-excel"
+    "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+    "ppt" -> "application/vnd.ms-powerpoint"
+    "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+    "zip" -> "application/zip"
+    "txt", "md", "log" -> "text/plain"
+    "json" -> "application/json"
+    "csv" -> "text/csv"
+    "svg" -> "image/svg+xml"
+    else -> "application/octet-stream"
+}
+
+fun isMediaName(name: String): Boolean {
+    val kind = name.substringAfterLast('.', "").lowercase()
+    return kind in setOf(
+        "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp",
+        "mp4", "mov", "webm", "mkv", "3gp", "avi",
+        "m4a", "aac", "mp3", "wav", "ogg", "flac"
+    )
+}
+
+fun formatBytes(bytes: Long): String {
+    if (bytes < 1024) return "$bytes B"
+    val units = listOf("KB", "MB", "GB", "TB")
+    var value = bytes.toDouble() / 1024
+    var unit = 0
+    while (value >= 1024 && unit < units.lastIndex) {
+        value /= 1024
+        unit++
+    }
+    return if (value >= 10) "${value.toInt()} ${units[unit]}" else {
+        val rounded = (value * 10).toInt() / 10.0
+        "$rounded ${units[unit]}"
+    }
+}

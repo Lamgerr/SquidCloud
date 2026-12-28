@@ -40,6 +40,7 @@ import live.squidcloud.app.screens.AccountSettingsScreen
 import live.squidcloud.app.screens.AuthScreen
 import live.squidcloud.app.screens.DashboardScreen
 import live.squidcloud.app.screens.DeveloperApiScreen
+import live.squidcloud.app.screens.FloatingAppDock
 import live.squidcloud.app.screens.OnboardingScreen
 import live.squidcloud.app.screens.SupportScreen
 import live.squidcloud.app.theme.SquidColor
@@ -291,8 +292,8 @@ fun SquidApp(
                             }
                         })
                     } else if (session != null) {
-                        Column(Modifier.fillMaxSize()) {
-                            Box(Modifier.weight(1f)) {
+                        Box(Modifier.fillMaxSize()) {
+                            Box(Modifier.fillMaxSize()) {
                                 when (gate.tab) {
                                     MainTab.DASHBOARD -> DashboardScreen(
                                         api = api,
@@ -326,7 +327,15 @@ fun SquidApp(
                                     MainTab.SUPPORT -> SupportScreen(api, session)
                                 }
                             }
-                            BottomTabs(active = gate.tab, onSelect = { viewModel.selectTab(it) })
+                            if (gate.tab != MainTab.DASHBOARD) {
+                                FloatingAppDock(
+                                    active = gate.tab,
+                                    onSelect = { viewModel.selectTab(it) },
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(bottom = 14.dp)
+                                )
+                            }
                         }
                     } else {
                         Splash()
@@ -391,41 +400,4 @@ private fun tabForNext(next: String): MainTab = when {
     next.startsWith("/developer-api") -> MainTab.DEVELOPER
     next.startsWith("/support") -> MainTab.SUPPORT
     else -> MainTab.DASHBOARD
-}
-
-@Composable
-private fun BottomTabs(active: MainTab, onSelect: (MainTab) -> Unit) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .background(SquidColor.Panel)
-            .border(0.dp, Color.Transparent)
-    ) {
-        Box(Modifier.fillMaxWidth().height(1.dp).background(SquidColor.Line))
-        Row(Modifier.fillMaxWidth().padding(vertical = 10.dp)) {
-            MainTab.entries.forEach { tab ->
-                val isActive = tab == active
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .clickable { onSelect(tab) }
-                        .padding(vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    Box(
-                        Modifier
-                            .width(8.dp)
-                            .height(3.dp)
-                            .background(if (isActive) SquidColor.Brand else Color.Transparent)
-                    )
-                    Spacer(Modifier.height(7.dp))
-                    Text(
-                        tab.label.uppercase(),
-                        style = SquidType.Eyebrow,
-                        color = if (isActive) SquidColor.Ink else SquidColor.Faint
-                    )
-                }
-            }
-        }
-    }
 }

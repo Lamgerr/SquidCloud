@@ -548,3 +548,18 @@ Under `vite --config vite.harness.config.mts`, `bg-[#e8e7e1]`-style classes are 
 from the served stylesheet and buttons lose their fill; production builds do generate
 them. Set colour inline anywhere the harness must look right (the dialog's primary button
 does), and do not chase this by editing the Tailwind config.
+
+## Native app (`native/`, Kotlin Multiplatform + Compose)
+
+- The native client calls the **existing** TS/Supabase backend (`cloudbliss-api`, `passkey-auth`, PostgREST/RPCs). Never add a second backend for it.
+- Compile gate: `cd native && gradle :androidApp:assembleDebug` (CI workflow `build-squidcloud-android-apk.yml` does the same). The sandbox has no KVM/emulator, so visual checks need a device or the web mockups in `mobile references/`.
+- `screens/V6Ui.kt` owns `launchIfActive`. A `rememberCoroutineScope` launch after the composition is disposed throws "The coroutine scope left the composition"; use `scope.launchIfActive` in every screen coroutine that can outlive a tab switch.
+- `Main.kt` wraps authenticated tabs in a `Box` and renders `FloatingAppDock` (solid `#1B1D1B`, no outline) only outside Dashboard. Dashboard owns its five-button file dock. The old orange `BottomTabs` bar is gone — do not reintroduce it.
+- Dashboard hides its dock on scroll down via `snapshotFlow { scrollState.value }` and resets scroll on tab changes. The avatar opens the profile sheet (Backup / Settings) and doubles as the upload progress ring (`UploadManager.active` / `progress` / `lastCompletedAt`).
+- Uploads: `data/UploadManager.kt` is the one queue (snapshot state, foreground keep-alive). It reads a whole URI into memory, capped at 160 MB; larger files need a streaming upload API.
+- Media backup: `screens/MediaScreen.kt` (profile -> Backup), shared preview overlay in `screens/FilePreview.kt`. Both use the server-side `cloudDownloadFile` (BFF decrypts).
+- `components/icons/AppIcons.kt` is hand-maintained; grep for a name before adding one (`CopyIcon`, `EyeIcon`, `ImageIcon`, `SlidersIcon` already exist).
+- Passkeys register natively through Credential Manager. The backend verifies the Android origin against the release keystore fingerprint in `public/.well-known/assetlinks.json` + `ANDROID_APP_CERT_SHA256_FINGERPRINTS`; a locally built debug APK uses the debug key and will fail verification.
+- `PlatformImage` lives in `data/Platform.kt`, not `components/`.
+- `components/TotpChallenge.kt` is shared by Auth; keep its parameter list stable.
+- Account settings passkey registration is native-first; the browser link is an explicit fallback row, never automatic.

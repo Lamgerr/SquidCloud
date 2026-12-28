@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.launch
@@ -45,6 +47,7 @@ import live.squidcloud.app.components.icons.ActivityIcon
 import live.squidcloud.app.components.icons.BookOpenIcon
 import live.squidcloud.app.components.icons.ChevronLeftIcon
 import live.squidcloud.app.components.icons.CodeIcon
+import live.squidcloud.app.components.icons.CopyIcon
 import live.squidcloud.app.components.icons.HardDriveIcon
 import live.squidcloud.app.components.icons.KeyRoundIcon
 import live.squidcloud.app.components.icons.LockKeyholeIcon
@@ -132,7 +135,7 @@ fun DeveloperApiScreen(
     fun openPage(next: DevPage) {
         page = next
         // Reset any open detail slide back to its start before animating in.
-        scope.launch {
+        scope.launchIfActive {
             if (!opened) {
                 openAnim.snapTo(0f)
                 openAlpha.snapTo(0f)
@@ -142,7 +145,7 @@ fun DeveloperApiScreen(
             launch { openAlpha.animateTo(1f, tween(if (reduced) 1 else 700, easing = CssEase)) }
         }
         if (next == DevPage.Keys) {
-            scope.launch {
+            scope.launchIfActive {
                 keysLoading = true
                 runCatching { api.listApiKeys(session) }
                     .onSuccess { keys = it }
@@ -151,7 +154,7 @@ fun DeveloperApiScreen(
             }
         }
         if (next == DevPage.Status) {
-            scope.launch {
+            scope.launchIfActive {
                 healthLoading = true
                 health = runCatching { api.checkApiHealth() }.getOrDefault(emptyList())
                 healthLoading = false
@@ -161,7 +164,7 @@ fun DeveloperApiScreen(
 
     fun closePage() {
         opened = false
-        scope.launch {
+        scope.launchIfActive {
             launch { openAnim.animateTo(0f, tween(if (reduced) 1 else 700, easing = VarE)) }
             launch { openAlpha.animateTo(0f, tween(if (reduced) 1 else 700, easing = CssEase)) }
         }
@@ -279,7 +282,7 @@ fun DeveloperApiScreen(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = rootMaxHeight)
-                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 32.dp))
+                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 112.dp))
                         .imePadding()
                 ) {
                     content()
@@ -292,12 +295,9 @@ fun DeveloperApiScreen(
             pageContent(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.End,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    V6RoundButton(onClick = onBack, reduced = reduced, description = "Back to files", size = 44.dp) {
-                        V6Icon(ChevronLeftIcon, V6Color.Ink, 22.dp)
-                    }
                     Box(
                         Modifier
                             .size(44.dp)
@@ -315,30 +315,17 @@ fun DeveloperApiScreen(
                 }
                 Text(
                     "Developer API",
-                    style = authText(font, 32, bold = true),
+                    style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
                     color = V6Color.Ink,
-                    modifier = Modifier.padding(top = 16.dp)
+                    modifier = Modifier.padding(top = 18.dp)
                 )
                 Text(
-                    "Keys and endpoints for your scripts.",
-                    style = authText(font, 15),
+                    "Keys, usage and endpoints for your scripts.",
+                    style = authText(font, 14),
                     color = V6Color.Mute,
-                    modifier = Modifier.padding(top = 8.dp)
+                    modifier = Modifier.padding(top = 6.dp)
                 )
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .padding(top = 18.dp)
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Color.Black)
-                        .clickable { copy(baseUrl, "Base URL copied") }
-                        .padding(horizontal = 18.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    V6Icon(LockKeyholeIcon, V6Color.Sage, 16.dp)
-                    Spacer(Modifier.width(10.dp))
-                    Text(baseUrl, style = authText(font, 13), color = V6Color.Ink)
-                }
+                BaseUrlCard(baseUrl, font, reduced) { copy(baseUrl, "Base URL copied") }
                 Row(
                     Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -381,7 +368,18 @@ fun DeveloperApiScreen(
                         .background(V6Color.Row)
                         .padding(18.dp)
                 ) {
-                    Text("Requests · last 7 days", style = authText(font, 13), color = V6Color.Mute)
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Requests · last 7 days", style = authText(font, 13), color = V6Color.Mute)
+                        Text(
+                            formatCount(usage.last7Days.sum()).uppercase(),
+                            style = authText(font, 11, bold = true).copy(fontFamily = FontFamily.Monospace),
+                            color = V6Color.Sage
+                        )
+                    }
                     val max = (usage.last7Days.maxOrNull() ?: 0).coerceAtLeast(1)
                     Row(
                         Modifier.fillMaxWidth().height(88.dp).padding(top = 14.dp),
@@ -435,7 +433,7 @@ fun DeveloperApiScreen(
                         onClick = { openPage(DevPage.Docs) }
                     )
                 }
-                Spacer(Modifier.weight(1f))
+                Spacer(Modifier.height(24.dp))
                 V6PrimaryCta(text = "Create API key", font = font, reduced = reduced, onClick = { newKeySheet() })
             }
         }
@@ -450,7 +448,7 @@ fun DeveloperApiScreen(
                     DevPage.Keys -> {
                         Text(
                             "Keys",
-                            style = authText(font, 32, bold = true),
+                            style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
                             color = V6Color.Ink,
                             modifier = Modifier.padding(top = 16.dp)
                         )
@@ -471,7 +469,10 @@ fun DeveloperApiScreen(
                                     V6Row(
                                         icon = KeyRoundIcon,
                                         title = key.name,
-                                        sub = "$prefix••••••••, tap to revoke",
+                                        sub = listOfNotNull(
+                                            "$prefix••••••••",
+                                            key.lastUsedAt?.take(10)?.let { "used $it" } ?: "never used"
+                                        ).joinToString(" · ") + " · tap to revoke",
                                         font = font,
                                         reduced = reduced,
                                         onClick = { revokeSheet(key) }
@@ -479,14 +480,14 @@ fun DeveloperApiScreen(
                                 }
                             }
                         }
-                        Spacer(Modifier.weight(1f))
+                        Spacer(Modifier.height(24.dp))
                         V6PrimaryCta(text = "Create API key", font = font, reduced = reduced, onClick = { newKeySheet() })
                     }
 
                     DevPage.Status -> {
                         Text(
                             "Status",
-                            style = authText(font, 32, bold = true),
+                            style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
                             color = V6Color.Ink,
                             modifier = Modifier.padding(top = 16.dp)
                         )
@@ -559,7 +560,7 @@ fun DeveloperApiScreen(
                     DevPage.Docs -> {
                         Text(
                             "Docs",
-                            style = authText(font, 32, bold = true),
+                            style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
                             color = V6Color.Ink,
                             modifier = Modifier.padding(top = 16.dp)
                         )
@@ -589,15 +590,17 @@ fun DeveloperApiScreen(
                             color = V6Color.Mute,
                             modifier = Modifier.padding(top = 6.dp)
                         )
-                        V6CodeBlock(
+                        CopyCode(
                             "curl $baseUrl/files \\\n  -H \"X-SquidCloud-Key: sqc_live_…\"",
-                            modifier = Modifier.padding(top = 12.dp)
-                        )
+                            font = font,
+                            reduced = reduced
+                        ) { copy("curl $baseUrl/files -H \"X-SquidCloud-Key: sqc_live_…\"", "Copied") }
                         V6SectionLabel("Quick start", font)
-                        V6CodeBlock(
+                        CopyCode(
                             "curl -X POST $baseUrl/upload \\\n  -F file=@report.pdf \\\n  -H \"X-SquidCloud-Key: sqc_live_…\"",
-                            modifier = Modifier.padding(top = 12.dp)
-                        )
+                            font = font,
+                            reduced = reduced
+                        ) { copy("curl -X POST $baseUrl/upload -F file=@report.pdf", "Copied") }
                         V6SectionLabel("Endpoints", font)
                         Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             DOC_ENDPOINTS.forEach { endpoint ->
@@ -687,3 +690,76 @@ private fun DocEndpointRow(endpoint: DocEndpoint, font: androidx.compose.ui.text
     }
 }
 
+
+@Composable
+private fun BaseUrlCard(url: String, font: FontFamily, reduced: Boolean, onCopy: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 18.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(Color.Black)
+            .padding(14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(V6Color.Sage.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center
+        ) {
+            V6Icon(LockKeyholeIcon, V6Color.Sage, 18.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                "BASE URL",
+                style = authText(font, 10, bold = true).copy(letterSpacing = 1.6.sp),
+                color = V6Color.Mute
+            )
+            Text(
+                url,
+                style = authText(font, 12).copy(fontFamily = FontFamily.Monospace),
+                color = V6Color.Ink,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(top = 3.dp)
+            )
+        }
+        Spacer(Modifier.width(10.dp))
+        PressBox(
+            onClick = onCopy,
+            reduced = reduced,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(Color.White.copy(alpha = 0.06f))
+        ) {
+            V6Icon(CopyIcon, V6Color.Ink, 16.dp)
+        }
+    }
+}
+
+@Composable
+private fun CopyCode(text: String, font: FontFamily, reduced: Boolean, onCopy: () -> Unit) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            PressBox(
+                onClick = onCopy,
+                reduced = reduced,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    V6Icon(CopyIcon, V6Color.Sage, 13.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy", style = authText(font, 11, bold = true), color = V6Color.Sage)
+                }
+            }
+        }
+        V6CodeBlock(text, modifier = Modifier.padding(top = 8.dp))
+    }
+}

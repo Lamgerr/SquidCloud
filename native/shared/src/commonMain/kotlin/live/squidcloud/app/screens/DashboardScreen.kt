@@ -1,5 +1,8 @@
 package live.squidcloud.app.screens
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -30,11 +34,17 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -42,6 +52,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.ArrowUpDownIcon
@@ -49,10 +61,12 @@ import live.squidcloud.app.components.icons.BellIcon
 import live.squidcloud.app.components.icons.ChevronRightIcon
 import live.squidcloud.app.components.icons.CircleCheckIcon
 import live.squidcloud.app.components.icons.DownloadIcon
+import live.squidcloud.app.components.icons.EyeIcon
 import live.squidcloud.app.components.icons.FolderIcon
 import live.squidcloud.app.components.icons.FolderInputIcon
 import live.squidcloud.app.components.icons.FolderPlusIcon
 import live.squidcloud.app.components.icons.HouseIcon
+import live.squidcloud.app.components.icons.ImageIcon
 import live.squidcloud.app.components.icons.InboxIcon
 import live.squidcloud.app.components.icons.InfoIcon
 import live.squidcloud.app.components.icons.LinkIcon
@@ -63,12 +77,14 @@ import live.squidcloud.app.components.icons.PebbleFolderIcon
 import live.squidcloud.app.components.icons.PlusIcon
 import live.squidcloud.app.components.icons.SearchIcon
 import live.squidcloud.app.components.icons.Share2Icon
+import live.squidcloud.app.components.icons.SlidersIcon
 import live.squidcloud.app.components.icons.Trash2Icon
 import live.squidcloud.app.components.icons.UploadIcon
 import live.squidcloud.app.components.icons.UsersIcon
 import live.squidcloud.app.components.icons.XIcon
 import live.squidcloud.app.components.icons.pebbleIconForName
 import live.squidcloud.app.data.AuthSession
+import live.squidcloud.app.data.DocumentPicker
 import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.FileRequest
 import live.squidcloud.app.data.FolderItem
@@ -76,6 +92,9 @@ import live.squidcloud.app.data.ShareLink
 import live.squidcloud.app.data.SharedFileInfo
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.SquidApiException
+import live.squidcloud.app.data.UploadManager
+import live.squidcloud.app.data.UploadState
+import live.squidcloud.app.data.UploadTask
 import live.squidcloud.app.data.VaultSession
 import live.squidcloud.app.data.Workspace
 import live.squidcloud.app.data.authFontFamily
@@ -84,6 +103,8 @@ import live.squidcloud.app.data.nowEpochMs
 import live.squidcloud.app.data.nowEpochSec
 import live.squidcloud.app.data.pendingSharedFiles
 import live.squidcloud.app.data.prefersReducedMotion
+import live.squidcloud.app.data.saveToDownloads
+import live.squidcloud.app.data.shareText
 
 private enum class DashTab { Files, Shared, Requests, Trash }
 
@@ -131,6 +152,16 @@ fun DashboardScreen(
     var trashLoading by remember { mutableStateOf(false) }
     var sharedQueue by remember { mutableStateOf<List<SharedFileInfo>>(emptyList()) }
 
+    var mediaOpen by remember { mutableStateOf(false) }
+    var previewTarget by remember { mutableStateOf<FileItem?>(null) }
+    var previewBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var previewLoading by remember { mutableStateOf(false) }
+    var previewError by remember { mutableStateOf<String?>(null) }
+    var showUploadDone by remember { mutableStateOf(false) }
+    var seenCompletion by remember { mutableStateOf(UploadManager.completedTick) }
+    var dockVisible by remember { mutableStateOf(true) }
+    val scrollState = rememberScrollState()
+
     var folderNameInput by remember { mutableStateOf("") }
     var requestTitleInput by remember { mutableStateOf("") }
     var vaultPwInput by remember { mutableStateOf("") }
@@ -148,6 +179,47 @@ fun DashboardScreen(
             }
         sharedQueue = runCatching { pendingSharedFiles() }.getOrDefault(emptyList())
     }
+
+    LaunchedEffect(sharedQueue) {
+        if (sharedQueue.isNotEmpty()) {
+            val queued = sharedQueue
+            UploadManager.enqueue(api, session, activeWorkspaceId, folderPath.ifBlank { null }, queued)
+            sharedQueue = emptyList()
+            toast.show("Uploading ${queued.size} shared file${if (queued.size == 1) "" else "s"}")
+        }
+    }
+
+    LaunchedEffect(UploadManager.completedTick) {
+        if (UploadManager.completedTick != seenCompletion) {
+            seenCompletion = UploadManager.completedTick
+            reloadTick++
+            if (!UploadManager.active) toast.show("Upload complete")
+        }
+    }
+
+    LaunchedEffect(UploadManager.lastCompletedAt) {
+        if (UploadManager.lastCompletedAt > 0) {
+            showUploadDone = true
+            delay(2_600)
+            showUploadDone = false
+        }
+    }
+
+    LaunchedEffect(tab) {
+        scrollState.scrollTo(0)
+        dockVisible = true
+    }
+
+    LaunchedEffect(scrollState) {
+        var last = 0
+        snapshotFlow { scrollState.value }.collect { y ->
+            if (y <= 8) dockVisible = true
+            else if (y > last + 8) dockVisible = false
+            else if (y < last - 8) dockVisible = true
+            last = y
+        }
+    }
+
 
     LaunchedEffect(session, activeWorkspaceId, folderPath, tab, reloadTick) {
         when (tab) {
@@ -219,6 +291,128 @@ fun DashboardScreen(
 
     fun toggleSelect(id: String) {
         selected = if (id in selected) selected - id else selected + id
+    }
+
+    fun startUpload() {
+        sheet.close()
+        DocumentPicker.launch { picked ->
+            if (picked.isNotEmpty()) {
+                UploadManager.enqueue(
+                    api = api,
+                    session = session,
+                    workspaceId = activeWorkspaceId,
+                    folderPath = folderPath.ifBlank { null },
+                    items = picked
+                )
+                toast.show("Uploading ${picked.size} file${if (picked.size == 1) "" else "s"}")
+            }
+        }
+    }
+
+    fun openPreview(file: FileItem) {
+        sheet.close()
+        previewTarget = file
+        previewBytes = null
+        previewError = null
+        previewLoading = true
+        scope.launchIfActive {
+            runCatching { api.cloudDownloadFile(session, file.id) }
+                .onSuccess { previewBytes = it }
+                .onFailure { previewError = it.message ?: "Could not load this file" }
+            previewLoading = false
+        }
+    }
+
+    fun downloadFile(file: FileItem) {
+        scope.launchIfActive {
+            runCatching { api.cloudDownloadFile(session, file.id) }
+                .onSuccess { bytes ->
+                    val mime = file.type.ifBlank { live.squidcloud.app.data.mimeTypeForName(file.name) }
+                    val saved = saveToDownloads(file.name, mime, bytes)
+                    toast.show(if (saved != null) "Saved to Downloads" else "Could not save the file")
+                }
+                .onFailure { toast.show(it.message ?: "Download failed") }
+        }
+    }
+
+    fun shareFile(file: FileItem) {
+        scope.launchIfActive {
+            runCatching { api.createFileShare(session, file.id) }
+                .onSuccess { shareId ->
+                    val url = "$publicAppUrl/s/$shareId"
+                    copyToClipboard(url)
+                    shareText(url, file.name)
+                    toast.show("Link ready to share")
+                    reloadTick++
+                }
+                .onFailure { toast.show(it.message ?: "Could not create link") }
+        }
+    }
+
+    fun profileSheet() {
+        val initial = (session.fullName.ifBlank { null } ?: session.email)
+            .firstOrNull()?.uppercase() ?: "A"
+        sheet.open(
+            V6SheetSpec(
+                title = "Profile",
+                showOk = false,
+                cancelText = "Close",
+                content = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(
+                                Modifier
+                                    .size(56.dp)
+                                    .clip(RoundedCornerShape(percent = 50))
+                                    .background(V6Color.Ink),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(initial, style = authText(font, 22, bold = true), color = Color.Black)
+                            }
+                            Spacer(Modifier.width(14.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    session.fullName.ifBlank { "SquidCloud user" },
+                                    style = authText(font, 17, bold = true),
+                                    color = V6Color.Ink,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    session.email,
+                                    style = authText(font, 12),
+                                    color = V6Color.Mute,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                        OptionRow(
+                            icon = ImageIcon,
+                            title = "Backup",
+                            sub = if (UploadManager.active) "Backing up · ${UploadManager.progress}%" else "Photos, videos & files",
+                            font = font,
+                            reduced = reduced,
+                            badgeColor = V6Color.Sage
+                        ) {
+                            sheet.close()
+                            mediaOpen = true
+                        }
+                        OptionRow(
+                            icon = SlidersIcon,
+                            title = "Settings",
+                            sub = "Account, security & vault",
+                            font = font,
+                            reduced = reduced
+                        ) {
+                            sheet.close()
+                            onOpenAccount()
+                        }
+                    }
+                }
+            )
+        )
     }
 
     fun newFolderSheet() {
@@ -310,13 +504,11 @@ fun DashboardScreen(
                         OptionRow(
                             icon = UploadIcon,
                             title = "Upload files",
+                            sub = "From this device · chunked + encrypted",
                             font = font,
                             reduced = reduced,
                             badgeColor = V6Color.Sage
-                        ) {
-                            sheet.close()
-                            toast.show("Upload from this device isn't wired up yet")
-                        }
+                        ) { startUpload() }
                         OptionRow(
                             icon = FolderPlusIcon,
                             title = "New folder",
@@ -341,17 +533,25 @@ fun DashboardScreen(
             V6SheetSpec(
                 title = "Unlock vault",
                 okText = "Unlock",
-                check = { if (vaultPwInput.isBlank()) "Enter your password" else null },
+                check = {
+                    when {
+                        vaultPwInput.isBlank() -> "Enter your password"
+                        vaultPwInput.length < 8 -> "Use at least 8 characters"
+                        else -> null
+                    }
+                },
                 apply = {
                     val meta = api.getVaultMeta(session)
                     if (meta == null) {
                         api.createVault(session, vaultPwInput)
+                        vaultTick++
+                        toast.show("Vault created and unlocked")
                     } else {
                         val ok = api.unlockVaultWithPassword(session, vaultPwInput)
                         if (!ok) throw SquidApiException("Incorrect vault password")
+                        vaultTick++
+                        toast.show("Vault unlocked")
                     }
-                    vaultTick++
-                    toast.show("Vault unlocked")
                 },
                 content = { V6Field("Vault password", vaultPwInput, { vaultPwInput = it }, font, password = true) }
             )
@@ -414,7 +614,7 @@ fun DashboardScreen(
     }
 
     fun moveFileSheet(file: FileItem) {
-        scope.launch {
+        scope.launchIfActive {
             val allFolders = runCatching { api.listAllFolders(session, activeWorkspaceId) }.getOrDefault(emptyList())
             sheet.open(
                 V6SheetSpec(
@@ -431,7 +631,7 @@ fun DashboardScreen(
                                 badgeColor = V6Color.Sage
                             ) {
                                 sheet.close()
-                                scope.launch {
+                                scope.launchIfActive {
                                     runCatching { api.moveFile(session, file.id, null) }
                                         .onSuccess { toast.show("Moved"); reloadTick++ }
                                         .onFailure { toast.show(it.message ?: "Move failed") }
@@ -446,7 +646,7 @@ fun DashboardScreen(
                                     badgeColor = V6Color.Sage
                                 ) {
                                     sheet.close()
-                                    scope.launch {
+                                    scope.launchIfActive {
                                         val target = folder.path.ifBlank { folder.name }
                                         runCatching { api.moveFile(session, file.id, target) }
                                             .onSuccess { toast.show("Moved"); reloadTick++ }
@@ -470,14 +670,19 @@ fun DashboardScreen(
                 content = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         OptionRow(
+                            icon = EyeIcon,
+                            title = "Preview",
+                            font = font,
+                            reduced = reduced
+                        ) { openPreview(file) }
+                        OptionRow(
                             icon = DownloadIcon,
                             title = "Download",
                             font = font,
                             reduced = reduced
                         ) {
                             sheet.close()
-                            if (!VaultSession.isUnlocked) toast.show("Unlock the vault to download")
-                            else toast.show("Download isn't available in this build yet")
+                            downloadFile(file)
                         }
                         OptionRow(
                             icon = FolderInputIcon,
@@ -501,14 +706,7 @@ fun DashboardScreen(
                             reduced = reduced
                         ) {
                             sheet.close()
-                            scope.launch {
-                                runCatching { api.createFileShare(session, file.id) }
-                                    .onSuccess { shareId ->
-                                        copyLink("$publicAppUrl/s/$shareId", "Link copied")
-                                        reloadTick++
-                                    }
-                                    .onFailure { toast.show(it.message ?: "Could not create link") }
-                            }
+                            shareFile(file)
                         }
                         OptionRow(
                             icon = InfoIcon,
@@ -524,7 +722,7 @@ fun DashboardScreen(
                             badgeColor = V6Color.Coral
                         ) {
                             sheet.close()
-                            scope.launch {
+                            scope.launchIfActive {
                                 runCatching { api.moveFileToTrash(session, file.id, folderPath.ifBlank { null }) }
                                     .onSuccess { toast.show("Moved to trash"); reloadTick++ }
                                     .onFailure { toast.show(it.message ?: "Failed to move to trash") }
@@ -560,7 +758,7 @@ fun DashboardScreen(
                             reduced = reduced
                         ) {
                             sheet.close()
-                            scope.launch {
+                            scope.launchIfActive {
                                 runCatching { api.createFolderShare(session, folder.id) }
                                     .onSuccess { shareId -> copyLink("$publicAppUrl/s/$shareId", "Link copied") }
                                     .onFailure { toast.show(it.message ?: "Could not create link") }
@@ -580,7 +778,7 @@ fun DashboardScreen(
                             badgeColor = V6Color.Coral
                         ) {
                             sheet.close()
-                            scope.launch {
+                            scope.launchIfActive {
                                 runCatching { api.deleteFolder(session, folder.id) }
                                     .onSuccess { toast.show("Moved to trash"); reloadTick++ }
                                     .onFailure { toast.show(it.message ?: "Failed to delete folder") }
@@ -595,7 +793,7 @@ fun DashboardScreen(
     fun bulkDelete() {
         val ids = selected
         if (ids.isEmpty()) return
-        scope.launch {
+        scope.launchIfActive {
             val failed = mutableListOf<String>()
             files.filter { it.id in ids }.forEach { file ->
                 runCatching { api.moveFileToTrash(session, file.id, folderPath.ifBlank { null }) }
@@ -628,11 +826,33 @@ fun DashboardScreen(
                     toast.show("Link removed")
                 },
                 content = {
-                    Text(
-                        "Anyone with this link will lose access.",
-                        style = authText(font, 13),
-                        color = V6Color.Mute
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val url = share.shareId?.takeIf { it.isNotBlank() }?.let { "$publicAppUrl/s/$it" }
+                        if (url != null) {
+                            OptionRow(
+                                icon = LinkIcon,
+                                title = "Copy link",
+                                font = font,
+                                reduced = reduced
+                            ) { copyLink(url, "Link copied") }
+                            OptionRow(
+                                icon = Share2Icon,
+                                title = "Share link",
+                                font = font,
+                                reduced = reduced
+                            ) {
+                                copyToClipboard(url)
+                                shareText(url, share.name)
+                                toast.show("Share sheet opened")
+                            }
+                        }
+                        Text(
+                            "Anyone with this link will lose access.",
+                            style = authText(font, 13),
+                            color = V6Color.Mute,
+                            modifier = Modifier.padding(top = 4.dp)
+                        )
+                    }
                 }
             )
         )
@@ -678,7 +898,7 @@ fun DashboardScreen(
                                 .fillMaxWidth()
                                 .padding(top = 16.dp)
                                 .clickable {
-                                    scope.launch {
+                                    scope.launchIfActive {
                                         runCatching { api.permanentlyDeleteFile(session, file.id) }
                                             .onSuccess {
                                                 trash = trash.filterNot { it.id == file.id }
@@ -703,6 +923,20 @@ fun DashboardScreen(
         )
     }
 
+    if (mediaOpen) {
+        MediaScreen(
+            api = api,
+            session = session,
+            workspaceId = activeWorkspaceId,
+            publicAppUrl = publicAppUrl,
+            onBack = { mediaOpen = false },
+            font = font,
+            reduced = reduced,
+            modifier = modifier
+        )
+        return
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(V6Color.Bg)) {
         val rootMaxHeight = maxHeight
         val activeWorkspace = workspaces.firstOrNull { it.id == activeWorkspaceId } ?: workspaces.firstOrNull()
@@ -714,7 +948,7 @@ fun DashboardScreen(
             Column(
                 Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
+                    .verticalScroll(scrollState)
             ) {
                 Box(
                     Modifier
@@ -764,16 +998,14 @@ fun DashboardScreen(
                                 ) {
                                     V6Icon(BellIcon, V6Color.Ink, 20.dp)
                                 }
-                                Box(
-                                    Modifier
-                                        .size(44.dp)
-                                        .clip(RoundedCornerShape(percent = 50))
-                                        .background(V6Color.Ink)
-                                        .clickable { onOpenAccount() },
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(userInitial, style = authText(font, 18, bold = true), color = Color.Black)
-                                }
+                                AvatarRing(
+                                    initial = userInitial,
+                                    busy = UploadManager.active,
+                                    done = showUploadDone,
+                                    progress = UploadManager.progress,
+                                    font = font,
+                                    onClick = { profileSheet() }
+                                )
                             }
                         }
                         Spacer(Modifier.height(36.dp))
@@ -917,6 +1149,17 @@ fun DashboardScreen(
                                     }
                                 }
 
+                                if (UploadManager.tasks.isNotEmpty()) {
+                                    Column(
+                                        Modifier.fillMaxWidth().padding(bottom = 16.dp),
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        UploadManager.tasks.forEach { task ->
+                                            UploadCard(task, font)
+                                        }
+                                    }
+                                }
+
                                 if (loading && visibleFolders.isEmpty() && visibleFiles.isEmpty()) {
                                     Text("Loading vault index…", style = authText(font, 13), color = V6Color.Mute)
                                 } else if (visibleFolders.isEmpty() && visibleFiles.isEmpty()) {
@@ -976,29 +1219,6 @@ fun DashboardScreen(
                                     }
                                 }
 
-                                if (sharedQueue.isNotEmpty()) {
-                                    V6SectionLabel("Shared into SquidCloud", font)
-                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        sharedQueue.forEach { shared ->
-                                            V6Row(
-                                                icon = UploadIcon,
-                                                title = shared.name,
-                                                sub = listOfNotNull(
-                                                    formatBytes(shared.sizeBytes).takeIf { shared.sizeBytes > 0 },
-                                                    "queued on this device"
-                                                ).joinToString(" · "),
-                                                font = font,
-                                                reduced = reduced,
-                                                badgeColor = V6Color.Sage,
-                                                onClick = {
-                                                    toast.show(
-                                                        "\"${shared.name}\" is queued on this device — sealing + upload arrive with the vault pipeline."
-                                                    )
-                                                }
-                                            )
-                                        }
-                                    }
-                                }
                             }
 
                             DashTab.Shared -> {
@@ -1113,9 +1333,19 @@ fun DashboardScreen(
             }
 
             // Floating five-button dock (Files / Shared / Add / Requests / Trash).
+            val dockOffset by animateDpAsState(
+                targetValue = if (dockVisible) 0.dp else 120.dp,
+                label = "dock-offset"
+            )
+            val dockAlpha by animateFloatAsState(
+                targetValue = if (dockVisible) 1f else 0f,
+                label = "dock-alpha"
+            )
             Box(
                 Modifier
                     .align(Alignment.BottomCenter)
+                    .offset(y = dockOffset)
+                    .graphicsLayer { alpha = dockAlpha }
                     .padding(bottom = 14.dp)
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp),
@@ -1124,8 +1354,7 @@ fun DashboardScreen(
                 Row(
                     Modifier
                         .clip(RoundedCornerShape(99.dp))
-                        .background(Color.Black)
-                        .border(1.dp, Color(0xFF222422), RoundedCornerShape(99.dp))
+                        .background(Color(0xFF1B1D1B))
                         .padding(5.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1133,6 +1362,7 @@ fun DashboardScreen(
                         tab = DashTab.Files
                         selected = emptySet()
                         findMode = false
+                        scope.launchIfActive { scrollState.animateScrollTo(0) }
                     }
                     DockButton(UsersIcon, tab == DashTab.Shared, "Shared") {
                         tab = DashTab.Shared
@@ -1155,6 +1385,24 @@ fun DashboardScreen(
         }
 
         V6SheetHost(controller = sheet, maxHeight = rootMaxHeight, font = font, reduced = reduced)
+        previewTarget?.let { file ->
+            FilePreviewOverlay(
+                file = file,
+                bytes = previewBytes,
+                loading = previewLoading,
+                error = previewError,
+                onClose = {
+                    previewTarget = null
+                    previewBytes = null
+                    previewError = null
+                },
+                onDownload = { downloadFile(file) },
+                onShare = { shareFile(file) },
+                font = font,
+                reduced = reduced
+            )
+        }
+
         V6ToastHost(state = toast, reduced = reduced, font = font)
     }
 }
@@ -1325,6 +1573,7 @@ private fun PebblePillRow(
 private fun OptionRow(
     icon: ImageVector,
     title: String,
+    sub: String = "",
     font: FontFamily,
     reduced: Boolean,
     badgeColor: Color = V6Color.Ink,
@@ -1352,13 +1601,23 @@ private fun OptionRow(
                     V6Icon(icon, Color.Black, 22.dp)
                 }
                 Spacer(Modifier.width(14.dp))
-                Text(
-                    title,
-                    style = authText(font, 16, bold = true),
-                    color = V6Color.Ink,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        title,
+                        style = authText(font, 16, bold = true),
+                        color = V6Color.Ink,
+                        maxLines = 1
+                    )
+                    if (sub.isNotBlank()) {
+                        Text(
+                            sub,
+                            style = authText(font, 12),
+                            color = V6Color.Mute,
+                            maxLines = 1,
+                            modifier = Modifier.padding(top = 2.dp)
+                        )
+                    }
+                }
             }
         }
     }
@@ -1461,4 +1720,135 @@ internal fun parseIsoMs(iso: String?): Long? {
     val doe = yoe * 365 + yoe / 4 - yoe / 100 + doy
     val days = era * 146097L + doe - 719468L
     return (((days * 24 + h) * 60 + m) * 60 + s) * 1000
+}
+
+
+@Composable
+private fun UploadCard(task: UploadTask, font: FontFamily) {
+    val failed = task.state == UploadState.Failed
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(V6Color.Row)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(38.dp)
+                .clip(RoundedCornerShape(percent = 50))
+                .background(if (failed) V6Color.Coral else V6Color.Sage),
+            contentAlignment = Alignment.Center
+        ) {
+            V6Icon(UploadIcon, Color.Black, 18.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                task.name,
+                style = authText(font, 13, bold = true),
+                color = V6Color.Ink,
+                maxLines = 1
+            )
+            Text(
+                when (task.state) {
+                    UploadState.Queued -> "Queued · chunked upload"
+                    UploadState.Running -> "Background upload · chunked"
+                    UploadState.Done -> "Uploaded"
+                    UploadState.Failed -> task.error ?: "Upload failed"
+                },
+                style = authText(font, 11),
+                color = if (failed) V6Color.Coral else V6Color.Mute,
+                maxLines = 1,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            if (task.state == UploadState.Running || task.state == UploadState.Queued) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 7.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color.White.copy(alpha = 0.07f))
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(task.progress.coerceIn(0, 100) / 100f)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(V6Color.Sage)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        Text(
+            when (task.state) {
+                UploadState.Done -> "Done"
+                UploadState.Failed -> "Failed"
+                else -> "${task.progress}%"
+            },
+            style = authText(font, 12, bold = true),
+            color = if (failed) V6Color.Coral else V6Color.Mute
+        )
+    }
+}
+
+@Composable
+private fun AvatarRing(
+    initial: String,
+    busy: Boolean,
+    done: Boolean,
+    progress: Int,
+    font: FontFamily,
+    onClick: () -> Unit
+) {
+    Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+        if (busy || done) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = 2.6.dp.toPx()
+                val radius = size.minDimension / 2f - stroke / 2f
+                drawCircle(
+                    color = Color.White.copy(alpha = 0.12f),
+                    radius = radius,
+                    style = Stroke(stroke)
+                )
+                if (busy) {
+                    drawArc(
+                        color = V6Color.Sage,
+                        startAngle = -90f,
+                        sweepAngle = 360f * progress.coerceIn(0, 100) / 100f,
+                        useCenter = false,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                        topLeft = Offset(stroke / 2f, stroke / 2f),
+                        size = Size(size.width - stroke, size.height - stroke)
+                    )
+                }
+            }
+        }
+        Box(
+            Modifier
+                .padding(3.dp)
+                .fillMaxSize()
+                .clip(RoundedCornerShape(percent = 50))
+                .background(V6Color.Ink)
+                .clickable { onClick() },
+            contentAlignment = Alignment.Center
+        ) {
+            Text(initial, style = authText(font, 18, bold = true), color = Color.Black)
+        }
+        if (done) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .size(16.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(V6Color.Sage),
+                contentAlignment = Alignment.Center
+            ) {
+                V6Icon(CircleCheckIcon, Color.Black, 10.dp)
+            }
+        }
+    }
 }

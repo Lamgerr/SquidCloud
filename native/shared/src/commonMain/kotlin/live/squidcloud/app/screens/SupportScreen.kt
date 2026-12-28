@@ -70,7 +70,7 @@ fun SupportScreen(
     var creating by remember { mutableStateOf(false) }
 
     fun reloadTickets() {
-        scope.launch {
+        scope.launchIfActive {
             loading = true
             try {
                 tickets = api.listTickets(session)
@@ -85,7 +85,7 @@ fun SupportScreen(
 
     fun openTicket(ticket: SupportTicket) {
         selected = ticket
-        scope.launch {
+        scope.launchIfActive {
             try {
                 messages = api.getTicketMessages(session, ticket.id)
             } catch (e: Exception) {
@@ -101,7 +101,7 @@ fun SupportScreen(
             .fillMaxSize()
             .background(palette.background)
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 20.dp)
+            .padding(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 116.dp)
     ) {
         if (selected != null && !composing) {
             val ticket = selected!!
@@ -160,7 +160,7 @@ fun SupportScreen(
                 onClick = {
                     if (reply.isBlank()) return@SquidButton
                     sending = true
-                    scope.launch {
+                    scope.launchIfActive {
                         try {
                             api.replyToTicket(session, ticket.id, reply.trim())
                             reply = ""
@@ -204,7 +204,7 @@ fun SupportScreen(
                         error = "Give the ticket a title and a few details."; return@SquidButton
                     }
                     creating = true
-                    scope.launch {
+                    scope.launchIfActive {
                         try {
                             val created = api.createTicket(session, title.trim(), description.trim(), category, priority)
                             composing = false

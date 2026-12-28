@@ -303,3 +303,10 @@ actual fun PlatformImage(
     // TODO(ios-photo): decode via UIImage(data:) in the Swift host bridge.
     androidx.compose.foundation.layout.Box(modifier.background(androidx.compose.ui.graphics.Color.DarkGray))
 }
+
+actual fun pbkdf2Sha256Platform(
+    password: ByteArray,
+    salt: ByteArray,
+    iterations: Int,
+    dkLen: Int
+): ByteArray = pbkdf2Sha256Kotlin(password, salt, iterations, dkLen)

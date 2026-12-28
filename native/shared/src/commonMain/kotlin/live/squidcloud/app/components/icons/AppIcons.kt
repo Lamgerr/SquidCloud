@@ -185,3 +185,36 @@ val CheckSmallIcon: ImageVector = strokeIcon(
     "CheckSmallIcon",
     "M20 6 9 17l-5-5"
 )
+
+val EyeIcon: ImageVector = strokeIcon(
+    "EyeIcon",
+    "M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7z",
+    "M15 12a3 3 0 1 1-6 0a3 3 0 1 1 6 0"
+)
+
+val ImageIcon: ImageVector = strokeIcon(
+    "ImageIcon",
+    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+    "M11 9a2 2 0 1 1-4 0a2 2 0 1 1 4 0",
+    "M21 15l-3.086-3.086a2 2 0 0 0-2.828 0L6 21"
+)
+
+val SlidersIcon: ImageVector = strokeIcon(
+    "SlidersIcon",
+    "M20 7h-9",
+    "M14 17H5",
+    "M20 17a3 3 0 1 1-6 0a3 3 0 1 1 6 0",
+    "M10 7a3 3 0 1 1-6 0a3 3 0 1 1 6 0"
+)
+
+val FilmIcon: ImageVector = strokeIcon(
+    "FilmIcon",
+    "M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z",
+    "M7 3v18",
+    "M3 7.5h4",
+    "M3 12h18",
+    "M3 16.5h4",
+    "M17 3v18",
+    "M17 7.5h4",
+    "M17 16.5h4"
+)

@@ -65,12 +65,30 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.ChevronRightIcon
 import live.squidcloud.app.data.nowEpochMs
+
+/**
+ * Launches only while the composition that created [this] scope is still
+ * alive. A sheet animation or network call that outlives its screen used to
+ * throw `IllegalStateException("The coroutine scope left the composition")`
+ * on the next `scope.launch`; this drops the work instead of crashing.
+ */
+internal fun CoroutineScope.launchIfActive(block: suspend CoroutineScope.() -> Unit) {
+    val job = coroutineContext[Job]
+    if (job != null && !job.isActive) return
+    try {
+        launch(block = block)
+    } catch (_: IllegalStateException) {
+        // Scope was disposed between the check and the launch.
+    }
+}
 
 /**
  * Shared settings-v6 surface vocabulary (mobile references/sqc-settings-v6.html)
@@ -184,7 +202,7 @@ internal class V6SheetController(
         this.spec = spec
         visible = true
         id++
-        scope.launch {
+        scope.launchIfActive {
             launch { anim.animateTo(1f, tween(if (reduced) 1 else 650, easing = VarE)) }
             launch { scrim.animateTo(1f, tween(if (reduced) 1 else 450, easing = CssEase)) }
         }
@@ -192,7 +210,7 @@ internal class V6SheetController(
 
     fun close() {
         val openedId = id
-        scope.launch {
+        scope.launchIfActive {
             launch { anim.animateTo(0f, tween(if (reduced) 1 else 650, easing = VarE)) }
             launch { scrim.animateTo(0f, tween(if (reduced) 1 else 450, easing = CssEase)) }
             delay(if (reduced) 1 else 700)
@@ -210,9 +228,16 @@ internal class V6SheetController(
         }
         val openedId = id
         busy = true
-        scope.launch {
+        scope.launchIfActive {
             val startedAt = nowEpochMs()
-            val result = runCatching { spec.apply() }
+            val result: Result<Unit> = try {
+                Result.success(spec.apply())
+            } catch (e: CancellationException) {
+                busy = false
+                throw e
+            } catch (e: Exception) {
+                Result.failure(e)
+            }
             val elapsed = nowEpochMs() - startedAt
             if (elapsed < 800) delay(800 - elapsed)
             busy = false

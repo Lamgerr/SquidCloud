@@ -89,6 +89,19 @@ fun base64Encode(data: ByteArray): String {
  * native unlocks on web and vice versa.
  */
 fun pbkdf2Sha256(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray =
+    pbkdf2Sha256Platform(password, salt, iterations, dkLen)
+
+/**
+ * Platform-accelerated PBKDF2-HMAC-SHA256. Vault and BYOK derivation run
+ * 310k-600k iterations; the pure-Kotlin loop takes tens of seconds on a
+ * phone, which reads as a frozen unlock dialog. Android delegates to the
+ * platform provider (and falls back to [pbkdf2Sha256Kotlin] on old APIs);
+ * the bytes are identical either way.
+ */
+expect fun pbkdf2Sha256Platform(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray
+
+/** Reference implementation (RFC 2898) used as the platform fallback. */
+fun pbkdf2Sha256Kotlin(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray =
     pbkdf2(password, salt, iterations, dkLen, 32) { sha256(it) }
 
 fun pbkdf2Sha512(password: ByteArray, salt: ByteArray, iterations: Int, dkLen: Int): ByteArray =

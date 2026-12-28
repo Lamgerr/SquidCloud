@@ -567,3 +567,24 @@ actual fun PlatformImage(bytes: ByteArray, modifier: Modifier, contentScale: Con
         androidx.compose.foundation.layout.Box(modifier.background(Color.DarkGray))
     }
 }
+
+actual fun pbkdf2Sha256Platform(
+    password: ByteArray,
+    salt: ByteArray,
+    iterations: Int,
+    dkLen: Int
+): ByteArray = try {
+    // The provider UTF-8 encodes the chars, so decoding the UTF-8 password
+    // bytes back to a String round-trips to the same bytes.
+    val spec = javax.crypto.spec.PBEKeySpec(
+        password.decodeToString().toCharArray(),
+        salt,
+        iterations,
+        dkLen * 8
+    )
+    javax.crypto.SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256")
+        .generateSecret(spec).encoded
+} catch (_: Exception) {
+    // PBKDF2WithHmacSHA256 is API 26+; minSdk is 24.
+    pbkdf2Sha256Kotlin(password, salt, iterations, dkLen)
+}

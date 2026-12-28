@@ -152,7 +152,7 @@ fun OnboardingScreen(
     fun fail(message: String) {
         toast(message)
         if (!reduced) {
-            scope.launch {
+            scope.launchIfActive {
                 shakeAnim.snapTo(0f)
                 shakeAnim.animateTo(
                     1f,
@@ -174,7 +174,7 @@ fun OnboardingScreen(
         val dir = if (n > step) 1 else -1
         busy = true
         transitionDir = dir
-        scope.launch {
+        scope.launchIfActive {
             if (!reduced) exitAnim.animateTo(1f, tween(220, easing = CssEase))
             step = n
             transitionKey++
@@ -197,14 +197,14 @@ fun OnboardingScreen(
 
     fun openSheet() {
         sheetVisible = true
-        scope.launch {
+        scope.launchIfActive {
             launch { sheetAnim.animateTo(1f, tween(700, easing = VarE)) }
             launch { scrimAnim.animateTo(1f, tween(500, easing = CssEase)) }
         }
     }
 
     fun closeSheet() {
-        scope.launch {
+        scope.launchIfActive {
             launch { sheetAnim.animateTo(0f, tween(700, easing = VarE)) }
             launch { scrimAnim.animateTo(0f, tween(500, easing = CssEase)) }
             sheetVisible = false
@@ -219,7 +219,7 @@ fun OnboardingScreen(
         // re-read byok_enabled (handleBYOKComplete). Derived key stays
         // on-device only (re-derived at unlock).
         sealing = true
-        scope.launch {
+        scope.launchIfActive {
             val ok = runCatching {
                 api.setupByokAccountKey(session, k1)
                 api.isByokEnabled(session)
@@ -240,7 +240,7 @@ fun OnboardingScreen(
         if (secPk || registeringPk || !canPasskey) return
         registeringPk = true
         toast("Please authenticate with your biometric.")
-        scope.launch {
+        scope.launchIfActive {
             val outcome = runCatching { api.passkeyRegister(session) }
                 .getOrElse {
                     live.squidcloud.app.data.PasskeyOutcome(
@@ -275,7 +275,7 @@ fun OnboardingScreen(
             step < 3 -> go(step + 1)
             else -> {
                 ctaLoading = true
-                scope.launch {
+                scope.launchIfActive {
                     val startedAt = nowEpochMs()
                     // No workspace step: the handle doubles as the workspace
                     // name (complete_onboarding stores it on the profile).

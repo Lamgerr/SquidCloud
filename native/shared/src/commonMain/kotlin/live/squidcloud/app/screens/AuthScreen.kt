@@ -236,7 +236,7 @@ fun AuthScreen(
     fun fail(message: String) {
         toast(message)
         if (!reduced) {
-            scope.launch {
+            scope.launchIfActive {
                 shakeAnim.snapTo(0f)
                 shakeAnim.animateTo(
                     1f,
@@ -257,7 +257,7 @@ fun AuthScreen(
         if (busy) return
         busy = true
         transitionDir = dir
-        scope.launch {
+        scope.launchIfActive {
             if (!reduced) {
                 exitAnim.animateTo(1f, tween(220, easing = EaseInCss))
             }
@@ -284,7 +284,7 @@ fun AuthScreen(
         if (code.length != 6 || mfaVerifying) return
         mfaVerifying = true
         mfaError = null
-        scope.launch {
+        scope.launchIfActive {
             try {
                 val session = api.verifyMfa(mfa, code, selectedFactorId)
                 mfaVerifying = false
@@ -326,7 +326,7 @@ fun AuthScreen(
 
         // Final step — real calls replacing the demo's fake 1.2s latency.
         ctaLoading = true
-        scope.launch {
+        scope.launchIfActive {
             try {
                 when (flow) {
                     "login" -> {
@@ -336,20 +336,20 @@ fun AuthScreen(
                             // AuthContext sets mfaRequired and blocks the shell;
                             // the verify step renders in place of the pw view.
                             pendingMfa = session
-                            return@launch
+                            return@launchIfActive
                         }
                         // securityService.trackLogin(true) — success only logs
                         // when a session exists, exactly like the web BFF path.
-                        scope.launch { api.trackLoginSuccess(session) }
+                        scope.launchIfActive { api.trackLoginSuccess(session) }
                         // Best-effort vault unlock with the just-verified
                         // password (web keeps it as temp master password).
                         runCatching { api.unlockVaultWithPassword(session, v) }
                         if (session.accessToken.isBlank()) {
                             fail("Check your email to confirm your account, then sign in.")
-                            return@launch
+                            return@launchIfActive
                         }
                         onSignedIn(session)
-                        return@launch
+                        return@launchIfActive
                     }
                     "signup" -> {
                         val session = api.signUp(
@@ -359,11 +359,11 @@ fun AuthScreen(
                             ctaLoading = false
                             toast("Account created — Please check your email to confirm your account")
                             go("login", 0)
-                            return@launch
+                            return@launchIfActive
                         }
                         ctaLoading = false
                         onSignedIn(session)
-                        return@launch
+                        return@launchIfActive
                     }
                     "forgot" -> api.requestPasswordReset(values["email"].orEmpty())
                     "reset" -> {
@@ -371,7 +371,7 @@ fun AuthScreen(
                         if (session == null) {
                             ctaLoading = false
                             fail("This reset link is missing or expired. Request a new one.")
-                            return@launch
+                            return@launchIfActive
                         }
                         // Auth.tsx sequence: vault meta → (phrase → master →
                         // rewrap) → master_keys update → password update →
@@ -387,14 +387,14 @@ fun AuthScreen(
                             if (phrase.isBlank()) {
                                 ctaLoading = false
                                 fail("Enter your vault recovery phrase to keep access to your encrypted files")
-                                return@launch
+                                return@launchIfActive
                             }
                             val rewrapped = runCatching {
                                 api.rewrapMasterKeyFromPhrase(session, meta, phrase, v)
                             }.getOrElse { e ->
                                 ctaLoading = false
                                 fail(e.message ?: "Could not rewrap your vault key")
-                                return@launch
+                                return@launchIfActive
                             }
                             api.updateMasterKey(session, meta, rewrapped)
                         }
@@ -527,7 +527,7 @@ fun AuthScreen(
                                     passkeyLoading = true
                                     toast("Waiting for your device…")
                                     onPasskey()
-                                    scope.launch {
+                                    scope.launchIfActive {
                                         val email = values["email"]?.takeIf { it.isNotBlank() }
                                         val outcome = runCatching { api.passkeySignIn(email) }
                                             .getOrElse { PasskeyOutcome(available = false) }
@@ -1178,14 +1178,19 @@ private fun OAuthButton(
         modifier = modifier
             .height(54.dp)
             .clip(RoundedCornerShape(99.dp))
-            .background(AuthColor.Surface)
+            .background(
+                androidx.compose.ui.graphics.Brush.verticalGradient(
+                    listOf(Color(0xFF202220), AuthColor.Surface)
+                )
+            )
+            .border(1.dp, Color(0xFF2A2C2A), RoundedCornerShape(99.dp))
             .semantics { contentDescription = "Continue with ${provider.replaceFirstChar { it.uppercase() }}" }
     ) {
         androidx.compose.foundation.Image(
             imageVector = icon,
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = if (provider == "discord") Modifier.width(33.dp).height(26.dp) else Modifier.size(24.dp)
+            modifier = Modifier.size(24.dp)
         )
     }
 }
