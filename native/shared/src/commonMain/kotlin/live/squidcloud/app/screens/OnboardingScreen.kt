@@ -316,6 +316,7 @@ fun OnboardingScreen(
         val split = maxWidth >= 840.dp || (maxHeight < 500.dp && maxWidth > maxHeight * 1.4f)
         val short = maxHeight < 500.dp && !split
         val density = LocalDensity.current
+        val sheetMaxHeight = maxHeight
         val scrollState = rememberScrollState()
 
         val artHeight by animateDpAsState(
@@ -461,7 +462,7 @@ fun OnboardingScreen(
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
                         .widthIn(max = 460.dp)
-                        .heightIn(max = maxHeight)
+                        .heightIn(max = sheetMaxHeight)
                         .graphicsLayer {
                             alpha = if (sheetHeightPx <= 0f) 0f else 1f
                             translationY = (1f - sheetAnim.value) * sheetHeightPx

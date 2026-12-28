@@ -159,6 +159,8 @@ fun AuthScreen(
     var ctaLoading by remember { mutableStateOf(false) }
     var passkeyLoading by remember { mutableStateOf(false) }
     var pendingMfa by remember { mutableStateOf(mfaSession) }
+    var toastMessage by remember { mutableStateOf<String?>(null) }
+    var toastTick by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(mfaSession) {
         if (mfaSession != null) pendingMfa = mfaSession
@@ -183,8 +185,6 @@ fun AuthScreen(
             onMessageShown()
         }
     }
-    var toastMessage by remember { mutableStateOf<String?>(null) }
-    var toastTick by remember { mutableIntStateOf(0) }
     var transitionKey by remember { mutableIntStateOf(0) }
     var transitionDir by remember { mutableIntStateOf(1) }
     var hasAnimated by remember { mutableStateOf(false) }
