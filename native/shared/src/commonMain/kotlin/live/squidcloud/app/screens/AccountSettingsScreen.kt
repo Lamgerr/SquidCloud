@@ -1,7 +1,7 @@
 package live.squidcloud.app.screens
 
 import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.animateColorAsState
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -104,6 +104,7 @@ import live.squidcloud.app.data.BioSettings
 import live.squidcloud.app.data.MfaFactor
 import live.squidcloud.app.data.NotifPrefs
 import live.squidcloud.app.data.Profile
+import live.squidcloud.app.data.SessionStore
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.VaultSession
 import live.squidcloud.app.data.authenticateBiometric
@@ -391,7 +392,6 @@ fun AccountSettingsScreen(
         onSignedOut = onSignOut,
         onSessionReplaced = { newSession -> SessionStore.save(newSession) }
     )
-}
 
 
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(SetColor.Bg)) {

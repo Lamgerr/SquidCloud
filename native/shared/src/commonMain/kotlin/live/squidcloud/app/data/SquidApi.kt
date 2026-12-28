@@ -916,8 +916,8 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
 
     override suspend fun updateProfileNames(session: AuthSession, fullName: String, displayName: String) {
         val body = buildJsonObject {
-            put("full_name", fullName.trim().ifBlank { JsonNull })
-            put("display_name", displayName.trim().ifBlank { JsonNull })
+            put("full_name", if (fullName.isBlank()) JsonNull else JsonPrimitive(fullName.trim()))
+            put("display_name", if (displayName.isBlank()) JsonNull else JsonPrimitive(displayName.trim()))
         }.toString()
         call(
             HttpRequest(

@@ -4,14 +4,14 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import kotlinx.coroutines.Dispatchers
+import kotlin.coroutines.resume
 import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
 import androidx.browser.customtabs.CustomTabsIntent
-import androidx.credentials.CreateCredentialRequest
-import androidx.credentials.CreatePublicKeyCredentialOption
+import androidx.credentials.CreatePublicKeyCredentialRequest
 import androidx.credentials.CreatePublicKeyCredentialResponse
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
@@ -214,7 +214,7 @@ actual suspend fun authenticateBiometric(): Boolean {
         val executor = androidx.core.content.ContextCompat.getMainExecutor(activity)
         val prompt = android.hardware.biometrics.BiometricPrompt.Builder(activity)
             .setTitle("Unlock SquidCloud")
-            .setNegativeButtonText("Cancel")
+            .setNegativeButton("Cancel", executor) { _, _ -> }
             .setConfirmationRequired(true)
             .build()
         val callback = object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
@@ -305,9 +305,7 @@ actual suspend fun credentialCreate(creationOptionsJson: String): CredentialProm
     if (android.os.Build.VERSION.SDK_INT < 34) return CredentialPromptResult.Unavailable
     val manager = runCatching { CredentialManager.create(ctx) }.getOrNull()
         ?: return CredentialPromptResult.Unavailable
-    val request = CreateCredentialRequest.Builder()
-        .addCredentialOption(CreatePublicKeyCredentialOption(creationOptionsJson))
-        .build()
+    val request = CreatePublicKeyCredentialRequest(creationOptionsJson)
     return try {
         val response = manager.createCredential(ctx, request)
         val created = response as? CreatePublicKeyCredentialResponse
