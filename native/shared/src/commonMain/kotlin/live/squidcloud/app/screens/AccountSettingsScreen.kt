@@ -608,7 +608,7 @@ private fun SettingsHome(
 ) {
     var idx = 0
     Column(Modifier.fillMaxWidth()) {
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             Row(
                 Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -629,7 +629,7 @@ private fun SettingsHome(
                 }
             }
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             Text(
                 "Hello, $firstName",
                 style = authText(font, 32, bold = true),
@@ -637,10 +637,10 @@ private fun SettingsHome(
                 modifier = Modifier.padding(top = 16.dp)
             )
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             Text(email, style = authText(font, 13), color = SetColor.Mute)
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             Row(
                 Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -671,30 +671,30 @@ private fun SettingsHome(
                 )
             }
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             SectionHeader("Account")
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             SettingsRow(UserRoundIcon, DotKind.Default, "Profile", "Name and email", reduced) { onOpen(SettingsPage.Profile) }
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             SettingsRow(ShieldCheckIcon, DotKind.Default, "Security", "Sign-in and two-factor", reduced) { onOpen(SettingsPage.Security) }
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             SettingsRow(CreditCardIcon, DotKind.Default, "Plans and subscriptions", planLabel, reduced) { onOpen(SettingsPage.Plan) }
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             SettingsRow(CodeIcon, DotKind.Default, "Developer API", "Keys for your scripts", reduced) { onOpen(SettingsPage.Api) }
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             SettingsRow(BellIcon, DotKind.Default, "Notifications", "Renewal reminders", reduced) { onOpen(SettingsPage.Notify) }
         }
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             Spacer(Modifier.height(14.dp))
             SettingsRow(RotateCcwIcon, DotKind.Red, "Reset vault", "Erase keys and start over", reduced) { onOpen(SettingsPage.Reset) }
         }
         Spacer(Modifier.weight(1f))
-        SettingsEnterItem(idx++, 0, reduced) {
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             Box(
                 Modifier
                     .fillMaxWidth()
@@ -1083,14 +1083,23 @@ private fun SettingsEnterItem(
     index: Int,
     triggerKey: Int,
     reduced: Boolean,
+    firstMount: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val progress = remember(triggerKey) { Animatable(if (reduced) 1f else 0f) }
+    // First mount starts visible (Auth EnterItem pattern): visibility must
+    // never depend on an animation completing. Later mounts animate in.
+    val progress = remember(triggerKey) { Animatable(if (reduced || firstMount) 1f else 0f) }
     LaunchedEffect(triggerKey) {
-        if (!reduced) {
+        if (!reduced && !firstMount) {
             delay(100 + index * 50L)
             progress.animateTo(1f, tween(700, easing = VarE))
         }
+    }
+    // Safety net: never leave content invisible if the keyed effect was
+    // cancelled by recomposition churn before it could animate.
+    LaunchedEffect(Unit) {
+        delay(2000 + index * 50L)
+        if (progress.value < 1f) progress.animateTo(1f, tween(1))
     }
     val p = progress.value
     val density = LocalDensity.current

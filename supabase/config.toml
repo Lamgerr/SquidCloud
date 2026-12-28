@@ -10,7 +10,7 @@ max_rows = 1000
 
 [auth]
 enabled = true
-site_url = "http://localhost:3000"
+site_url = "https://squidcloud.vercel.app"
 additional_redirect_urls = ["https://localhost:3000", "https://squidcloud.vercel.app/**", "live.squidcloud.app://oauth/callback", "live.squidcloud.app://auth**"]
 jwt_expiry = 3600
 enable_signup = true

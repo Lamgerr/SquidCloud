@@ -236,7 +236,7 @@ fun TotpChallenge(
             font = font,
             reduced = reduced,
             modifier = Modifier.fillMaxWidth(),
-            disabled = code.length != 6 || selectedFactorId == null,
+            disabled = code.length != 6,
             onClick = { if (code.length == 6) onVerify(code) }
         )
         Spacer(Modifier.height(6.dp))
