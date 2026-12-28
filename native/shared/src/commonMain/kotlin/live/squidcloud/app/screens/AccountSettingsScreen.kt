@@ -399,6 +399,7 @@ fun AccountSettingsScreen(
         val density = LocalDensity.current
         val rootWidthPx = with(density) { maxWidth.toPx() }
 
+        @Composable
         fun pageContent(
             pageModifier: Modifier,
             content: @Composable ColumnScope.() -> Unit
@@ -581,6 +582,8 @@ fun AccountSettingsScreen(
 // ---------------------------------------------------------------------------
 // Home page
 // ---------------------------------------------------------------------------
+
+}
 
 @Composable
 private fun SettingsHome(

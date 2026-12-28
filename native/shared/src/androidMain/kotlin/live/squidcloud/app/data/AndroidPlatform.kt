@@ -226,9 +226,10 @@ actual suspend fun authenticateBiometric(): Boolean {
                 if (cont.isActive) cont.resume(false)
             }
         }
-        cont.invokeOnCancellation { prompt.cancelAuthentication() }
+        val signal = android.os.CancellationSignal()
+        cont.invokeOnCancellation { signal.cancel() }
         try {
-            prompt.authenticate(android.os.CancellationSignal(), executor, callback)
+            prompt.authenticate(signal, executor, callback)
         } catch (e: Exception) {
             if (cont.isActive) cont.resume(false)
         }
