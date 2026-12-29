@@ -225,7 +225,7 @@ object AndroidHost {
 
 actual fun openUrl(url: String) {
     val activity = AndroidHost.activity
-    if (activity != null && !activity.isFinishing && !activity.isDestroyed) {
+    if (activity != null && !activity.isFinishing && !activity.isDestroyed && url.startsWith("http")) {
         try {
             CustomTabsIntent.Builder().build().launchUrl(activity, android.net.Uri.parse(url))
             return

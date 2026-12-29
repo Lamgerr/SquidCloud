@@ -27,6 +27,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -56,17 +57,27 @@ import live.squidcloud.app.components.icons.MailIcon
 import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.components.icons.Share2Icon
 import live.squidcloud.app.components.icons.UsersIcon
-import live.squidcloud.app.data.PlatformImage
+import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.PublicShareAccess
 import live.squidcloud.app.data.PublicShareDownload
 import live.squidcloud.app.data.PublicShareFile
 import live.squidcloud.app.data.PublicShareFolderFile
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.copyToClipboard
+import live.squidcloud.app.data.deleteLocalFile
 import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.shareText
 import live.squidcloud.app.data.unwrapShareKey
+import live.squidcloud.app.data.writeCacheFile
+import live.squidcloud.app.screens.preview.ModelStage
+import live.squidcloud.app.screens.preview.OfficeStage
+import live.squidcloud.app.screens.preview.PdfStage
+import live.squidcloud.app.screens.preview.PreviewKind
+import live.squidcloud.app.screens.preview.TextStage
+import live.squidcloud.app.screens.preview.VideoStage
+import live.squidcloud.app.screens.preview.ZoomableImage
+import live.squidcloud.app.screens.preview.previewKind
 import live.squidcloud.app.theme.SquidColor
 import kotlinx.coroutines.launch
 
@@ -256,7 +267,7 @@ fun PublicShareScreen(
     Box(
         Modifier
             .fillMaxSize()
-            .background(SquidColor.Canvas)
+            .background(V6Color.Bg)
     ) {
         Box(
             Modifier
@@ -264,7 +275,7 @@ fun PublicShareScreen(
                 .height(360.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(SquidColor.Brand.copy(alpha = 0.14f), Color.Transparent)
+                        listOf(V6Color.Sage.copy(alpha = 0.10f), Color.Transparent)
                     )
                 )
         )
@@ -431,9 +442,15 @@ private fun ShareContent(
 ) {
     val name = if (file.isFolderShare) file.folderName ?: "Shared folder" else file.fileName
     val viewOnly = file.shareViewOnly || access?.viewOnly == true
-    val isImage = file.fileType.startsWith("image/")
-    val isText = file.fileType.startsWith("text/") || listOf(".txt", ".md", ".json", ".csv").any { name.lowercase().endsWith(it) }
-    val canPreview = !file.isFolderShare && !viewOnly && (isImage || isText)
+    val previewFile = FileItem(
+        id = "share-preview",
+        name = name,
+        type = file.fileType,
+        sizeBytes = file.fileSize
+    )
+    val kind = previewKind(previewFile)
+    val canPreview = !file.isFolderShare && !viewOnly &&
+        kind != PreviewKind.Archive && kind != PreviewKind.Generic
 
     Spacer(Modifier.height(16.dp))
     Column(
@@ -442,7 +459,7 @@ private fun ShareContent(
             .clip(RoundedCornerShape(24.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF20241F), Color(0xFF151814))
+                    listOf(V6Color.Row, V6Color.Sheet)
                 )
             )
             .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
@@ -497,8 +514,8 @@ private fun ShareContent(
                 Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .background(SquidColor.Brand.copy(alpha = 0.10f))
-                    .border(0.5.dp, SquidColor.Brand.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+                    .background(V6Color.Sage.copy(alpha = 0.10f))
+                    .border(0.5.dp, V6Color.Sage.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                     .padding(horizontal = 12.dp, vertical = 10.dp)
             ) {
                 Text(notice, style = authText(font, 11), color = SquidColor.Bone)
@@ -687,7 +704,7 @@ private fun FolderFileRow(
             Text(
                 if (downloading) "${(progress * 100).toInt()}% · ${formatBytes(item.fileSize)}" else formatBytes(item.fileSize),
                 style = authText(font, 10),
-                color = if (downloading) SquidColor.Brand else SquidColor.Mute
+                color = if (downloading) V6Color.Sage else SquidColor.Mute
             )
         }
         if (item.isEncrypted) {
@@ -718,16 +735,23 @@ private fun PreviewCard(
     reduced: Boolean,
     onClose: () -> Unit
 ) {
-    val text = remember(bytes) {
-        if (type.startsWith("text/") || name.lowercase().endsWith(".txt") || name.lowercase().endsWith(".md") || name.lowercase().endsWith(".json")) {
-            runCatching { bytes.decodeToString() }.getOrNull()?.take(20_000)
+    val file = remember(name, type, bytes.size) {
+        FileItem(id = "share-preview", name = name, type = type, sizeBytes = bytes.size.toLong())
+    }
+    val kind = remember(file) { previewKind(file) }
+    val localPath = remember(bytes, kind, name) {
+        if (kind == PreviewKind.Video || kind == PreviewKind.Audio || kind == PreviewKind.Pdf) {
+            runCatching { writeCacheFile("share-preview-${name.hashCode()}-${bytes.size}", bytes) }.getOrNull()
         } else null
+    }
+    DisposableEffect(localPath) {
+        onDispose { localPath?.let { deleteLocalFile(it) } }
     }
     Column(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(Color.White.copy(alpha = 0.035f))
+            .background(V6Color.Row)
             .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
             .padding(12.dp)
     ) {
@@ -737,33 +761,47 @@ private fun PreviewCard(
             PressBox(
                 onClick = onClose, reduced = reduced,
                 modifier = Modifier
-                    .size(28.dp)
+                    .size(30.dp)
                     .clip(CircleShape)
                     .background(Color.White.copy(alpha = 0.06f))
-            ) { V6Icon(ChevronLeftIcon, SquidColor.Mute, 12.dp) }
+            ) { V6Icon(ChevronLeftIcon, SquidColor.Mute, 13.dp) }
         }
-        Spacer(Modifier.height(8.dp))
-        if (type.startsWith("image/")) {
-            PlatformImage(
-                bytes = bytes,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .clip(RoundedCornerShape(14.dp))
-            )
-        } else if (text != null) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 420.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(Color.Black.copy(alpha = 0.3f))
-                    .padding(12.dp)
-            ) {
-                Text(text, style = authText(font, 11), color = SquidColor.Bone)
+        Spacer(Modifier.height(10.dp))
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(420.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.Black)
+        ) {
+            when {
+                kind == PreviewKind.Image -> ZoomableImage(
+                    bytes = bytes,
+                    file = file,
+                    reduced = reduced,
+                    onZoomChanged = {}
+                )
+                kind == PreviewKind.Text -> TextStage(bytes, file, font, reduced)
+                kind == PreviewKind.Office -> OfficeStage(bytes, file, font, reduced)
+                kind == PreviewKind.Model3D -> ModelStage(bytes, file, font)
+                (kind == PreviewKind.Video || kind == PreviewKind.Audio) && localPath != null ->
+                    VideoStage(
+                        file = file,
+                        path = localPath,
+                        audioOnly = kind == PreviewKind.Audio,
+                        font = font,
+                        reduced = reduced
+                    )
+                kind == PreviewKind.Pdf && localPath != null ->
+                    PdfStage(localPath, file, font, reduced)
+                else -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        "This format opens after download.",
+                        style = authText(font, 12),
+                        color = SquidColor.Mute
+                    )
+                }
             }
-        } else {
-            Text("This format opens after download.", style = authText(font, 11), color = SquidColor.Mute)
         }
     }
 }
@@ -793,7 +831,7 @@ private fun ShareLoading(font: FontFamily) {
             .padding(top = 80.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        SpokeSpinner(color = SquidColor.Brand, reduced = true, size = 32.dp)
+        SpokeSpinner(color = V6Color.Sage, reduced = true, size = 32.dp)
         Spacer(Modifier.height(16.dp))
         Text("Checking this link…", style = authText(font, 13), color = SquidColor.Mute)
     }
@@ -897,7 +935,7 @@ private fun ShareEmailGate(
             .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(22.dp))
             .padding(20.dp)
     ) {
-        V6Icon(MailIcon, SquidColor.Brand, 24.dp)
+        V6Icon(MailIcon, V6Color.Sage, 24.dp)
         Spacer(Modifier.height(12.dp))
         Text("Confirm your email", style = authText(font, 19, bold = true), color = SquidColor.Ink)
         Text(
@@ -943,7 +981,7 @@ private fun ShareField(
         onValueChange = onValueChange,
         singleLine = true,
         textStyle = authText(font, 14).copy(color = SquidColor.Ink),
-        cursorBrush = SolidColor(SquidColor.Brand),
+        cursorBrush = SolidColor(V6Color.Sage),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         modifier = modifier
             .height(48.dp)

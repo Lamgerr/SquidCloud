@@ -94,6 +94,19 @@ data class FileItem(
     val externalObjectKey: String? = null
 )
 
+/** One row from `public.signals` — the notification feed shown by the bell. */
+data class SignalItem(
+    val id: String,
+    val serviceId: String = "cloudbliss",
+    val type: String = "",
+    val severity: String = "info",
+    val title: String = "",
+    val body: String? = null,
+    val link: String? = null,
+    val readAt: String? = null,
+    val createdAt: String = ""
+)
+
 /** Stable, user-visible facts about the phone that owns this install. */
 data class DeviceInfo(
     val deviceId: String,

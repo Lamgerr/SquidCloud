@@ -59,6 +59,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
@@ -110,6 +111,7 @@ import live.squidcloud.app.data.AppPrefs
 import live.squidcloud.app.data.MediaBackup
 import live.squidcloud.app.data.requestMediaAccess
 import live.squidcloud.app.data.ShareLink
+import live.squidcloud.app.data.SignalItem
 import live.squidcloud.app.data.SharedFileInfo
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.SquidApiException
@@ -123,9 +125,11 @@ import live.squidcloud.app.data.Workspace
 import live.squidcloud.app.data.authFontFamily
 import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.nowEpochMs
+import live.squidcloud.app.data.openUrl
 import live.squidcloud.app.data.nowEpochSec
 import live.squidcloud.app.data.pendingSharedFiles
 import live.squidcloud.app.data.prefersReducedMotion
+import live.squidcloud.app.theme.SquidColor
 import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.shareText
 
@@ -190,6 +194,8 @@ fun DashboardScreen(
     var trash by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var trashLoading by remember { mutableStateOf(false) }
     var sharedQueue by remember { mutableStateOf<List<SharedFileInfo>>(emptyList()) }
+    var signals by remember { mutableStateOf<List<SignalItem>>(emptyList()) }
+    var signalsLoading by remember { mutableStateOf(false) }
 
     var mediaOpen by remember { mutableStateOf(false) }
     var previewTarget by remember { mutableStateOf<FileItem?>(null) }
@@ -240,6 +246,140 @@ fun DashboardScreen(
         )
     }
 
+    fun loadSignals() {
+        if (signalsLoading) return
+        signalsLoading = true
+        scope.launchIfActive {
+            signals = runSuspendCatching { api.listSignals(session) }.getOrDefault(signals)
+            signalsLoading = false
+        }
+    }
+
+    fun openSignal(signal: SignalItem) {
+        if (signal.readAt == null) {
+            signals = signals.map { if (it.id == signal.id) it.copy(readAt = "now") else it }
+            scope.launchIfActive { runCatching { api.markSignalRead(session, signal.id) } }
+        }
+        val link = signal.link
+        if (!link.isNullOrBlank()) {
+            sheet.close()
+            openUrl(if (link.startsWith("http")) link else publicAppUrl + link)
+        }
+    }
+
+    fun signalsSheet() {
+        loadSignals()
+        sheet.open(
+            V6SheetSpec(
+                title = "Signals",
+                showOk = false,
+                cancelText = "Close",
+                content = {
+                    Column(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier.fillMaxWidth().padding(bottom = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                if (signalsLoading) "Checking for signals…" else
+                                    if (signals.isEmpty()) "No signals yet" else
+                                        "${signals.count { it.readAt == null }} unread · ${signals.size} total",
+                                style = authText(font, 11),
+                                color = V6Color.Mute
+                            )
+                            Spacer(Modifier.weight(1f))
+                            if (signals.any { it.readAt == null }) {
+                                Text(
+                                    "Mark all read",
+                                    style = authText(font, 11, bold = true),
+                                    color = V6Color.Sage,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .clickable {
+                                            signals = signals.map { it.copy(readAt = "now") }
+                                            scope.launchIfActive {
+                                                runCatching { api.markAllSignalsRead(session) }
+                                            }
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                                )
+                            }
+                        }
+                        if (signals.isEmpty() && !signalsLoading) {
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 30.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    Modifier.size(48.dp).clip(RoundedCornerShape(16.dp))
+                                        .background(V6Color.Row),
+                                    contentAlignment = Alignment.Center
+                                ) { V6Icon(BellIcon, V6Color.Mute, 21.dp) }
+                                Spacer(Modifier.height(12.dp))
+                                Text("Shares, views and downloads land here.",
+                                    style = authText(font, 12), color = V6Color.Mute)
+                            }
+                        }
+                        signals.forEach { signal ->
+                            Row(
+                                Modifier.fillMaxWidth()
+                                    .padding(vertical = 3.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (signal.readAt == null) V6Color.Row else Color.Transparent)
+                                    .clickable { openSignal(signal) }
+                                    .padding(start = 10.dp, end = 6.dp, top = 10.dp, bottom = 10.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Box(
+                                    Modifier.padding(top = 5.dp).width(3.dp).height(30.dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(
+                                            when (signal.severity) {
+                                                "urgent" -> SquidColor.Danger
+                                                "warning" -> V6Color.Sage
+                                                else -> V6Color.Mute
+                                            }
+                                        )
+                                )
+                                Spacer(Modifier.width(10.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(signal.title, style = authText(font, 13, bold = true),
+                                            color = V6Color.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f))
+                                        Text(relativeTime(signal.createdAt), style = authText(font, 9),
+                                            color = V6Color.Mute)
+                                    }
+                                    signal.body?.takeIf { it.isNotBlank() }?.let {
+                                        Spacer(Modifier.height(3.dp))
+                                        Text(it, style = authText(font, 11), color = V6Color.Mute,
+                                            maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                    }
+                                    Spacer(Modifier.height(5.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        SignalChip(signal.serviceId, font)
+                                        if (signal.type.isNotBlank()) SignalChip(signal.type.replace('_', ' '), font)
+                                    }
+                                }
+                                Box(
+                                    Modifier.size(30.dp).clip(RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            signals = signals.filterNot { it.id == signal.id }
+                                            scope.launchIfActive {
+                                                runCatching { api.clearSignal(session, signal.id) }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) { V6Icon(XIcon, V6Color.Mute, 13.dp) }
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
+                    }
+                }
+            )
+        )
+    }
+
     LaunchedEffect(session) {
         runSuspendCatching { api.listWorkspaces(session) }
             .onSuccess { list ->
@@ -249,6 +389,13 @@ fun DashboardScreen(
                 }
             }
         sharedQueue = runSuspendCatching { pendingSharedFiles() }.getOrDefault(emptyList())
+    }
+
+    LaunchedEffect(session.userId) {
+        while (true) {
+            signals = runSuspendCatching { api.listSignals(session) }.getOrDefault(signals)
+            delay(60_000)
+        }
     }
 
     LaunchedEffect(sharedQueue) {
@@ -1282,13 +1429,36 @@ fun DashboardScreen(
                                 }
                             }
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                V6RoundButton(
-                                    onClick = { toast.show("No new notifications") },
-                                    reduced = reduced,
-                                    description = "Notifications",
-                                    size = 44.dp
-                                ) {
-                                    V6Icon(BellIcon, V6Color.Ink, 20.dp)
+                                Box {
+                                    V6RoundButton(
+                                        onClick = { signalsSheet() },
+                                        reduced = reduced,
+                                        description = if (signals.any { it.readAt == null })
+                                            "Signals, ${signals.count { it.readAt == null }} unread" else "Signals",
+                                        size = 44.dp
+                                    ) {
+                                        V6Icon(BellIcon, V6Color.Ink, 20.dp)
+                                    }
+                                    val unread = signals.count { it.readAt == null }
+                                    if (unread > 0) {
+                                        Box(
+                                            Modifier
+                                                .align(Alignment.TopEnd)
+                                                .offset(x = 2.dp, y = (-2).dp)
+                                                .height(16.dp)
+                                                .widthIn(min = 16.dp)
+                                                .clip(RoundedCornerShape(99.dp))
+                                                .background(SquidColor.Danger)
+                                                .padding(horizontal = 4.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text(
+                                                if (unread > 99) "99+" else unread.toString(),
+                                                style = authText(font, 8, bold = true),
+                                                color = Color.Black
+                                            )
+                                        }
+                                    }
                                 }
                                 AvatarRing(
                                     initial = userInitial,
@@ -2059,6 +2229,23 @@ internal fun formatBytes(bytes: Long): String = when {
     bytes < 1024 * 1024 -> "${bytes / 1024} KB"
     bytes < 1024L * 1024 * 1024 -> String.format("%.1f MB", bytes / (1024.0 * 1024))
     else -> String.format("%.2f GB", bytes / (1024.0 * 1024 * 1024))
+}
+
+@Composable
+private fun SignalChip(text: String, font: FontFamily) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(6.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .padding(horizontal = 6.dp, vertical = 3.dp)
+    ) {
+        Text(
+            text.replace('_', ' ').uppercase(),
+            style = authText(font, 7, bold = true),
+            color = V6Color.Mute,
+            maxLines = 1
+        )
+    }
 }
 
 /** Compact relative time ("4d ago") like the web list rows. */

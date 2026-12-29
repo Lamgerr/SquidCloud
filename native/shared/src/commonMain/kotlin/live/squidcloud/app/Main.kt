@@ -66,7 +66,6 @@ import live.squidcloud.app.screens.DashboardScreen
 import live.squidcloud.app.screens.DeveloperApiScreen
 import live.squidcloud.app.screens.OnboardingScreen
 import live.squidcloud.app.screens.PublicShareScreen
-import live.squidcloud.app.screens.MagnetLinkScreen
 import live.squidcloud.app.screens.UpdateDialog
 import live.squidcloud.app.screens.SupportScreen
 import live.squidcloud.app.screens.preview.ExternalPreviewScreen
@@ -262,7 +261,6 @@ fun SquidApp(
         var passkeySignal by remember { mutableStateOf(0) }
         var publicShareId by remember { mutableStateOf<String?>(null) }
         var publicShareSecret by remember { mutableStateOf<String?>(null) }
-        var magnetLink by remember { mutableStateOf<String?>(null) }
 
         // OAuth / recovery return: PKCE-exchange the code (the flow the old
         // bridge ran for the webview, now native). Recovery sessions stay
@@ -278,8 +276,9 @@ fun SquidApp(
                 return@LaunchedEffect
             }
             link.magnet?.let {
-                magnetLink = it
                 onDeepLinkHandled()
+                // Magnet links belong to the system torrent/video client.
+                openUrl(it)
                 return@LaunchedEffect
             }
             // Web auth redirects: ?next= (stored pre-OAuth) and ?tab=signup.
@@ -338,14 +337,7 @@ fun SquidApp(
         }
 
         Box(Modifier.fillMaxSize().background(SquidColor.Canvas).safeDrawingPadding()) {
-            if (magnetLink != null) {
-                MagnetLinkScreen(
-                    raw = magnetLink!!,
-                    font = viewerFont,
-                    reduced = viewerReduced,
-                    onClose = { magnetLink = null }
-                )
-            } else if (publicShareId != null) {
+            if (publicShareId != null) {
                 PublicShareScreen(
                     api = api,
                     shareId = publicShareId!!,

@@ -105,13 +105,6 @@ val Trash2Icon: ImageVector = strokeIcon(
     "M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"
 )
 
-val MagnetIcon: ImageVector = strokeIcon(
-    "MagnetIcon",
-    "M6 4v7a6 6 0 0 0 12 0V4",
-    "M6 9h4",
-    "M14 9h4"
-)
-
 val LinkIcon: ImageVector = strokeIcon(
     "LinkIcon",
     "m11 6 1.5-1.5a5 5 0 0 1 8.415 3.51A5 5 0 0 1 19.5 11.5L18 13",

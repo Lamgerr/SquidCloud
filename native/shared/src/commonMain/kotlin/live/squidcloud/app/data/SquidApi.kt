@@ -220,6 +220,11 @@ interface SquidApi {
     /** Every live file for the workspace (media backup / library views). */
     suspend fun listAllFiles(session: AuthSession, workspaceId: String? = null): List<FileItem>
 
+    suspend fun listSignals(session: AuthSession): List<SignalItem>
+    suspend fun markSignalRead(session: AuthSession, signalId: String)
+    suspend fun markAllSignalsRead(session: AuthSession)
+    suspend fun clearSignal(session: AuthSession, signalId: String)
+
     /**
      * Client-side RES54 v4 upload (same pipeline as the web dashboard):
      * S-Hawk manifest scan → signed B2 URLs → client AES-GCM frames → files row.
@@ -2335,32 +2340,8 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
     }
 
     override suspend fun resolveFileKeyForShare(session: AuthSession, fileId: String): String? {
-        val row = runCatching {
-            val res = call(
-                HttpRequest(
-                    "GET",
-                    "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(fileId)}&select=encryption_key",
-                    headers(session)
-                )
-            )
-            (json.parseToJsonElement(res.body) as? JsonArray)?.firstOrNull()?.jsonObject
-                ?.strOrNull("encryption_key")
-        }.getOrNull()
-        if (row.isNullOrBlank()) return null
-        if (row == "managed_key" || row == "v2_managed") {
-            return runCatching {
-                val res = call(
-                    HttpRequest(
-                        "POST", "${config.supabaseUrl}/functions/v1/file-key",
-                        headers(session, jsonBody = true),
-                        buildJsonObject { put("fileId", fileId) }.toString()
-                    )
-                )
-                json.parseToJsonElement(res.body).jsonObject["key"]?.jsonPrimitive?.contentOrNull
-            }.getOrNull()
-        }
-        if (row.startsWith("v3_") || row == "e2e_v4" || row.startsWith("sha256:") || row.startsWith("byok")) return null
-        return row
+        val file = fileById(session, fileId) ?: return null
+        return runCatching { Res54.resolveShareKeyMaterial(config, session, file) }.getOrNull()
     }
 
     override suspend fun downloadPublicShare(
@@ -2629,6 +2610,48 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         return json.parseToJsonElement(res.body).jsonArray.mapNotNull { el ->
             runCatching { el.jsonObject.toFile() }.getOrNull()
         }
+    }
+
+    override suspend fun listSignals(session: AuthSession): List<SignalItem> {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/signals?select=*&order=created_at.desc&limit=100",
+                headers(session)
+            )
+        )
+        return runCatching {
+            json.parseToJsonElement(res.body).jsonArray.map { it.jsonObject.toSignal() }
+        }.getOrDefault(emptyList())
+    }
+
+    override suspend fun markSignalRead(session: AuthSession, signalId: String) {
+        val body = buildJsonObject { put("read_at", nowIsoUtc()) }.toString()
+        call(
+            HttpRequest(
+                "PATCH", "${config.supabaseUrl}/rest/v1/signals?id=eq.${encode(signalId)}",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), body
+            )
+        )
+    }
+
+    override suspend fun markAllSignalsRead(session: AuthSession) {
+        val body = buildJsonObject { put("read_at", nowIsoUtc()) }.toString()
+        call(
+            HttpRequest(
+                "PATCH", "${config.supabaseUrl}/rest/v1/signals?read_at=is.null",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"), body
+            )
+        )
+    }
+
+    override suspend fun clearSignal(session: AuthSession, signalId: String) {
+        call(
+            HttpRequest(
+                "DELETE", "${config.supabaseUrl}/rest/v1/signals?id=eq.${encode(signalId)}",
+                headers(session)
+            )
+        )
     }
 
     override suspend fun cloudUploadFile(
@@ -2915,6 +2938,18 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         isPremium = prim("is_premium")?.contentOrNull == "true",
         tier = str("tier"),
         subscriptionExpiresAt = strOrNull("subscription_expires_at")
+    )
+
+    private fun JsonObject.toSignal(): SignalItem = SignalItem(
+        id = str("id"),
+        serviceId = str("service_id").ifBlank { "cloudbliss" },
+        type = str("type"),
+        severity = str("severity").ifBlank { "info" },
+        title = str("title").ifBlank { "Signal" },
+        body = strOrNull("body"),
+        link = strOrNull("link"),
+        readAt = strOrNull("read_at"),
+        createdAt = str("created_at")
     )
 
     private fun JsonObject.toFile(): FileItem = FileItem(
@@ -3353,6 +3388,14 @@ class FakeSquidApi(
             FileItem("m1", "IMG_20261224_0900.jpg", "image/jpeg", 4_200_000, "2026-12-24T09:00:00Z", encrypted = true),
             FileItem("m2", "clip_20261223.mp4", "video/mp4", 48_000_000, "2026-12-23T18:00:00Z", encrypted = true)
         )
+
+    override suspend fun listSignals(session: AuthSession): List<SignalItem> = emptyList()
+
+    override suspend fun markSignalRead(session: AuthSession, signalId: String) = Unit
+
+    override suspend fun markAllSignalsRead(session: AuthSession) = Unit
+
+    override suspend fun clearSignal(session: AuthSession, signalId: String) = Unit
 
     override suspend fun cloudUploadFile(
         session: AuthSession,

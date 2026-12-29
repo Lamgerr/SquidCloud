@@ -61,6 +61,29 @@ internal object Res54 {
 
     fun requiresVault(file: FileItem): Boolean = hasV4(file)
 
+    /**
+     * Returns the owner-side key material a public share may carry. v4 files
+     * get the per-file key derived from the vault master (prefixed `v4k:`);
+     * v2 files get the raw file key. The caller wraps it with the share secret.
+     */
+    suspend fun resolveShareKeyMaterial(config: SquidConfig, session: AuthSession, file: FileItem): String? {
+        val meta = parse(file) ?: return null
+        val v4 = meta.v4
+        if (v4 == null) return resolveKey(config, session, file, meta)
+        val master = VaultSession.masterCopy()
+            ?: throw SquidApiException("Unlock your vault to share this file")
+        return try {
+            val salt = base64UrlDecode(v4.saltB64)
+            val key = hkdfSha256(
+                master, salt,
+                "squidcloud/e2e-v4/file|${v4.userId.orEmpty()}|${v4.fileId}".encodeToByteArray(), 32
+            )
+            try { "v4k:" + base64Encode(key) } finally { key.fill(0) }
+        } finally {
+            master.fill(0)
+        }
+    }
+
     fun parse(file: FileItem): Meta? {
         var best: Meta? = null
         for (tag in file.tags) {
@@ -235,7 +258,21 @@ internal object Res54 {
         val meta = parse(file)
         if (meta == null) return downloadSharedRaw(config, item, shareId, onProgress)
         if (meta.v4 != null) {
-            throw SquidApiException("This share is sealed with the owner's vault. Open it on the web to decrypt it.")
+            val marker = item.encryptionKey
+            if (!marker.startsWith("v4k:")) {
+                throw SquidApiException("This share was created before vault sharing was supported. Ask the owner for a new link.")
+            }
+            val key = base64UrlDecode(marker.removePrefix("v4k:"))
+            val sealed = ArrayList<ByteArray>(meta.chunks.size)
+            meta.chunks.forEachIndexed { index, chunk ->
+                sealed += fetchSharedChunk(config, chunk, shareId, password, country)
+                onProgress((index + 1f) / meta.chunks.size * 0.9f)
+            }
+            return try {
+                decryptV4WithKey(merge(sealed), key, meta.v4).also { onProgress(1f) }
+            } finally {
+                key.fill(0)
+            }
         }
         val key = listOf(item.encryptionKey, meta.encryptionKey)
             .firstOrNull { it.isNotBlank() && it != V4_LABEL && it != "managed_key" && !it.startsWith("sha256:") }
@@ -1244,6 +1281,46 @@ internal object Res54 {
             outOffset += plain.size
         }
         return output.copyOf(outOffset)
+    }
+
+    private fun decryptV4WithKey(sealed: ByteArray, key: ByteArray, meta: V4Meta): ByteArray {
+        if (sealed.size < 3) throw SquidApiException("This shared file is empty")
+        val chunked = sealed[0] == 0x52.toByte() && sealed[1] == 0x45.toByte() && sealed[2] == 0x05.toByte()
+        val legacy = sealed[0] == 0x52.toByte() && sealed[1] == 0x45.toByte() && sealed[2] == 0x04.toByte()
+        if (!chunked && !legacy) throw SquidApiException("This shared file is not sealed")
+        val cryptoUser = meta.userId.orEmpty()
+        if (chunked) {
+            val headerSize = 3 + 32 + 4 + 4
+            if (sealed.size < headerSize) throw SquidApiException("Incomplete shared file header")
+            val salt = sealed.copyOfRange(3, 35)
+            val chunkSize = u32le(sealed, 35)
+            val totalChunks = u32le(sealed, 39)
+            if (chunkSize <= 0 || totalChunks <= 0) throw SquidApiException("Invalid shared file header")
+            val saltB64 = base64Encode(salt)
+            val out = ArrayList<ByteArray>(totalChunks)
+            var offset = headerSize
+            for (index in 0 until totalChunks) {
+                val expected = minOf(chunkSize.toLong(), meta.originalSize - index.toLong() * chunkSize)
+                if (expected <= 0) break
+                val frameLen = 12 + expected.toInt() + 16
+                if (offset + frameLen > sealed.size) break
+                val iv = sealed.copyOfRange(offset, offset + 12)
+                val cipher = sealed.copyOfRange(offset + 12, offset + frameLen)
+                val aad = "e2e-v4|$cryptoUser|${meta.fileId}|$saltB64|1|$index|$totalChunks"
+                    .encodeToByteArray()
+                out += AesGcm.decrypt(key, iv, cipher, aad)
+                    ?: throw SquidApiException("Shared v4 chunk $index failed authentication")
+                offset += frameLen
+            }
+            if (out.isEmpty()) throw SquidApiException("No complete v4 chunk in this shared file")
+            return merge(out)
+        }
+        val salt = sealed.copyOfRange(3, 35)
+        val iv = sealed.copyOfRange(35, 47)
+        val cipher = sealed.copyOfRange(47, sealed.size)
+        val aad = "e2e-v4|$cryptoUser|${meta.fileId}|${base64Encode(salt)}|1|0|1".encodeToByteArray()
+        return AesGcm.decrypt(key, iv, cipher, aad)
+            ?: throw SquidApiException("Shared v4 file failed authentication")
     }
 
     private fun decryptV4(sealed: ByteArray, master: ByteArray, meta: V4Meta): ByteArray {

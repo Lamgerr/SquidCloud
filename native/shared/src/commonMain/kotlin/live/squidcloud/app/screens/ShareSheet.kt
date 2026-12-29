@@ -179,10 +179,8 @@ internal fun ShareSheet(
                     (it.toInt() and 0xFF).toString(16).padStart(2, '0')
                 }
                 val shareSecretHash = sha256Hex(secretBytes)
-                val wrappedKey = if (target.isFolder) null else
-                    runCatching { api.resolveFileKeyForShare(session, target.id) }.getOrNull()
-                        ?.takeIf { it.isNotBlank() }
-                        ?.let { wrapShareKey(it, shareSecret) }
+                val rawKey = if (target.isFolder) null else api.resolveFileKeyForShare(session, target.id)
+                val wrappedKey = rawKey?.takeIf { it.isNotBlank() }?.let { wrapShareKey(it, shareSecret) }
                 val options = ShareOptions(
                     shareType = mode,
                     allowedUsers = if (mode == "user_specific") emails else emptyList(),
@@ -233,7 +231,7 @@ internal fun ShareSheet(
                 .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color(0xFF191B18), Color(0xFF111310))
+                        listOf(V6Color.Sheet, V6Color.Bg)
                     )
                 )
                 .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
@@ -481,7 +479,7 @@ internal fun ShareSheet(
                                 .border(0.5.dp, SquidColor.Danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
                                 .padding(12.dp)
                         ) {
-                            Text(it, style = authText(font, 12), color = Color(0xFFFFC1B7))
+                            Text(it, style = authText(font, 12), color = SquidColor.Bone)
                         }
                     }
                     Spacer(Modifier.height(20.dp))
@@ -535,9 +533,9 @@ private fun SheetHeader(
             Modifier
                 .size(46.dp)
                 .clip(RoundedCornerShape(15.dp))
-                .background(SquidColor.Brand.copy(alpha = 0.13f)),
+                .background(V6Color.Sage.copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center
-        ) { V6Icon(if (isFolder) UsersIcon else Share2Icon, SquidColor.Brand, 21.dp) }
+        ) { V6Icon(if (isFolder) UsersIcon else Share2Icon, V6Color.Sage, 21.dp) }
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(title, style = authText(font, 22, bold = true), color = SquidColor.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -598,7 +596,7 @@ private fun LinkPreviewCard(
             .clip(RoundedCornerShape(20.dp))
             .background(
                 Brush.linearGradient(
-                    listOf(Color(0xFF20241F), Color(0xFF181B17))
+                    listOf(V6Color.Row, V6Color.Sheet)
                 )
             )
             .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
@@ -687,24 +685,24 @@ private fun AccessCard(
         modifier = modifier
             .height(102.dp)
             .clip(RoundedCornerShape(18.dp))
-            .background(if (selected) SquidColor.Brand.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.035f))
+            .background(if (selected) V6Color.Sage.copy(alpha = 0.10f) else V6Color.Row)
             .border(
                 0.5.dp,
-                if (selected) SquidColor.Brand.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f),
+                if (selected) V6Color.Sage.copy(alpha = 0.45f) else Color.White.copy(alpha = 0.08f),
                 RoundedCornerShape(18.dp)
             )
             .padding(13.dp)
     ) {
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                V6Icon(icon, if (selected) SquidColor.Brand else SquidColor.Mute, 19.dp)
+                V6Icon(icon, if (selected) V6Color.Sage else SquidColor.Mute, 19.dp)
                 Spacer(Modifier.weight(1f))
                 Box(
                     Modifier
                         .size(17.dp)
                         .clip(CircleShape)
-                        .border(1.2.dp, if (selected) SquidColor.Brand else Color.White.copy(alpha = 0.18f), CircleShape)
-                        .background(if (selected) SquidColor.Brand else Color.Transparent),
+                        .border(1.2.dp, if (selected) V6Color.Sage else Color.White.copy(alpha = 0.18f), CircleShape)
+                        .background(if (selected) V6Color.Sage else Color.Transparent),
                     contentAlignment = Alignment.Center
                 ) {
                     if (selected) V6Icon(CheckSmallIcon, Color.Black, 10.dp)
@@ -737,7 +735,7 @@ private fun ToggleRow(
             .padding(horizontal = 2.dp, vertical = 9.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            V6Icon(icon, if (checked) SquidColor.Brand else SquidColor.Faint, 17.dp)
+            V6Icon(icon, if (checked) V6Color.Sage else SquidColor.Faint, 17.dp)
             Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
                 Text(title, style = authText(font, 13, bold = true), color = SquidColor.Ink)
@@ -760,7 +758,7 @@ private fun NativeSwitch(checked: Boolean, reduced: Boolean) {
             .width(42.dp)
             .height(24.dp)
             .clip(CircleShape)
-            .background(if (checked) SquidColor.Brand else Color.White.copy(alpha = 0.10f))
+            .background(if (checked) V6Color.Sage else Color.White.copy(alpha = 0.09f))
     ) {
         Box(
             Modifier
@@ -833,8 +831,8 @@ private fun EmailChips(emails: List<String>, font: FontFamily, onRemove: (String
                 modifier = Modifier
                     .height(30.dp)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(SquidColor.Brand.copy(alpha = 0.12f))
-                    .border(0.5.dp, SquidColor.Brand.copy(alpha = 0.35f), RoundedCornerShape(99.dp))
+                    .background(V6Color.Sage.copy(alpha = 0.12f))
+                    .border(0.5.dp, V6Color.Sage.copy(alpha = 0.35f), RoundedCornerShape(99.dp))
                     .padding(horizontal = 10.dp)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -867,17 +865,17 @@ private fun CountryRail(
                     .height(30.dp)
                     .width(44.dp)
                     .clip(RoundedCornerShape(9.dp))
-                    .background(if (active) SquidColor.Brand.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
+                    .background(if (active) V6Color.Sage.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
                     .border(
                         0.5.dp,
-                        if (active) SquidColor.Brand.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f),
+                        if (active) V6Color.Sage.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f),
                         RoundedCornerShape(9.dp)
                     )
             ) {
                 Text(
                     code,
                     style = authText(font, 10, bold = active),
-                    color = if (active) SquidColor.Brand else SquidColor.Mute,
+                    color = if (active) V6Color.Sage else SquidColor.Mute,
                     textAlign = TextAlign.Center,
                     maxLines = 1
                 )
@@ -924,7 +922,7 @@ private fun ShareField(
         onValueChange = onValueChange,
         singleLine = true,
         textStyle = authText(font, 13).copy(color = SquidColor.Ink),
-        cursorBrush = SolidColor(SquidColor.Brand),
+        cursorBrush = SolidColor(V6Color.Sage),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         modifier = modifier
             .height(47.dp)
