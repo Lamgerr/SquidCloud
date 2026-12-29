@@ -88,6 +88,9 @@ actual class TorrentSession internal constructor() {
         } catch (e: Exception) {
             _state.update { it.copy(error = e.message ?: "Could not open this torrent.") }
             close()
+        } catch (e: Throwable) {
+            _state.update { it.copy(error = e.message ?: "Torrent support is not available on this device.") }
+            close()
         }
     }
 
