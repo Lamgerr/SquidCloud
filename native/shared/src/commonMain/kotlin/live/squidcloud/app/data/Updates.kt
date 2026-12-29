@@ -2,7 +2,7 @@ package live.squidcloud.app.data
 
 /** Installed build identity, filled by the Android/iOS host before Compose. */
 object AppVersion {
-    var name: String = "12.0.7"
+    var name: String = "12.0.8"
     var code: Int = 0
 }
 
