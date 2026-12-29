@@ -66,27 +66,27 @@ private enum class DevPage { Home, Keys, Status, Docs }
 private data class DocEndpoint(
     val method: String,
     val path: String,
-    val description: String
+    val description: String,
+    val group: String = "Files"
 )
 
 /** Endpoint list from src/components/DeveloperAPIMobile.tsx (cloudbliss-api v4). */
 private val DOC_ENDPOINTS = listOf(
-    DocEndpoint("POST", "/upload", "Initialize upload — get signed B2 URLs + raw encryption key (save it, shown once). Server picks chunk_size: 512KB/1MB/2MB"),
-    DocEndpoint("POST", "/upload/complete", "Complete upload — server verifies chunks, re-encrypts them (RES54 v2, AES-256-GCM) and registers the file"),
-    DocEndpoint("GET", "/download/:id", "Download decrypted file. Add ?signed=true for B2 URLs + raw key to decrypt client-side (RES54 v2)"),
-    DocEndpoint("GET", "/files", "List all files and folders"),
-    DocEndpoint("GET", "/files/:id/metadata", "Get file metadata and encryption info"),
-    DocEndpoint("GET", "/files/:id/download", "Download decrypted file (legacy)"),
-    DocEndpoint("POST", "/files/upload/init", "Legacy: Initialize chunked upload — get signed B2 URLs"),
-    DocEndpoint("POST", "/files/upload/complete", "Legacy: Complete upload and register file"),
-    DocEndpoint("DELETE", "/files/:id", "Soft delete a file (trash)"),
-    DocEndpoint("POST", "/stream/init", "Get short-lived streaming session token (120s)"),
-    DocEndpoint("GET", "/stream", "Stream encrypted file (Range proxy, server-side decrypt)"),
-    DocEndpoint("GET", "/search", "Search files by name, type, or metadata"),
-    DocEndpoint("GET", "/user", "Get profile with credit balance and storage usage (alias /whoami)"),
-    DocEndpoint("GET", "/keys", "List your API keys"),
-    DocEndpoint("GET", "/storage", "Get storage usage and quota"),
-    DocEndpoint("GET", "/health", "Health check (no auth required)")
+    DocEndpoint("GET", "/files", "List every file and folder you own. Paginate with limit/offset.", "Files"),
+    DocEndpoint("GET", "/files/:id/metadata", "Metadata, chunk layout and encryption version for one file.", "Files"),
+    DocEndpoint("GET", "/download/:id", "Download the decrypted file. Add ?signed=true for raw B2 URLs and the key.", "Files"),
+    DocEndpoint("DELETE", "/files/:id", "Move a file to trash (soft delete).", "Files"),
+    DocEndpoint("GET", "/search", "Search by name, MIME type or metadata.", "Files"),
+    DocEndpoint("POST", "/upload", "Start an upload. Returns signed B2 URLs and the raw key — save the key once.", "Uploads"),
+    DocEndpoint("POST", "/upload/complete", "Verify chunks, seal them as RES54 v2 and register the file.", "Uploads"),
+    DocEndpoint("POST", "/files/upload/init", "Legacy chunked-upload initializer.", "Uploads"),
+    DocEndpoint("POST", "/files/upload/complete", "Legacy upload finalizer.", "Uploads"),
+    DocEndpoint("POST", "/stream/init", "Create a 120-second streaming session token.", "Streaming"),
+    DocEndpoint("GET", "/stream", "Range-proxy an encrypted file with server-side decrypt.", "Streaming"),
+    DocEndpoint("GET", "/user", "Profile, credit balance and storage usage (alias /whoami).", "Account"),
+    DocEndpoint("GET", "/keys", "List the API keys on this account.", "Account"),
+    DocEndpoint("GET", "/storage", "Storage used and quota.", "Account"),
+    DocEndpoint("GET", "/health", "Public health probe; no key required.", "System")
 )
 
 /**
@@ -147,7 +147,7 @@ fun DeveloperApiScreen(
         if (next == DevPage.Keys) {
             scope.launchIfActive {
                 keysLoading = true
-                runCatching { api.listApiKeys(session) }
+                runSuspendCatching { api.listApiKeys(session) }
                     .onSuccess { keys = it }
                     .onFailure { toast.show(it.message ?: "Failed to load API keys") }
                 keysLoading = false
@@ -156,7 +156,7 @@ fun DeveloperApiScreen(
         if (next == DevPage.Status) {
             scope.launchIfActive {
                 healthLoading = true
-                health = runCatching { api.checkApiHealth() }.getOrDefault(emptyList())
+                health = runSuspendCatching { api.checkApiHealth() }.getOrDefault(emptyList())
                 healthLoading = false
             }
         }
@@ -167,6 +167,7 @@ fun DeveloperApiScreen(
         scope.launchIfActive {
             launch { openAnim.animateTo(0f, tween(if (reduced) 1 else 700, easing = VarE)) }
             launch { openAlpha.animateTo(0f, tween(if (reduced) 1 else 700, easing = CssEase)) }
+            if (!opened) page = DevPage.Home
         }
     }
 
@@ -185,7 +186,7 @@ fun DeveloperApiScreen(
                 apply = {
                     val secret = api.createApiKey(session, keyName.trim())
                     mintedSecret = secret
-                    keys = runCatching { api.listApiKeys(session) }.getOrElse {
+                    keys = runSuspendCatching { api.listApiKeys(session) }.getOrElse {
                         keys + ApiKey(id = "new-${secret.takeLast(6)}", name = keyName.trim(), keyPrefix = secret.take(12))
                     }
                     // Follow-up sheet: the secret is shown exactly once.
@@ -255,11 +256,11 @@ fun DeveloperApiScreen(
     }
 
     LaunchedEffect(session) {
-        runCatching { api.listApiKeys(session) }
+        runSuspendCatching { api.listApiKeys(session) }
             .onSuccess { keys = it }
             .onFailure { toast.show(it.message ?: "Failed to load API keys") }
         keysLoading = false
-        runCatching { api.getApiUsageStats(session) }
+        runSuspendCatching { api.getApiUsageStats(session) }
             .onSuccess { usage = it }
         usageLoading = false
     }
@@ -282,7 +283,7 @@ fun DeveloperApiScreen(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = rootMaxHeight)
-                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 112.dp))
+                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 48.dp))
                         .imePadding()
                 ) {
                     content()
@@ -295,9 +296,12 @@ fun DeveloperApiScreen(
             pageContent(Modifier.fillMaxSize()) {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    V6RoundButton(onClick = onBack, reduced = reduced, description = "Back", size = 44.dp) {
+                        V6Icon(ChevronLeftIcon, V6Color.Ink, 20.dp)
+                    }
                     Box(
                         Modifier
                             .size(44.dp)
@@ -314,95 +318,161 @@ fun DeveloperApiScreen(
                     }
                 }
                 Text(
-                    "Developer API",
-                    style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
-                    color = V6Color.Ink,
-                    modifier = Modifier.padding(top = 18.dp)
+                    "DEVELOPER PLATFORM",
+                    style = authText(font, 10, bold = true).copy(letterSpacing = 2.2.sp),
+                    color = V6Color.Sage,
+                    modifier = Modifier.padding(top = 22.dp)
                 )
                 Text(
-                    "Keys, usage and endpoints for your scripts.",
+                    "Ship with\nSquidCloud",
+                    style = authText(font, 38, bold = true).copy(lineHeight = 42.sp),
+                    color = V6Color.Ink,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+                Text(
+                    "Keys, usage and REST endpoints for your own tools.",
                     style = authText(font, 14),
                     color = V6Color.Mute,
-                    modifier = Modifier.padding(top = 6.dp)
+                    modifier = Modifier.padding(top = 8.dp)
                 )
                 BaseUrlCard(baseUrl, font, reduced) { copy(baseUrl, "Base URL copied") }
                 Row(
                     Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    V6NotchCard(
-                        sage = true,
+                    DevStatCard(
                         label = "Requests",
                         value = if (usageLoading) "…" else formatCount(usage.requestsMonth),
                         sub = "This month",
-                        pinIcon = ActivityIcon,
+                        icon = ActivityIcon,
                         font = font,
-                        reduced = reduced,
                         modifier = Modifier.weight(1f),
-                        onFace = { openPage(DevPage.Status) },
-                        onPin = { openPage(DevPage.Status) }
+                        onClick = { openPage(DevPage.Status) }
                     )
-                    V6NotchCard(
-                        sage = false,
-                        label = "API keys",
+                    DevStatCard(
+                        label = "Keys",
                         value = when {
                             keysLoading -> "…"
-                            keys.size == 1 -> "1 key"
-                            else -> "${keys.size} keys"
+                            else -> keys.size.toString()
                         },
-                        sub = if (keysLoading) "Loading" else if (keys.isEmpty()) "None yet" else "Tap to manage",
-                        pinIcon = KeyRoundIcon,
+                        sub = "Active",
+                        icon = KeyRoundIcon,
                         font = font,
-                        reduced = reduced,
                         modifier = Modifier.weight(1f),
-                        onFace = { openPage(DevPage.Keys) },
-                        onPin = { openPage(DevPage.Keys) }
+                        onClick = { openPage(DevPage.Keys) }
+                    )
+                    DevStatCard(
+                        label = "Credits",
+                        value = if (usageLoading) "…" else (usage.creditsRemaining?.let { formatCount(it) } ?: "∞"),
+                        sub = "Balance",
+                        icon = HardDriveIcon,
+                        font = font,
+                        modifier = Modifier.weight(1f),
+                        onClick = { openPage(DevPage.Status) }
+                    )
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(V6Color.Row)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Today",
+                        style = authText(font, 12),
+                        color = V6Color.Mute
+                    )
+                    Text(
+                        if (usageLoading) "…" else "${formatCount(usage.requestsToday)} requests",
+                        style = authText(font, 12, bold = true).copy(fontFamily = FontFamily.Monospace),
+                        color = V6Color.Ink
+                    )
+                    Text(
+                        if (usage.last7Days.isNotEmpty()) "7-day window" else "Live",
+                        style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
+                        color = V6Color.Mute
                     )
                 }
                 // 7-day requests chart (api_request_logs).
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 18.dp)
-                        .clip(RoundedCornerShape(28.dp))
+                        .padding(top = 12.dp)
+                        .clip(RoundedCornerShape(24.dp))
                         .background(V6Color.Row)
                         .padding(18.dp)
                 ) {
                     Row(
                         Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.Bottom
                     ) {
-                        Text("Requests · last 7 days", style = authText(font, 13), color = V6Color.Mute)
+                        Column {
+                            Text("Requests", style = authText(font, 14, bold = true), color = V6Color.Ink)
+                            Text("Last 7 days", style = authText(font, 11), color = V6Color.Mute)
+                        }
                         Text(
-                            formatCount(usage.last7Days.sum()).uppercase(),
-                            style = authText(font, 11, bold = true).copy(fontFamily = FontFamily.Monospace),
+                            formatCount(usage.last7Days.sum()),
+                            style = authText(font, 24, bold = true).copy(fontFamily = FontFamily.Monospace),
                             color = V6Color.Sage
                         )
                     }
                     val max = (usage.last7Days.maxOrNull() ?: 0).coerceAtLeast(1)
                     Row(
-                        Modifier.fillMaxWidth().height(88.dp).padding(top = 14.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        Modifier.fillMaxWidth().height(104.dp).padding(top = 16.dp),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
                         usage.last7Days.forEach { value ->
-                            val pct = (value * 100 / max).coerceIn(8, 100)
+                            val pct = (value * 100 / max).coerceIn(6, 100)
                             Box(
-                                Modifier
-                                    .weight(1f)
-                                    .height((88 * pct / 100).dp)
-                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
-                                    .background(V6Color.Sage)
-                            )
+                                Modifier.weight(1f).height(88.dp),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(88.dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(Color.White.copy(alpha = 0.04f))
+                                )
+                                Box(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height((88 * pct / 100).dp)
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (pct >= 100) V6Color.Sage else V6Color.Sage.copy(alpha = 0.7f))
+                                )
+                            }
                         }
                     }
                     Row(
                         Modifier.fillMaxWidth().padding(top = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Today").forEach { day ->
-                            Text(day, style = authText(font, 11), color = V6Color.Mute)
+                        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { day ->
+                            Text(day, style = authText(font, 10), color = V6Color.Mute)
+                        }
+                    }
+                }
+                if (!keysLoading && keys.isNotEmpty()) {
+                    V6SectionLabel("Recent keys", font)
+                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        keys.take(3).forEach { key ->
+                            V6Row(
+                                icon = KeyRoundIcon,
+                                title = key.name,
+                                sub = listOfNotNull(
+                                    key.keyPrefix.ifBlank { "sqc_live_" } + "••••••••",
+                                    key.lastUsedAt?.take(10)?.let { "used $it" } ?: "never used"
+                                ).joinToString(" · "),
+                                font = font,
+                                reduced = reduced,
+                                onClick = { openPage(DevPage.Keys) }
+                            )
                         }
                     }
                 }
@@ -472,10 +542,20 @@ fun DeveloperApiScreen(
                                         sub = listOfNotNull(
                                             "$prefix••••••••",
                                             key.lastUsedAt?.take(10)?.let { "used $it" } ?: "never used"
-                                        ).joinToString(" · ") + " · tap to revoke",
+                                        ).joinToString(" · "),
                                         font = font,
                                         reduced = reduced,
-                                        onClick = { revokeSheet(key) }
+                                        onClick = {},
+                                        trailing = {
+                                            Text(
+                                                "Revoke",
+                                                style = authText(font, 12, bold = true),
+                                                color = V6Color.Coral,
+                                                modifier = Modifier
+                                                    .clickable { revokeSheet(key) }
+                                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                                            )
+                                        }
                                     )
                                 }
                             }
@@ -602,9 +682,15 @@ fun DeveloperApiScreen(
                             reduced = reduced
                         ) { copy("curl -X POST $baseUrl/upload -F file=@report.pdf", "Copied") }
                         V6SectionLabel("Endpoints", font)
-                        Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DOC_ENDPOINTS.forEach { endpoint ->
-                                DocEndpointRow(endpoint, font)
+                        DOC_ENDPOINTS.groupBy { it.group }.forEach { (group, endpoints) ->
+                            Text(
+                                group.uppercase(),
+                                style = authText(font, 10, bold = true).copy(letterSpacing = 1.8.sp),
+                                color = V6Color.Mute,
+                                modifier = Modifier.padding(top = 18.dp, bottom = 2.dp)
+                            )
+                            Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                endpoints.forEach { endpoint -> DocEndpointRow(endpoint, font) }
                             }
                         }
                     }
@@ -649,6 +735,42 @@ fun DeveloperApiScreen(
 
         V6SheetHost(controller = sheet, maxHeight = rootMaxHeight, font = font, reduced = reduced)
         V6ToastHost(state = toast, reduced = reduced, font = font)
+    }
+}
+
+@Composable
+private fun DevStatCard(
+    label: String,
+    value: String,
+    sub: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    font: FontFamily,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(22.dp))
+            .background(V6Color.Row)
+            .clickable(onClick = onClick)
+            .padding(16.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                label.uppercase(),
+                style = authText(font, 10, bold = true).copy(letterSpacing = 1.4.sp),
+                color = V6Color.Mute
+            )
+            Spacer(Modifier.weight(1f))
+            V6Icon(icon, V6Color.Mute, 15.dp)
+        }
+        Text(
+            value,
+            style = authText(font, 32, bold = true).copy(fontFamily = FontFamily.Monospace, lineHeight = 34.sp),
+            color = V6Color.Ink,
+            modifier = Modifier.padding(top = 10.dp)
+        )
+        Text(sub, style = authText(font, 11), color = V6Color.Mute)
     }
 }
 

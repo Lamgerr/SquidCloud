@@ -1,5 +1,8 @@
 package live.squidcloud.app.screens
 
+import live.squidcloud.app.screens.preview.PreviewModal
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,12 +27,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
@@ -48,9 +53,12 @@ import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.SharedFileInfo
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.UploadManager
+import live.squidcloud.app.data.UploadState
 import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.data.localMediaFiles
+import live.squidcloud.app.data.localThumbnail
+import live.squidcloud.app.data.PlatformImage
 import live.squidcloud.app.data.requestMediaAccess
 import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.shareText
@@ -89,17 +97,17 @@ fun MediaScreen(
     val scope = rememberCoroutineScope()
     var cloud by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var local by remember { mutableStateOf<List<SharedFileInfo>>(emptyList()) }
+    val localThumbs = remember { mutableStateMapOf<String, ByteArray>() }
     var loading by remember { mutableStateOf(true) }
     var filter by remember { mutableStateOf("all") }
     var autoBackup by remember { mutableStateOf(AppPrefs.getBool("media_auto_backup")) }
     val toastState = remember { V6ToastState() }
+    val sheet = remember { V6SheetController(scope, toastState, reduced) }
+    var vaultPw by remember { mutableStateOf("") }
     var reloadTick by remember { mutableIntStateOf(0) }
     var awaitingBackup by remember { mutableStateOf(false) }
     var backupStartTick by remember { mutableStateOf(0) }
     var previewFile by remember { mutableStateOf<FileItem?>(null) }
-    var previewBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var previewLoading by remember { mutableStateOf(false) }
-    var previewError by remember { mutableStateOf<String?>(null) }
 
     fun showToast(message: String) {
         toastState.show(message)
@@ -141,6 +149,13 @@ fun MediaScreen(
             if (granted) {
                 scope.launchIfActive {
                     local = withContext(Dispatchers.Default) { localMediaFiles() }
+                    val initial = local.take(80)
+                    withContext(Dispatchers.IO) {
+                        for (item in initial) {
+                            if (localThumbs.containsKey(item.uri)) continue
+                            localThumbnail(item.uri)?.let { localThumbs[item.uri] = it }
+                        }
+                    }
                     if (autoStart) backupNow()
                 }
             } else {
@@ -150,26 +165,40 @@ fun MediaScreen(
     }
 
     fun openPreview(file: FileItem) {
-        previewFile = file
-        previewBytes = null
-        previewError = null
-        previewLoading = true
-        scope.launchIfActive {
-            try {
-                previewBytes = api.cloudDownloadFile(session, file.id)
-            } catch (e: Exception) {
-                previewError = e.message ?: "Could not load this file"
-            } finally {
-                previewLoading = false
-            }
+        if (live.squidcloud.app.data.Res54.requiresVault(file) && !live.squidcloud.app.data.VaultSession.isUnlocked) {
+            vaultPw = ""
+            sheet.open(
+                V6SheetSpec(
+                    title = "Unlock vault",
+                    okText = "Unlock",
+                    check = {
+                        when {
+                            vaultPw.isBlank() -> "Enter your password"
+                            vaultPw.length < 8 -> "Use at least 8 characters"
+                            else -> null
+                        }
+                    },
+                    apply = {
+                        val meta = api.getVaultMeta(session)
+                        if (meta == null) {
+                            api.createVault(session, vaultPw)
+                        } else if (!api.unlockVaultWithPassword(session, vaultPw)) {
+                            throw live.squidcloud.app.data.SquidApiException("Incorrect vault password")
+                        }
+                        previewFile = file
+                    },
+                    content = { V6Field("Vault password", vaultPw, { vaultPw = it }, font, password = true) }
+                )
+            )
+        } else {
+            previewFile = file
         }
     }
 
     fun download(file: FileItem) {
         scope.launchIfActive {
             try {
-                val bytes = previewBytes?.takeIf { previewFile?.id == file.id }
-                    ?: api.cloudDownloadFile(session, file.id)
+                val bytes = api.cloudDownloadFile(session, file.id)
                 val saved = saveToDownloads(file.name, file.type, bytes)
                 showToast(if (saved != null) "Saved to Downloads" else "Could not save the file")
             } catch (e: Exception) {
@@ -194,7 +223,7 @@ fun MediaScreen(
 
     LaunchedEffect(session, workspaceId, reloadTick) {
         loading = true
-        runCatching { api.listAllFiles(session, workspaceId) }
+        runSuspendCatching { api.listAllFiles(session, workspaceId) }
             .onSuccess { all -> cloud = all.filter { !it.isFolder } }
             .onFailure { showToast(it.message ?: "Could not load media") }
         loading = false
@@ -287,13 +316,20 @@ fun MediaScreen(
                             style = authText(font, 17, bold = true),
                             color = V6Color.Ink
                         )
+                        val runningName = UploadManager.tasks
+                            .firstOrNull { it.state == UploadState.Running }?.name
+                        val remainingCount = UploadManager.tasks.count {
+                            it.state == UploadState.Queued || it.state == UploadState.Running
+                        }
                         Text(
                             when {
-                                busy -> "$progress% · uploading in the background"
+                                busy -> "$progress% · ${runningName ?: "uploading in the background"}"
+                                pending.isNotEmpty() -> "$remainingCount queued · encrypted before upload"
                                 else -> "${cloud.size} items · ${formatBytes(totalBytes)} secured"
                             },
                             style = authText(font, 12),
                             color = V6Color.Mute,
+                            maxLines = 1,
                             modifier = Modifier.padding(top = 3.dp)
                         )
                     }
@@ -423,16 +459,21 @@ fun MediaScreen(
                     tiles += pending
                         .filter { filter == "all" || mediaKind(it.name) == filter }
                         .map { null to it }
-                    tiles.chunked(3).forEach { row ->
+                    tiles.chunked(3).forEachIndexed { rowIndex, row ->
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            row.forEach { (cloudFile, localFile) ->
+                            row.forEachIndexed { colIndex, pair ->
+                                val (cloudFile, localFile) = pair
+                                val displayName = cloudFile?.name ?: localFile!!.name
+                                val matchedLocal = localFile ?: local.firstOrNull { it.name == displayName }
                                 MediaTile(
-                                    name = cloudFile?.name ?: localFile!!.name,
-                                    kind = mediaKind(cloudFile?.name ?: localFile!!.name),
+                                    name = displayName,
+                                    kind = mediaKind(displayName),
                                     pending = cloudFile == null,
+                                    imageBytes = matchedLocal?.let { localThumbs[it.uri] },
+                                    index = rowIndex * 3 + colIndex,
                                     font = font,
                                     reduced = reduced,
                                     modifier = Modifier.weight(1f),
@@ -452,24 +493,21 @@ fun MediaScreen(
         }
 
         previewFile?.let { file ->
-            FilePreviewOverlay(
-                file = file,
-                bytes = previewBytes,
-                loading = previewLoading,
-                error = previewError,
-                onClose = {
-                    previewFile = null
-                    previewBytes = null
-                    previewError = null
-                },
-                onDownload = { download(file) },
-                onShare = { share(file) },
+            val queue = cloud.ifEmpty { listOf(file) }
+            PreviewModal(
+                api = api,
+                session = session,
+                items = queue,
+                initialIndex = queue.indexOfFirst { it.id == file.id }.coerceAtLeast(0),
+                publicAppUrl = publicAppUrl,
                 font = font,
-                reduced = reduced
+                reduced = reduced,
+                onClose = { previewFile = null },
+                onToast = { showToast(it) }
             )
         }
         V6ToastHost(state = toastState, reduced = reduced, font = font)
-
+        V6SheetHost(controller = sheet, maxHeight = 620.dp, font = font, reduced = reduced)
     }
 }
 
@@ -514,11 +552,20 @@ private fun MediaTile(
     name: String,
     kind: String,
     pending: Boolean,
+    imageBytes: ByteArray?,
+    index: Int,
     font: FontFamily,
     reduced: Boolean,
     modifier: Modifier,
     onClick: () -> Unit
 ) {
+    val appear = remember { Animatable(if (reduced) 1f else 0f) }
+    LaunchedEffect(Unit) {
+        if (!reduced) {
+            kotlinx.coroutines.delay((index.coerceAtMost(18)) * 32L)
+            appear.animateTo(1f, tween(420, easing = androidx.compose.animation.core.FastOutSlowInEasing))
+        }
+    }
     val tint = when (kind) {
         "image" -> Color(0xFF93D3C3)
         "video" -> Color(0xFFC3B5E3)
@@ -535,13 +582,27 @@ private fun MediaTile(
                 )
             )
             .border(1.dp, Color(0xFF222522), RoundedCornerShape(18.dp))
+            .graphicsLayer {
+                alpha = appear.value
+                scaleX = 0.92f + 0.08f * appear.value
+                scaleY = 0.92f + 0.08f * appear.value
+            }
             .clickable { onClick() }
             .padding(8.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
-            V6Icon(pebbleIconForName(name), V6Color.Ink, 38.dp)
+            if (imageBytes != null) {
+                PlatformImage(
+                    bytes = imageBytes,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(12.dp))
+                )
+            } else {
+                V6Icon(pebbleIconForName(name), V6Color.Ink, 38.dp)
+            }
             if (kind == "video") {
                 Box(
                     Modifier

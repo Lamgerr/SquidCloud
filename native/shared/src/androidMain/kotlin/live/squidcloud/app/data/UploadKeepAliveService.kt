@@ -20,6 +20,8 @@ class UploadKeepAliveService : Service() {
             return START_NOT_STICKY
         }
         val title = intent?.getStringExtra(EXTRA_TITLE) ?: "Uploading to SquidCloud"
+        val progress = intent?.getIntExtra(EXTRA_PROGRESS, 0) ?: 0
+        val detail = intent?.getStringExtra(EXTRA_DETAIL).orEmpty()
         val channelId = "squidcloud-uploads"
         if (Build.VERSION.SDK_INT >= 26) {
             val nm = getSystemService(NotificationManager::class.java)
@@ -31,7 +33,11 @@ class UploadKeepAliveService : Service() {
             val notification = Notification.Builder(this, channelId)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setContentTitle(title)
+                .setContentText(detail)
+                .setSubText(if (progress > 0) "$progress%" else null)
+                .setOnlyAlertOnce(true)
                 .setOngoing(true)
+                .setProgress(100, progress.coerceIn(0, 100), false)
                 .build()
             startForeground(9101, notification)
         } else {
@@ -39,7 +45,10 @@ class UploadKeepAliveService : Service() {
             val notification = Notification.Builder(this)
                 .setSmallIcon(android.R.drawable.stat_sys_upload)
                 .setContentTitle(title)
+                .setContentText(detail)
+                .setOnlyAlertOnce(true)
                 .setOngoing(true)
+                .setProgress(100, progress.coerceIn(0, 100), false)
                 .build()
             startForeground(9101, notification)
         }
@@ -50,5 +59,7 @@ class UploadKeepAliveService : Service() {
         const val ACTION_UPDATE = "live.squidcloud.app.UPLOAD_UPDATE"
         const val EXTRA_ACTIVE = "active"
         const val EXTRA_TITLE = "title"
+        const val EXTRA_PROGRESS = "progress"
+        const val EXTRA_DETAIL = "detail"
     }
 }

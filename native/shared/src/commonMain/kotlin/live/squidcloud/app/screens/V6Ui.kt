@@ -90,6 +90,15 @@ internal fun CoroutineScope.launchIfActive(block: suspend CoroutineScope.() -> U
     }
 }
 
+/** Like [runCatching], but never swallows coroutine cancellation. */
+internal suspend fun <T> runSuspendCatching(block: suspend () -> T): Result<T> = try {
+    Result.success(block())
+} catch (e: CancellationException) {
+    throw e
+} catch (e: Throwable) {
+    Result.failure(e)
+}
+
 /**
  * Shared settings-v6 surface vocabulary (mobile references/sqc-settings-v6.html)
  * reused by the Dashboard and Developer API mockups: colors, notch cards,

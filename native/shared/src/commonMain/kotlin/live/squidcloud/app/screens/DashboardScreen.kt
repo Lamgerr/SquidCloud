@@ -1,7 +1,11 @@
 package live.squidcloud.app.screens
 
+import live.squidcloud.app.screens.preview.PreviewModal
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -31,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -57,6 +62,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.ArrowUpDownIcon
+import live.squidcloud.app.components.icons.CopyIcon
 import live.squidcloud.app.components.icons.BellIcon
 import live.squidcloud.app.components.icons.ChevronRightIcon
 import live.squidcloud.app.components.icons.CircleCheckIcon
@@ -65,8 +71,10 @@ import live.squidcloud.app.components.icons.EyeIcon
 import live.squidcloud.app.components.icons.FolderIcon
 import live.squidcloud.app.components.icons.FolderInputIcon
 import live.squidcloud.app.components.icons.FolderPlusIcon
+import live.squidcloud.app.components.icons.HouseFillIcon
 import live.squidcloud.app.components.icons.HouseIcon
 import live.squidcloud.app.components.icons.ImageIcon
+import live.squidcloud.app.components.icons.InboxFillIcon
 import live.squidcloud.app.components.icons.InboxIcon
 import live.squidcloud.app.components.icons.InfoIcon
 import live.squidcloud.app.components.icons.LinkIcon
@@ -78,8 +86,10 @@ import live.squidcloud.app.components.icons.PlusIcon
 import live.squidcloud.app.components.icons.SearchIcon
 import live.squidcloud.app.components.icons.Share2Icon
 import live.squidcloud.app.components.icons.SlidersIcon
+import live.squidcloud.app.components.icons.Trash2FillIcon
 import live.squidcloud.app.components.icons.Trash2Icon
 import live.squidcloud.app.components.icons.UploadIcon
+import live.squidcloud.app.components.icons.UsersFillIcon
 import live.squidcloud.app.components.icons.UsersIcon
 import live.squidcloud.app.components.icons.XIcon
 import live.squidcloud.app.components.icons.pebbleIconForName
@@ -88,6 +98,9 @@ import live.squidcloud.app.data.DocumentPicker
 import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.FileRequest
 import live.squidcloud.app.data.FolderItem
+import live.squidcloud.app.data.AppPrefs
+import live.squidcloud.app.data.MediaBackup
+import live.squidcloud.app.data.requestMediaAccess
 import live.squidcloud.app.data.ShareLink
 import live.squidcloud.app.data.SharedFileInfo
 import live.squidcloud.app.data.SquidApi
@@ -107,6 +120,15 @@ import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.shareText
 
 private enum class DashTab { Files, Shared, Requests, Trash }
+
+private enum class SortOrder(val label: String) {
+    Newest("Newest first"),
+    Oldest("Oldest first"),
+    NameAZ("Name A–Z"),
+    NameZA("Name Z–A"),
+    Largest("Largest first"),
+    Smallest("Smallest first")
+}
 
 /**
  * Dashboard rebuilt from mobile references/sqc-dashboard.html and wired to
@@ -135,7 +157,7 @@ fun DashboardScreen(
     var folderPath by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var findMode by remember { mutableStateOf(false) }
-    var asc by remember { mutableStateOf(false) }
+    var sortOrder by remember { mutableStateOf(SortOrder.Newest) }
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var files by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var folders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
@@ -143,6 +165,7 @@ fun DashboardScreen(
     var reloadTick by remember { mutableStateOf(0) }
     var storageBytes by remember { mutableStateOf(0L) }
     var vaultTick by remember { mutableStateOf(0) }
+    val publishedSites = remember { mutableStateMapOf<String, live.squidcloud.app.data.SitePublication?>() }
 
     var shares by remember { mutableStateOf<List<ShareLink>>(emptyList()) }
     var sharesLoading by remember { mutableStateOf(false) }
@@ -154,9 +177,6 @@ fun DashboardScreen(
 
     var mediaOpen by remember { mutableStateOf(false) }
     var previewTarget by remember { mutableStateOf<FileItem?>(null) }
-    var previewBytes by remember { mutableStateOf<ByteArray?>(null) }
-    var previewLoading by remember { mutableStateOf(false) }
-    var previewError by remember { mutableStateOf<String?>(null) }
     var showUploadDone by remember { mutableStateOf(false) }
     var seenCompletion by remember { mutableStateOf(UploadManager.completedTick) }
     var dockVisible by remember { mutableStateOf(true) }
@@ -170,14 +190,14 @@ fun DashboardScreen(
     val vaultUnlocked = if (vaultTick >= 0) VaultSession.isUnlocked else false
 
     LaunchedEffect(session) {
-        runCatching { api.listWorkspaces(session) }
+        runSuspendCatching { api.listWorkspaces(session) }
             .onSuccess { list ->
                 workspaces = list
                 if (activeWorkspaceId == null) {
                     activeWorkspaceId = (list.firstOrNull { it.isDefault } ?: list.firstOrNull())?.id
                 }
             }
-        sharedQueue = runCatching { pendingSharedFiles() }.getOrDefault(emptyList())
+        sharedQueue = runSuspendCatching { pendingSharedFiles() }.getOrDefault(emptyList())
     }
 
     LaunchedEffect(sharedQueue) {
@@ -228,7 +248,8 @@ fun DashboardScreen(
                 try {
                     folders = api.listFolders(session, folderPath.ifBlank { null }, activeWorkspaceId)
                     files = api.listFiles(session, folderPath.ifBlank { null }, activeWorkspaceId)
-                    runCatching { api.getStorageUsage(session) }.onSuccess { storageBytes = it.first }
+                    runSuspendCatching { api.listShares(session) }.onSuccess { shares = it }
+                    runSuspendCatching { api.getStorageUsage(session) }.onSuccess { storageBytes = it.first }
                 } catch (e: Exception) {
                     toast.show(e.message ?: "Failed to load files")
                 }
@@ -236,21 +257,21 @@ fun DashboardScreen(
             }
             DashTab.Shared -> {
                 sharesLoading = true
-                runCatching { api.listShares(session) }
+                runSuspendCatching { api.listShares(session) }
                     .onSuccess { shares = it }
                     .onFailure { toast.show(it.message ?: "Failed to load shared links") }
                 sharesLoading = false
             }
             DashTab.Requests -> {
                 requestsLoading = true
-                runCatching { api.listFileRequests(session) }
+                runSuspendCatching { api.listFileRequests(session) }
                     .onSuccess { requests = it }
                     .onFailure { toast.show(it.message ?: "Failed to load file requests") }
                 requestsLoading = false
             }
             DashTab.Trash -> {
                 trashLoading = true
-                runCatching { api.listTrash(session, activeWorkspaceId) }
+                runSuspendCatching { api.listTrash(session, activeWorkspaceId) }
                     .onSuccess { trash = it }
                     .onFailure { toast.show(it.message ?: "Failed to load trash") }
                 trashLoading = false
@@ -258,14 +279,39 @@ fun DashboardScreen(
         }
     }
 
-    val q = query.trim()
-    val visibleFolders = remember(folders, q, asc) {
-        val base = if (q.isBlank()) folders else folders.filter { it.name.contains(q, ignoreCase = true) }
-        if (asc) base.sortedBy { it.name.lowercase() } else base.sortedByDescending { it.createdAt }
+    LaunchedEffect(session.userId, activeWorkspaceId) {
+        if (!AppPrefs.getBool("media_auto_backup")) return@LaunchedEffect
+        requestMediaAccess { granted ->
+            if (!granted) return@requestMediaAccess
+            scope.launchIfActive {
+                runSuspendCatching { MediaBackup.enqueuePending(api, session, activeWorkspaceId) }
+                    .onSuccess { count ->
+                        if (count > 0) toast.show("Backing up $count media item${if (count == 1) "" else "s"}")
+                    }
+            }
+        }
     }
-    val visibleFiles = remember(files, q, asc) {
+
+    val q = query.trim()
+    val visibleFolders = remember(folders, q, sortOrder) {
+        val base = if (q.isBlank()) folders else folders.filter { it.name.contains(q, ignoreCase = true) }
+        when (sortOrder) {
+            SortOrder.NameAZ -> base.sortedBy { it.name.lowercase() }
+            SortOrder.NameZA -> base.sortedByDescending { it.name.lowercase() }
+            SortOrder.Oldest -> base.sortedBy { it.createdAt }
+            else -> base.sortedByDescending { it.createdAt }
+        }
+    }
+    val visibleFiles = remember(files, q, sortOrder) {
         val base = if (q.isBlank()) files else files.filter { it.name.contains(q, ignoreCase = true) }
-        if (asc) base.sortedBy { it.name.lowercase() } else base.sortedByDescending { it.createdAt }
+        when (sortOrder) {
+            SortOrder.NameAZ -> base.sortedBy { it.name.lowercase() }
+            SortOrder.NameZA -> base.sortedByDescending { it.name.lowercase() }
+            SortOrder.Oldest -> base.sortedBy { it.createdAt }
+            SortOrder.Largest -> base.sortedByDescending { it.sizeBytes }
+            SortOrder.Smallest -> base.sortedBy { it.sizeBytes }
+            else -> base.sortedByDescending { it.createdAt }
+        }
     }
 
     fun copyLink(value: String, message: String) {
@@ -309,23 +355,9 @@ fun DashboardScreen(
         }
     }
 
-    fun openPreview(file: FileItem) {
-        sheet.close()
-        previewTarget = file
-        previewBytes = null
-        previewError = null
-        previewLoading = true
-        scope.launchIfActive {
-            runCatching { api.cloudDownloadFile(session, file.id) }
-                .onSuccess { previewBytes = it }
-                .onFailure { previewError = it.message ?: "Could not load this file" }
-            previewLoading = false
-        }
-    }
-
     fun downloadFile(file: FileItem) {
         scope.launchIfActive {
-            runCatching { api.cloudDownloadFile(session, file.id) }
+            runSuspendCatching { api.cloudDownloadFile(session, file.id) }
                 .onSuccess { bytes ->
                     val mime = file.type.ifBlank { live.squidcloud.app.data.mimeTypeForName(file.name) }
                     val saved = saveToDownloads(file.name, mime, bytes)
@@ -337,7 +369,7 @@ fun DashboardScreen(
 
     fun shareFile(file: FileItem) {
         scope.launchIfActive {
-            runCatching { api.createFileShare(session, file.id) }
+            runSuspendCatching { api.createFileShare(session, file.id) }
                 .onSuccess { shareId ->
                     val url = "$publicAppUrl/s/$shareId"
                     copyToClipboard(url)
@@ -521,13 +553,7 @@ fun DashboardScreen(
         )
     }
 
-    fun toggleVault() {
-        if (VaultSession.isUnlocked) {
-            VaultSession.lock()
-            vaultTick++
-            toast.show("Vault locked")
-            return
-        }
+    fun unlockVaultSheet(afterUnlock: () -> Unit = {}) {
         vaultPwInput = ""
         sheet.open(
             V6SheetSpec(
@@ -552,10 +578,30 @@ fun DashboardScreen(
                         vaultTick++
                         toast.show("Vault unlocked")
                     }
+                    afterUnlock()
                 },
                 content = { V6Field("Vault password", vaultPwInput, { vaultPwInput = it }, font, password = true) }
             )
         )
+    }
+
+    fun toggleVault() {
+        if (VaultSession.isUnlocked) {
+            VaultSession.lock()
+            vaultTick++
+            toast.show("Vault locked")
+        } else {
+            unlockVaultSheet()
+        }
+    }
+
+    fun openPreview(file: FileItem) {
+        sheet.close()
+        if (live.squidcloud.app.data.Res54.requiresVault(file) && !live.squidcloud.app.data.VaultSession.isUnlocked) {
+            unlockVaultSheet { previewTarget = file }
+        } else {
+            previewTarget = file
+        }
     }
 
     fun showFileDetails(file: FileItem) {
@@ -615,7 +661,7 @@ fun DashboardScreen(
 
     fun moveFileSheet(file: FileItem) {
         scope.launchIfActive {
-            val allFolders = runCatching { api.listAllFolders(session, activeWorkspaceId) }.getOrDefault(emptyList())
+            val allFolders = runSuspendCatching { api.listAllFolders(session, activeWorkspaceId) }.getOrDefault(emptyList())
             sheet.open(
                 V6SheetSpec(
                     title = "Move to",
@@ -632,7 +678,7 @@ fun DashboardScreen(
                             ) {
                                 sheet.close()
                                 scope.launchIfActive {
-                                    runCatching { api.moveFile(session, file.id, null) }
+                                    runSuspendCatching { api.moveFile(session, file.id, null) }
                                         .onSuccess { toast.show("Moved"); reloadTick++ }
                                         .onFailure { toast.show(it.message ?: "Move failed") }
                                 }
@@ -648,7 +694,7 @@ fun DashboardScreen(
                                     sheet.close()
                                     scope.launchIfActive {
                                         val target = folder.path.ifBlank { folder.name }
-                                        runCatching { api.moveFile(session, file.id, target) }
+                                        runSuspendCatching { api.moveFile(session, file.id, target) }
                                             .onSuccess { toast.show("Moved"); reloadTick++ }
                                             .onFailure { toast.show(it.message ?: "Move failed") }
                                     }
@@ -661,71 +707,37 @@ fun DashboardScreen(
         }
     }
 
-    fun openItemSheet(file: FileItem) {
+    fun sortSheet() {
         sheet.open(
             V6SheetSpec(
-                title = file.name,
+                title = "Sort files",
                 showOk = false,
                 cancelText = "Close",
                 content = {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OptionRow(
-                            icon = EyeIcon,
-                            title = "Preview",
-                            font = font,
-                            reduced = reduced
-                        ) { openPreview(file) }
-                        OptionRow(
-                            icon = DownloadIcon,
-                            title = "Download",
-                            font = font,
-                            reduced = reduced
-                        ) {
-                            sheet.close()
-                            downloadFile(file)
-                        }
-                        OptionRow(
-                            icon = FolderInputIcon,
-                            title = "Move",
-                            font = font,
-                            reduced = reduced
-                        ) { moveFileSheet(file) }
-                        OptionRow(
-                            icon = CircleCheckIcon,
-                            title = "Select",
-                            font = font,
-                            reduced = reduced
-                        ) {
-                            selected = selected + file.id
-                            sheet.close()
-                        }
-                        OptionRow(
-                            icon = Share2Icon,
-                            title = "Share link",
-                            font = font,
-                            reduced = reduced
-                        ) {
-                            sheet.close()
-                            shareFile(file)
-                        }
-                        OptionRow(
-                            icon = InfoIcon,
-                            title = "Details",
-                            font = font,
-                            reduced = reduced
-                        ) { showFileDetails(file) }
-                        OptionRow(
-                            icon = Trash2Icon,
-                            title = "Move to trash",
-                            font = font,
-                            reduced = reduced,
-                            badgeColor = V6Color.Coral
-                        ) {
-                            sheet.close()
-                            scope.launchIfActive {
-                                runCatching { api.moveFileToTrash(session, file.id, folderPath.ifBlank { null }) }
-                                    .onSuccess { toast.show("Moved to trash"); reloadTick++ }
-                                    .onFailure { toast.show(it.message ?: "Failed to move to trash") }
+                        SortOrder.entries.forEach { order ->
+                            val selectedOrder = order == sortOrder
+                            PressBox(
+                                onClick = { sortOrder = order; sheet.close() },
+                                reduced = reduced,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(if (selectedOrder) V6Color.Sage.copy(alpha = 0.16f) else V6Color.Row)
+                                        .padding(horizontal = 16.dp, vertical = 15.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        order.label,
+                                        style = authText(font, 15, bold = selectedOrder),
+                                        color = if (selectedOrder) V6Color.Sage else V6Color.Ink,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (selectedOrder) V6Icon(CircleCheckIcon, V6Color.Sage, 20.dp)
+                                }
                             }
                         }
                     }
@@ -734,81 +746,6 @@ fun DashboardScreen(
         )
     }
 
-    fun openFolderSheet(folder: FolderItem) {
-        sheet.open(
-            V6SheetSpec(
-                title = folder.name,
-                showOk = false,
-                cancelText = "Close",
-                content = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        OptionRow(
-                            icon = CircleCheckIcon,
-                            title = "Select",
-                            font = font,
-                            reduced = reduced
-                        ) {
-                            selected = selected + folder.id
-                            sheet.close()
-                        }
-                        OptionRow(
-                            icon = Share2Icon,
-                            title = "Share link",
-                            font = font,
-                            reduced = reduced
-                        ) {
-                            sheet.close()
-                            scope.launchIfActive {
-                                runCatching { api.createFolderShare(session, folder.id) }
-                                    .onSuccess { shareId -> copyLink("$publicAppUrl/s/$shareId", "Link copied") }
-                                    .onFailure { toast.show(it.message ?: "Could not create link") }
-                            }
-                        }
-                        OptionRow(
-                            icon = InfoIcon,
-                            title = "Details",
-                            font = font,
-                            reduced = reduced
-                        ) { showFolderDetails(folder) }
-                        OptionRow(
-                            icon = Trash2Icon,
-                            title = "Move to trash",
-                            font = font,
-                            reduced = reduced,
-                            badgeColor = V6Color.Coral
-                        ) {
-                            sheet.close()
-                            scope.launchIfActive {
-                                runCatching { api.deleteFolder(session, folder.id) }
-                                    .onSuccess { toast.show("Moved to trash"); reloadTick++ }
-                                    .onFailure { toast.show(it.message ?: "Failed to delete folder") }
-                            }
-                        }
-                    }
-                }
-            )
-        )
-    }
-
-    fun bulkDelete() {
-        val ids = selected
-        if (ids.isEmpty()) return
-        scope.launchIfActive {
-            val failed = mutableListOf<String>()
-            files.filter { it.id in ids }.forEach { file ->
-                runCatching { api.moveFileToTrash(session, file.id, folderPath.ifBlank { null }) }
-                    .onFailure { failed += file.name }
-            }
-            folders.filter { it.id in ids }.forEach { folder ->
-                runCatching { api.deleteFolder(session, folder.id) }
-                    .onFailure { failed += folder.name }
-            }
-            selected = emptySet()
-            if (failed.isEmpty()) toast.show("Moved to trash")
-            else toast.show("Could not move ${failed.size} item${if (failed.size == 1) "" else "s"}")
-            reloadTick++
-        }
-    }
 
     fun stopSharingSheet(share: ShareLink) {
         sheet.open(
@@ -858,7 +795,220 @@ fun DashboardScreen(
         )
     }
 
-    fun newRequestSheet() {
+
+    fun openItemSheet(file: FileItem) {
+        val activeShare = shares.firstOrNull { it.fileId == file.id && it.active }
+            ?: shares.firstOrNull { it.folderId == file.id && it.active }
+        val isHtml = file.name.endsWith(".html", true) || file.name.endsWith(".htm", true)
+        if (isHtml) {
+            scope.launchIfActive {
+                runSuspendCatching { api.getPublication(session, file.id) }
+                    .onSuccess { publishedSites[file.id] = it }
+            }
+        }
+        sheet.open(
+            V6SheetSpec(
+                title = file.name,
+                showOk = false,
+                cancelText = "Close",
+                content = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OptionRow(
+                            icon = EyeIcon,
+                            title = "Preview",
+                            font = font,
+                            reduced = reduced
+                        ) { openPreview(file) }
+                        OptionRow(
+                            icon = DownloadIcon,
+                            title = "Download",
+                            font = font,
+                            reduced = reduced
+                        ) {
+                            sheet.close()
+                            downloadFile(file)
+                        }
+                        OptionRow(
+                            icon = FolderInputIcon,
+                            title = "Move",
+                            font = font,
+                            reduced = reduced
+                        ) { moveFileSheet(file) }
+                        OptionRow(
+                            icon = CircleCheckIcon,
+                            title = "Select",
+                            font = font,
+                            reduced = reduced
+                        ) {
+                            selected = selected + file.id
+                            sheet.close()
+                        }
+                        if (activeShare?.shareId != null) {
+                            OptionRow(
+                                icon = CopyIcon,
+                                title = "Copy link",
+                                sub = "Shared link is live",
+                                font = font,
+                                reduced = reduced
+                            ) {
+                                sheet.close()
+                                copyLink("$publicAppUrl/s/${activeShare.shareId}", "Link copied")
+                            }
+                            OptionRow(
+                                icon = Share2Icon,
+                                title = "Manage share",
+                                sub = "${activeShare.views} views · ${activeShare.downloads} downloads",
+                                font = font,
+                                reduced = reduced
+                            ) { stopSharingSheet(activeShare) }
+                            OptionRow(
+                                icon = Trash2Icon,
+                                title = "Stop sharing",
+                                font = font,
+                                reduced = reduced,
+                                badgeColor = V6Color.Coral
+                            ) {
+                                sheet.close()
+                                scope.launchIfActive {
+                                    runSuspendCatching { api.revokeFileShare(session, file.id) }
+                                        .onSuccess { toast.show("Sharing stopped"); reloadTick++ }
+                                        .onFailure { toast.show(it.message ?: "Could not stop sharing") }
+                                }
+                            }
+                        } else {
+                            OptionRow(
+                                icon = Share2Icon,
+                                title = "Share link",
+                                sub = if (file.shared) "Link already exists" else "Create a public link",
+                                font = font,
+                                reduced = reduced
+                            ) {
+                                sheet.close()
+                                shareFile(file)
+                            }
+                        }
+                        if (isHtml) {
+                            val pub = publishedSites[file.id]
+                            OptionRow(
+                                icon = LinkIcon,
+                                title = if (pub?.status == "live") "Manage published site" else "Publish as website",
+                                sub = if (pub?.status == "live") pub.siteUrl else "Turn this HTML file into a site",
+                                font = font,
+                                reduced = reduced,
+                                badgeColor = if (pub?.status == "live") V6Color.Sage else V6Color.Ink
+                            ) {
+                                sheet.close()
+                                if (pub?.status == "live" && pub.siteUrl.isNotBlank()) {
+                                    live.squidcloud.app.data.openUrl(pub.siteUrl)
+                                } else {
+                                    toast.show("Publish this file from the web dashboard")
+                                    live.squidcloud.app.data.openUrl("$publicAppUrl/file/${file.id}")
+                                }
+                            }
+                        }
+                        OptionRow(
+                            icon = InfoIcon,
+                            title = "Details",
+                            font = font,
+                            reduced = reduced
+                        ) { showFileDetails(file) }
+                        OptionRow(
+                            icon = Trash2Icon,
+                            title = "Move to trash",
+                            font = font,
+                            reduced = reduced,
+                            badgeColor = V6Color.Coral
+                        ) {
+                            sheet.close()
+                            scope.launchIfActive {
+                                runSuspendCatching { api.moveFileToTrash(session, file.id, folderPath.ifBlank { null }) }
+                                    .onSuccess { toast.show("Moved to trash"); reloadTick++ }
+                                    .onFailure { toast.show(it.message ?: "Failed to move to trash") }
+                            }
+                        }
+                    }
+                }
+            )
+        )
+    }
+
+    fun openFolderSheet(folder: FolderItem) {
+        sheet.open(
+            V6SheetSpec(
+                title = folder.name,
+                showOk = false,
+                cancelText = "Close",
+                content = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OptionRow(
+                            icon = CircleCheckIcon,
+                            title = "Select",
+                            font = font,
+                            reduced = reduced
+                        ) {
+                            selected = selected + folder.id
+                            sheet.close()
+                        }
+                        OptionRow(
+                            icon = Share2Icon,
+                            title = "Share link",
+                            font = font,
+                            reduced = reduced
+                        ) {
+                            sheet.close()
+                            scope.launchIfActive {
+                                runSuspendCatching { api.createFolderShare(session, folder.id) }
+                                    .onSuccess { shareId -> copyLink("$publicAppUrl/s/$shareId", "Link copied") }
+                                    .onFailure { toast.show(it.message ?: "Could not create link") }
+                            }
+                        }
+                        OptionRow(
+                            icon = InfoIcon,
+                            title = "Details",
+                            font = font,
+                            reduced = reduced
+                        ) { showFolderDetails(folder) }
+                        OptionRow(
+                            icon = Trash2Icon,
+                            title = "Move to trash",
+                            font = font,
+                            reduced = reduced,
+                            badgeColor = V6Color.Coral
+                        ) {
+                            sheet.close()
+                            scope.launchIfActive {
+                                runSuspendCatching { api.deleteFolder(session, folder.id) }
+                                    .onSuccess { toast.show("Moved to trash"); reloadTick++ }
+                                    .onFailure { toast.show(it.message ?: "Failed to delete folder") }
+                            }
+                        }
+                    }
+                }
+            )
+        )
+    }
+
+    fun bulkDelete() {
+        val ids = selected
+        if (ids.isEmpty()) return
+        scope.launchIfActive {
+            val failed = mutableListOf<String>()
+            files.filter { it.id in ids }.forEach { file ->
+                runSuspendCatching { api.moveFileToTrash(session, file.id, folderPath.ifBlank { null }) }
+                    .onFailure { failed += file.name }
+            }
+            folders.filter { it.id in ids }.forEach { folder ->
+                runSuspendCatching { api.deleteFolder(session, folder.id) }
+                    .onFailure { failed += folder.name }
+            }
+            selected = emptySet()
+            if (failed.isEmpty()) toast.show("Moved to trash")
+            else toast.show("Could not move ${failed.size} item${if (failed.size == 1) "" else "s"}")
+            reloadTick++
+        }
+    }
+
+        fun newRequestSheet() {
         requestTitleInput = ""
         sheet.open(
             V6SheetSpec(
@@ -867,7 +1017,7 @@ fun DashboardScreen(
                 check = { if (requestTitleInput.isBlank()) "Add a title" else null },
                 apply = {
                     val created = api.createFileRequest(session, requestTitleInput.trim())
-                    requests = runCatching { api.listFileRequests(session) }
+                    requests = runSuspendCatching { api.listFileRequests(session) }
                         .getOrElse { listOf(created) + requests }
                     toast.show("Request created")
                 },
@@ -899,7 +1049,7 @@ fun DashboardScreen(
                                 .padding(top = 16.dp)
                                 .clickable {
                                     scope.launchIfActive {
-                                        runCatching { api.permanentlyDeleteFile(session, file.id) }
+                                        runSuspendCatching { api.permanentlyDeleteFile(session, file.id) }
                                             .onSuccess {
                                                 trash = trash.filterNot { it.id == file.id }
                                                 toast.show("Deleted permanently")
@@ -1012,6 +1162,10 @@ fun DashboardScreen(
 
                         when (tab) {
                             DashTab.Files -> {
+                                if (UploadManager.active) {
+                                    BackupStatusCard(font = font, reduced = reduced) { mediaOpen = true }
+                                    Spacer(Modifier.height(18.dp))
+                                }
                                 if (folderPath.isBlank()) {
                                     Row(
                                         Modifier.fillMaxWidth(),
@@ -1106,7 +1260,7 @@ fun DashboardScreen(
                                                 V6Icon(if (findMode) XIcon else SearchIcon, V6Color.Mute, 22.dp)
                                             }
                                             PressBox(
-                                                onClick = { asc = !asc },
+                                                onClick = { sortSheet() },
                                                 reduced = reduced,
                                                 modifier = Modifier
                                                     .size(40.dp)
@@ -1335,11 +1489,25 @@ fun DashboardScreen(
             // Floating five-button dock (Files / Shared / Add / Requests / Trash).
             val dockOffset by animateDpAsState(
                 targetValue = if (dockVisible) 0.dp else 120.dp,
+                animationSpec = tween(320, easing = VarE),
                 label = "dock-offset"
             )
             val dockAlpha by animateFloatAsState(
                 targetValue = if (dockVisible) 1f else 0f,
+                animationSpec = tween(220, easing = VarE),
                 label = "dock-alpha"
+            )
+            val dockIndex = when (tab) {
+                DashTab.Files -> 0
+                DashTab.Shared -> 1
+                DashTab.Requests -> 3
+                DashTab.Trash -> 4
+                else -> -1
+            }
+            val pillX by animateDpAsState(
+                targetValue = if (dockIndex >= 0) 46.dp * dockIndex else 0.dp,
+                animationSpec = tween(360, easing = VarE),
+                label = "dock-pill"
             )
             Box(
                 Modifier
@@ -1351,34 +1519,44 @@ fun DashboardScreen(
                     .padding(horizontal = 20.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Row(
+                Box(
                     Modifier
                         .clip(RoundedCornerShape(99.dp))
                         .background(Color(0xFF1B1D1B))
-                        .padding(5.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(5.dp)
                 ) {
-                    DockButton(HouseIcon, tab == DashTab.Files, "Files") {
+                    if (dockIndex >= 0) {
+                        Box(
+                            Modifier
+                                .offset(x = pillX)
+                                .size(46.dp, 44.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(V6Color.Sage)
+                        )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    DockButton(HouseIcon, tab == DashTab.Files, "Files", activeIcon = HouseFillIcon) {
                         tab = DashTab.Files
                         selected = emptySet()
                         findMode = false
                         scope.launchIfActive { scrollState.animateScrollTo(0) }
                     }
-                    DockButton(UsersIcon, tab == DashTab.Shared, "Shared") {
+                    DockButton(UsersIcon, tab == DashTab.Shared, "Shared", activeIcon = UsersFillIcon) {
                         tab = DashTab.Shared
                         selected = emptySet()
                         findMode = false
                     }
                     DockButton(PlusIcon, false, "Add") { addSheet() }
-                    DockButton(InboxIcon, tab == DashTab.Requests, "File requests") {
+                    DockButton(InboxIcon, tab == DashTab.Requests, "File requests", activeIcon = InboxFillIcon) {
                         tab = DashTab.Requests
                         selected = emptySet()
                         findMode = false
                     }
-                    DockButton(Trash2Icon, tab == DashTab.Trash, "Trash") {
+                    DockButton(Trash2Icon, tab == DashTab.Trash, "Trash", activeIcon = Trash2FillIcon) {
                         tab = DashTab.Trash
                         selected = emptySet()
                         findMode = false
+                    }
                     }
                 }
             }
@@ -1386,20 +1564,17 @@ fun DashboardScreen(
 
         V6SheetHost(controller = sheet, maxHeight = rootMaxHeight, font = font, reduced = reduced)
         previewTarget?.let { file ->
-            FilePreviewOverlay(
-                file = file,
-                bytes = previewBytes,
-                loading = previewLoading,
-                error = previewError,
-                onClose = {
-                    previewTarget = null
-                    previewBytes = null
-                    previewError = null
-                },
-                onDownload = { downloadFile(file) },
-                onShare = { shareFile(file) },
+            val queue = visibleFiles.filterNot { it.isFolder }.ifEmpty { listOf(file) }
+            PreviewModal(
+                api = api,
+                session = session,
+                items = queue,
+                initialIndex = queue.indexOfFirst { it.id == file.id }.coerceAtLeast(0),
+                publicAppUrl = publicAppUrl,
                 font = font,
-                reduced = reduced
+                reduced = reduced,
+                onClose = { previewTarget = null },
+                onToast = { toast.show(it) }
             )
         }
 
@@ -1628,18 +1803,42 @@ private fun DockButton(
     icon: ImageVector,
     active: Boolean,
     label: String,
+    activeIcon: ImageVector = icon,
     onClick: () -> Unit
 ) {
+    val tint by animateColorAsState(
+        targetValue = if (active) V6Color.CtaInk else V6Color.Mute,
+        animationSpec = tween(220, easing = VarE),
+        label = "dock-tint"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.06f else 1f,
+        animationSpec = tween(260, easing = VarE),
+        label = "dock-scale"
+    )
     PressBox(
         onClick = onClick,
         reduced = false,
         modifier = Modifier
             .size(46.dp, 44.dp)
             .clip(RoundedCornerShape(99.dp))
-            .background(if (active) V6Color.Sage else Color.Transparent)
             .semantics { contentDescription = label }
     ) {
-        V6Icon(icon, if (active) V6Color.CtaInk else V6Color.Mute, 21.dp)
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            Crossfade(
+                targetState = active,
+                animationSpec = tween(180, easing = VarE),
+                label = "dock-filled"
+            ) { isActive ->
+                V6Icon(if (isActive) activeIcon else icon, tint, 21.dp)
+            }
+        }
     }
 }
 
@@ -1848,6 +2047,95 @@ private fun AvatarRing(
                 contentAlignment = Alignment.Center
             ) {
                 V6Icon(CircleCheckIcon, Color.Black, 10.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackupStatusCard(
+    font: FontFamily,
+    reduced: Boolean,
+    onOpen: () -> Unit
+) {
+    val tasks = UploadManager.tasks
+    val running = tasks.firstOrNull { it.state == UploadState.Running }
+        ?: tasks.firstOrNull { it.state == UploadState.Queued }
+    val remaining = tasks.count { it.state == UploadState.Queued || it.state == UploadState.Running }
+    val done = tasks.count { it.state == UploadState.Done }
+    val total = (done + remaining).coerceAtLeast(1)
+    val pct = UploadManager.progress.coerceIn(0, 100)
+
+    PressBox(
+        onClick = onOpen,
+        reduced = reduced,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color(0xFF171917))
+            .border(1.dp, V6Color.Sage.copy(alpha = 0.22f), RoundedCornerShape(24.dp))
+            .padding(16.dp)
+    ) {
+        Column(Modifier.fillMaxWidth()) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(V6Color.Sage.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    V6Icon(UploadIcon, V6Color.Sage, 20.dp)
+                }
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        "Backing up your library",
+                        style = authText(font, 15, bold = true),
+                        color = V6Color.Ink
+                    )
+                    Text(
+                        running?.name ?: "Preparing next item…",
+                        style = authText(font, 12),
+                        color = V6Color.Mute,
+                        maxLines = 1
+                    )
+                }
+                Text(
+                    "$pct%",
+                    style = authText(font, 15, bold = true),
+                    color = V6Color.Sage
+                )
+            }
+            Spacer(Modifier.height(14.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(5.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.White.copy(alpha = 0.07f))
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth(pct / 100f)
+                        .height(5.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(V6Color.Sage)
+                )
+            }
+            Spacer(Modifier.height(10.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${(done + 1).coerceAtMost(total)} of $total",
+                    style = authText(font, 11),
+                    color = V6Color.Mute
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "Encrypted · tap to view",
+                    style = authText(font, 11),
+                    color = V6Color.Mute
+                )
             }
         }
     }

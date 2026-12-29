@@ -134,14 +134,14 @@ class AppViewModel(
         }
     }
 
-    fun signOut() {
+    fun signOut(reason: String? = null) {
         val session = current.session
         scope.launch {
             if (session != null) runCatching { api.signOut(session) }
             VaultSession.lock()
             pendingTab = null
             SessionStore.clear()
-            _state.update { AppUiState(gate = AppGate.Auth) }
+            _state.update { AppUiState(gate = AppGate.Auth, error = reason) }
         }
     }
 

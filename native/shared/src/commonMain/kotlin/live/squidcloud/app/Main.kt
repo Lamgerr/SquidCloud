@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +41,6 @@ import live.squidcloud.app.screens.AccountSettingsScreen
 import live.squidcloud.app.screens.AuthScreen
 import live.squidcloud.app.screens.DashboardScreen
 import live.squidcloud.app.screens.DeveloperApiScreen
-import live.squidcloud.app.screens.FloatingAppDock
 import live.squidcloud.app.screens.OnboardingScreen
 import live.squidcloud.app.screens.SupportScreen
 import live.squidcloud.app.theme.SquidColor
@@ -166,6 +166,32 @@ fun SquidApp(
 
         LaunchedEffect(Unit) { viewModel.restore() }
 
+        // Native device registry: the phone appears in Account settings →
+        // Devices and can be revoked there. A revoked install signs out on
+        // the next heartbeat instead of silently keeping a session.
+        LaunchedEffect(state.session?.userId) {
+            val session = state.session ?: return@LaunchedEffect
+            val info = live.squidcloud.app.data.deviceInfo()
+            var deviceId: String? = null
+            while (isActive) {
+                try {
+                    val device = if (deviceId == null) api.registerDevice(session, info)
+                    else api.heartbeatDevice(session, deviceId!!)
+                    deviceId = device.id
+                    live.squidcloud.app.data.AppPrefs.setString("native_device_row_id", device.id)
+                    if (device.banned || device.status == "revoked" || device.status == "banned") {
+                        viewModel.signOut("This device was removed from your account. Sign in again on an authorized device.")
+                        break
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Offline is not a reason to lose the session; retry next beat.
+                }
+                kotlinx.coroutines.delay(60_000)
+            }
+        }
+
         var recoverySession by remember { mutableStateOf<AuthSession?>(null) }
         var startSignUp by remember { mutableStateOf(false) }
         var passkeySignal by remember { mutableStateOf(0) }
@@ -266,13 +292,6 @@ fun SquidApp(
                             api = api,
                             session = session,
                             passkeyRegisteredSignal = passkeySignal,
-                            onPasskeyBrowser = {
-                                openUrl(
-                                    "$publicAppUrl/passkey?mode=register" +
-                                        "#access_token=${session.accessToken}" +
-                                        "&refresh_token=${session.refreshToken}"
-                                )
-                            },
                             initialUsername = state.profile?.username?.takeIf { it.isNotBlank() }
                                 ?: session.fullName.takeIf { it.isNotBlank() }
                                 ?: session.email.substringBefore("@"),
@@ -308,13 +327,6 @@ fun SquidApp(
                                         onSelectTab = { viewModel.selectTab(it) },
                                         onSignOut = { viewModel.signOut() },
                                         publicAppUrl = publicAppUrl,
-                                        onPasskeyBrowser = {
-                                            openUrl(
-                                                "$publicAppUrl/passkey?mode=register" +
-                                                    "#access_token=${session.accessToken}" +
-                                                    "&refresh_token=${session.refreshToken}"
-                                            )
-                                        },
                                         passkeyRegisteredSignal = passkeySignal
                                     )
                                     MainTab.DEVELOPER -> DeveloperApiScreen(
@@ -324,18 +336,14 @@ fun SquidApp(
                                         onBack = { viewModel.selectTab(MainTab.DASHBOARD) },
                                         onOpenAccount = { viewModel.selectTab(MainTab.ACCOUNT) }
                                     )
-                                    MainTab.SUPPORT -> SupportScreen(api, session)
+                                    MainTab.SUPPORT -> SupportScreen(
+                                        api = api,
+                                        session = session,
+                                        onBack = { viewModel.selectTab(MainTab.DASHBOARD) }
+                                    )
                                 }
                             }
-                            if (gate.tab != MainTab.DASHBOARD) {
-                                FloatingAppDock(
-                                    active = gate.tab,
-                                    onSelect = { viewModel.selectTab(it) },
-                                    modifier = Modifier
-                                        .align(Alignment.BottomCenter)
-                                        .padding(bottom = 14.dp)
-                                )
-                            }
+                            live.squidcloud.app.screens.device.DeviceCommandHost(api = api, session = session)
                         }
                     } else {
                         Splash()

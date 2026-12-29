@@ -5,19 +5,31 @@ import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
   AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
-import { Smartphone, Loader2, Trash2, Plus, Server, Activity, ShieldCheck } from 'lucide-react';
+import { Smartphone, Loader2, Trash2, Plus, Server, Activity, ShieldCheck, Terminal, Copy, Send, HardDrive } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { SendToDeviceDialog, StorageBridgeDialog } from './NativeDeviceActions';
 
 /* Standalone CLI-devices panel. Isolated hooks + fetching so switching
    categories can never trip hook-order errors (#301) in the parent page. */
 
 interface CliDevice {
   id: string;
-  name?: string;
+  user_id?: string;
+  device_name?: string;
+  machine_id?: string;
   user_agent?: string;
   platform?: string;
+  client_id?: string;
+  app_version?: string;
+  os_version?: string;
+  device_model?: string;
+  device_brand?: string;
+  status?: string;
+  last_used_at?: string;
+  revoked_at?: string | null;
   created_at: string;
   is_banned?: boolean;
+  capabilities?: Record<string, unknown>;
 }
 
 interface HostKeyRow {
@@ -73,6 +85,10 @@ function parseHostKey(row: HostKeyRow): ParsedHost {
 
 export default function CliDevicesSection() {
   const [devices, setDevices] = useState<CliDevice[]>([]);
+  const [nativeDevices, setNativeDevices] = useState<CliDevice[]>([]);
+  const [detailDevice, setDetailDevice] = useState<CliDevice | null>(null);
+  const [sendDevice, setSendDevice] = useState<CliDevice | null>(null);
+  const [storageDevice, setStorageDevice] = useState<CliDevice | null>(null);
   const [hosts, setHosts] = useState<ParsedHost[]>([]);
   const [loading, setLoading] = useState(true);
   const [banDialogOpen, setBanDialogOpen] = useState(false);
@@ -89,7 +105,9 @@ export default function CliDevicesSection() {
         supabase.from('api_keys').select('id,name,key_prefix,last_used_at,created_at,is_active')
           .like('name', 'HOST|%').order('last_used_at', { ascending: false }),
       ]);
-      setDevices(dev || []);
+      const rows = (dev || []) as CliDevice[];
+      setNativeDevices(rows.filter((d) => d.client_id === 'squidcloud-native'));
+      setDevices(rows.filter((d) => d.client_id !== 'squidcloud-native'));
       setHosts((keys || []).map(parseHostKey));
     } catch { /* non-fatal */ }
     finally { setLoading(false); }
@@ -107,21 +125,55 @@ export default function CliDevicesSection() {
   const banDevice = async () => {
     if (!banDeviceId) return;
     setBusy(true);
-    await supabase.from('cli_devices').update({ is_banned: true }).eq('id', banDeviceId);
+    await supabase.from('cli_devices').update({
+      is_banned: true,
+      status: 'revoked',
+      revoked_at: new Date().toISOString(),
+      banned_at: new Date().toISOString(),
+    }).eq('id', banDeviceId);
     setBusy(false);
     setBanDialogOpen(false);
+    setDetailDevice(null);
+    load();
+  };
+
+  const restoreDevice = async (device: CliDevice) => {
+    setBusy(true);
+    await supabase.from('cli_devices').update({
+      is_banned: false,
+      status: 'active',
+      revoked_at: null,
+      banned_at: null,
+    }).eq('id', device.id);
+    setBusy(false);
+    setDetailDevice(null);
+    load();
+  };
+
+  const forgetDevice = async (device: CliDevice) => {
+    setBusy(true);
+    await supabase.from('cli_devices').delete().eq('id', device.id);
+    setBusy(false);
+    setDetailDevice(null);
     load();
   };
 
   const addDevice = async () => {
     if (!newDeviceName.trim()) return;
     setBusy(true);
-    await supabase.from('cli_devices').insert({
-      name: newDeviceName.trim(),
-      client_id: 'squidcloud-cli',
-      status: 'active',
-      authorized_at: new Date().toISOString(),
-    });
+    const { data: auth } = await supabase.auth.getUser();
+    const uid = auth.user?.id;
+    if (uid) {
+      await supabase.from('cli_devices').insert({
+        user_id: uid,
+        device_name: newDeviceName.trim(),
+        machine_id: `manual-${crypto.randomUUID()}`,
+        client_id: 'squidcloud-cli',
+        status: 'active',
+        authorized_at: new Date().toISOString(),
+        last_used_at: new Date().toISOString(),
+      });
+    }
     setNewDeviceName('');
     setBusy(false);
     setAddDialogOpen(false);
@@ -221,11 +273,100 @@ export default function CliDevicesSection() {
         )}
       </div>
 
-      {/* ── Authorized devices ── */}
+      {/* ── Phones running the native app ── */}
       <div>
         <div className="flex items-center gap-2 mb-3">
           <Smartphone className="h-4 w-4 text-primary" />
-          <h3 className="text-sm font-semibold">Authorized devices</h3>
+          <h3 className="text-sm font-semibold">Your phones</h3>
+          <span className="ml-auto flex items-center gap-1.5 text-[11px] text-muted-foreground">
+            <Activity className="h-3 w-3 animate-pulse text-green-500" />
+            heartbeat · 15s
+          </span>
+        </div>
+
+        {nativeDevices.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-border/60 px-4 py-5">
+            <p className="text-sm font-medium">No native devices yet</p>
+            <p className="mt-1 text-xs text-muted-foreground">
+              Sign in on the SquidCloud Android app. It registers this account automatically and
+              appears here within a minute, with the same revoke control as a browser session.
+            </p>
+          </div>
+        ) : (
+          <div className="space-y-3">
+            {nativeDevices.map((device) => {
+              const revoked = device.is_banned || device.status === 'revoked' || device.status === 'banned';
+              const online = !revoked && !!device.last_used_at &&
+                Date.now() - new Date(device.last_used_at).getTime() < 5 * 60 * 1000;
+              const name = device.device_name || device.device_model || 'SquidCloud device';
+              return (
+                <div key={device.id} className={cn(
+                  'rounded-xl border p-4 transition-colors',
+                  revoked ? 'border-red-500/25 bg-red-500/[0.04]' : 'border-border/40 bg-muted/30',
+                )}>
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <div className="relative mt-0.5 grid h-9 w-9 shrink-0 place-items-center rounded-xl border border-border/50 bg-background/60">
+                        <Smartphone className="h-4 w-4" />
+                        <span className={cn(
+                          'absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full border-2 border-background',
+                          revoked ? 'bg-red-500' : online ? 'bg-green-500' : 'bg-zinc-400',
+                        )} />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold">{name}</p>
+                        <p className="mt-0.5 truncate font-mono text-[11px] text-muted-foreground">
+                          {[device.platform, device.os_version, device.app_version && `app ${device.app_version}`]
+                            .filter(Boolean).join(' · ') || 'native client'}
+                        </p>
+                        <p className="mt-1 text-[11px] text-muted-foreground">
+                          {revoked ? 'Access revoked' : online ? 'Online now' : device.last_used_at ? `Last seen ${timeAgo(device.last_used_at)}` : 'Never seen'}
+                          {' · '}registered {new Date(device.created_at).toLocaleDateString()}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      {device.client_id === 'squidcloud-native' && (
+                        <>
+                          <Button variant="outline" size="sm" className="rounded-lg gap-1.5" onClick={() => setSendDevice(device)}>
+                            <Send className="h-3 w-3" />Send
+                          </Button>
+                          <Button variant="outline" size="sm" className="rounded-lg gap-1.5" onClick={() => setStorageDevice(device)}>
+                            <HardDrive className="h-3 w-3" />Storage
+                          </Button>
+                        </>
+                      )}
+                      <Button variant="outline" size="sm" className="rounded-lg" onClick={() => setDetailDevice(device)}>
+                        Details
+                      </Button>
+                      {revoked ? (
+                        <Button variant="outline" size="sm" className="rounded-lg" disabled={busy} onClick={() => restoreDevice(device)}>
+                          Restore
+                        </Button>
+                      ) : (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          className="rounded-lg"
+                          onClick={() => { setBanDeviceId(device.id); setBanDialogOpen(true); }}
+                        >
+                          <Trash2 className="h-3 w-3 mr-1.5" />Revoke
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* ── Authorized CLI devices ── */}
+      <div>
+        <div className="flex items-center gap-2 mb-3">
+          <Terminal className="h-4 w-4 text-primary" />
+          <h3 className="text-sm font-semibold">CLI devices</h3>
         </div>
 
         {loading ? (
@@ -245,7 +386,7 @@ export default function CliDevicesSection() {
                 <div className="flex items-center gap-3 min-w-0">
                   <Smartphone className="h-4 w-4 text-emerald-500 shrink-0" />
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-foreground">{device.name || 'Unknown device'}</p>
+                    <p className="text-sm font-medium text-foreground">{device.device_name || 'Unknown device'}</p>
                     <p className="text-xs text-muted-foreground truncate">
                       {device.platform || device.user_agent || 'Unknown'} • {new Date(device.created_at).toLocaleDateString()}
                     </p>
@@ -272,6 +413,72 @@ export default function CliDevicesSection() {
           </div>
         )}
       </div>
+
+      {/* native device details */}
+      <AlertDialog open={!!detailDevice} onOpenChange={(open) => { if (!open) setDetailDevice(null); }}>
+        <AlertDialogContent className="!max-w-lg">
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Smartphone className="h-4 w-4" />
+              {detailDevice?.device_name || detailDevice?.device_model || 'Device'}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This install is signed in to your account. Revoking it signs the app out on its next heartbeat (about a minute).
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {detailDevice && (
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              {([
+                ['model', [detailDevice.device_brand, detailDevice.device_model].filter(Boolean).join(' ') || '—'],
+                ['platform', detailDevice.platform || '—'],
+                ['os', detailDevice.os_version || '—'],
+                ['app version', detailDevice.app_version || '—'],
+                ['status', detailDevice.is_banned || detailDevice.status === 'revoked' ? 'revoked' : 'active'],
+                ['last heartbeat', detailDevice.last_used_at ? timeAgo(detailDevice.last_used_at) : 'never'],
+                ['registered', new Date(detailDevice.created_at).toLocaleString()],
+                ['client', detailDevice.client_id || '—'],
+              ] as [string, string][]).map(([k, v]) => (
+                <div key={k} className="rounded-lg border border-border/40 bg-muted/30 px-3 py-2">
+                  <p className="text-[9px] uppercase tracking-wider text-muted-foreground/70">{k}</p>
+                  <p className="mt-0.5 truncate font-mono text-[11px]">{v}</p>
+                </div>
+              ))}
+              <div className="rounded-lg border border-border/40 bg-muted/30 px-3 py-2 sm:col-span-2">
+                <p className="text-[9px] uppercase tracking-wider text-muted-foreground/70">device id</p>
+                <div className="mt-0.5 flex items-center gap-2">
+                  <p className="min-w-0 flex-1 truncate font-mono text-[11px]">{detailDevice.machine_id || detailDevice.id}</p>
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    className="h-6 shrink-0 px-2"
+                    onClick={() => navigator.clipboard.writeText(detailDevice.machine_id || detailDevice.id)}
+                  >
+                    <Copy className="h-3 w-3" />
+                  </Button>
+                </div>
+              </div>
+            </div>
+          )}
+          <AlertDialogFooter className="gap-2">
+            <Button variant="outline" size="sm" disabled={busy} onClick={() => detailDevice && forgetDevice(detailDevice)}>
+              Forget device
+            </Button>
+            {detailDevice && (detailDevice.is_banned || detailDevice.status === 'revoked') ? (
+              <AlertDialogAction disabled={busy} onClick={(e) => { e.preventDefault(); if (detailDevice) restoreDevice(detailDevice); }}>
+                Restore access
+              </AlertDialogAction>
+            ) : (
+              <AlertDialogAction
+                disabled={busy}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+                onClick={(e) => { e.preventDefault(); if (detailDevice) { setBanDeviceId(detailDevice.id); setBanDialogOpen(true); } }}
+              >
+                Revoke access
+              </AlertDialogAction>
+            )}
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* ban dialog */}
       <AlertDialog open={banDialogOpen} onOpenChange={setBanDialogOpen}>
@@ -316,6 +523,16 @@ export default function CliDevicesSection() {
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <SendToDeviceDialog
+        device={sendDevice}
+        open={!!sendDevice}
+        onOpenChange={(open) => { if (!open) setSendDevice(null); }}
+      />
+      <StorageBridgeDialog
+        device={storageDevice}
+        open={!!storageDevice}
+        onOpenChange={(open) => { if (!open) setStorageDevice(null); }}
+      />
     </div>
   );
 }

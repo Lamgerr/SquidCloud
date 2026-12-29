@@ -12,6 +12,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * The universal contract every SquidCloud client speaks. On the web this is
@@ -59,6 +61,7 @@ interface SquidApi {
     suspend fun moveFile(session: AuthSession, fileId: String, targetFolder: String?)
     suspend fun moveFolder(session: AuthSession, folderId: String, folderName: String, oldPath: String, targetFolder: String?)
     suspend fun listShares(session: AuthSession): List<ShareLink>
+    suspend fun getPublication(session: AuthSession, resourceId: String): SitePublication?
     suspend fun revokeFileShare(session: AuthSession, fileId: String)
     suspend fun deleteShare(session: AuthSession, shareId: String)
     suspend fun createFileShare(session: AuthSession, fileId: String): String
@@ -164,8 +167,28 @@ interface SquidApi {
         onProgress: (Int) -> Unit = {}
     ): FileItem
 
-    /** Downloads plaintext via cloudbliss-api GET /download/:id (server auto-decrypt). */
+    /** Downloads and decrypts a file through the client RES54 path. */
     suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray
+
+    /** Fetches only the chunks a preview needs (v4 frames or v2 chunks). */
+    suspend fun previewFile(
+        session: AuthSession,
+        file: FileItem,
+        maxChunks: Int? = 3,
+        onProgress: (Float) -> Unit = {}
+    ): ByteArray
+
+    /**
+     * Streams the decrypted file to an app-private cache file so video/PDF
+     * previews never hold a multi-hundred-MB byte array on the heap.
+     * Returns the absolute path.
+     */
+    suspend fun downloadToCache(
+        session: AuthSession,
+        fileId: String,
+        fileName: String,
+        onProgress: (Float) -> Unit = {}
+    ): String
 
     /** Profile names (web: profiles update full_name/display_name). */
     suspend fun updateProfileNames(session: AuthSession, fullName: String, displayName: String)
@@ -193,6 +216,21 @@ interface SquidApi {
 
     /** Stamps last_pin_auth after a successful prompt (web gate timeout). */
     suspend fun touchBiometricAuth(session: AuthSession)
+
+    /** Creates/refreshes this install's cli_devices row (web: Account settings → Devices). */
+    suspend fun registerDevice(session: AuthSession, info: DeviceInfo): RegisteredDevice
+
+    /** Heartbeat; returns the current row so a remote revoke is noticed. */
+    suspend fun heartbeatDevice(session: AuthSession, deviceId: String): RegisteredDevice
+
+    /** Work queued by the web app for this phone. */
+    suspend fun pollDeviceCommands(session: AuthSession, deviceId: String): List<DeviceCommand>
+    suspend fun claimDeviceCommand(session: AuthSession, commandId: String): Boolean
+    suspend fun completeDeviceCommand(session: AuthSession, commandId: String, result: JsonObject?, error: String?)
+
+    /** Pairing row that gates storage access; the phone approves it with the web code. */
+    suspend fun getBridgeSession(session: AuthSession, bridgeId: String): BridgeSession?
+    suspend fun approveBridgeSession(session: AuthSession, bridgeId: String): Boolean
 
     /**
      * Password change mirroring AccountSettings.handleChangePassword:
@@ -638,7 +676,9 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
             val salt = randomBytes(32)
             val iv = randomBytes(12)
             master = randomBytes(32)
-            val key = pbkdf2Sha256(password.encodeToByteArray(), salt, 600_000, 32)
+            val key = withContext(Dispatchers.Default) {
+                pbkdf2Sha256(password.encodeToByteArray(), salt, 600_000, 32)
+            }
             val wrapped = try {
                 AesGcm.encrypt(key, iv, master)
             } finally {
@@ -673,7 +713,7 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
                 )
             }
         } else {
-            master = unwrapMaster(password, meta)
+            master = withContext(Dispatchers.Default) { unwrapMaster(password, meta) }
         }
         VaultSession.setMaster(master)
         master.fill(0)
@@ -682,7 +722,7 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
 
     override suspend fun unlockVaultWithPassword(session: AuthSession, password: String): Boolean {
         val meta = getVaultMeta(session) ?: return false
-        val master = unwrapMaster(password, meta)
+        val master = withContext(Dispatchers.Default) { unwrapMaster(password, meta) }
         VaultSession.setMaster(master)
         master.fill(0)
         unlockVaultKey(session, password)
@@ -790,13 +830,17 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         val pw = password.encodeToByteArray()
         val settings = runCatching { getEncryptionSettings(session) }
             .getOrDefault(JsonObject(emptyMap()))
-        val legacy = pbkdf2Sha256(pw, "squidcloud-vault|${session.userId}".encodeToByteArray(), 310_000, 32)
+        val legacy = withContext(Dispatchers.Default) {
+            pbkdf2Sha256(pw, "squidcloud-vault|${session.userId}".encodeToByteArray(), 310_000, 32)
+        }
         val storedSalt = (settings["vault_kdf_salt"] as? JsonPrimitive)?.contentOrNull
             ?.takeIf { it.isNotBlank() }
         var primary: ByteArray
         var fallback: ByteArray? = null
         if (storedSalt != null) {
-            primary = pbkdf2Sha256(pw, base64UrlDecode(storedSalt), 600_000, 32)
+            primary = withContext(Dispatchers.Default) {
+                pbkdf2Sha256(pw, base64UrlDecode(storedSalt), 600_000, 32)
+            }
             fallback = legacy
         } else {
             val newSalt = randomBytes(16)
@@ -808,7 +852,9 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
             }
             val ok = runCatching { upsertEncryptionSettings(session, upgraded) }.isSuccess
             if (ok) {
-                primary = pbkdf2Sha256(pw, newSalt, 600_000, 32)
+                primary = withContext(Dispatchers.Default) {
+                    pbkdf2Sha256(pw, newSalt, 600_000, 32)
+                }
                 fallback = legacy
             } else {
                 primary = legacy
@@ -1120,6 +1166,183 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
                 )
             )
         }
+    }
+
+    override suspend fun registerDevice(session: AuthSession, info: DeviceInfo): RegisteredDevice {
+        val base = "${config.supabaseUrl}/rest/v1/cli_devices"
+        val query = "$base?user_id=eq.${session.userId}" +
+            "&machine_id=eq.${encode(info.deviceId)}&client_id=eq.squidcloud-native" +
+            "&select=id,status,is_banned,last_used_at&limit=1"
+        val existing = call(HttpRequest("GET", query, headers(session)))
+        val rows = runCatching { json.parseToJsonElement(existing.body).jsonArray }.getOrDefault(emptyList())
+        val capabilities = buildJsonObject {
+            put("preview", true)
+            put("device_commands", true)
+            put("storage_bridge", true)
+        }
+        val fields = buildJsonObject {
+            put("device_name", info.name)
+            put("platform", info.platform)
+            put("user_agent", platformUserAgent())
+            put("app_version", info.appVersion)
+            put("os_version", info.osVersion)
+            put("device_model", info.model)
+            put("device_brand", info.brand)
+            put("device_secret_hash", sha256Hex(deviceSecret()))
+            put("capabilities", capabilities)
+            put("last_used_at", nowIsoUtc())
+        }
+        if (rows.isNotEmpty()) {
+            val id = (rows.first() as? JsonObject)?.str("id").orEmpty()
+            if (id.isNotBlank()) {
+                val patched = runCatching {
+                    call(
+                        HttpRequest(
+                            "PATCH", "$base?id=eq.${encode(id)}",
+                            headers(session, jsonBody = true) + mapOf("Prefer" to "return=representation"),
+                            fields.toString()
+                        )
+                    )
+                }
+                if (patched.isSuccess) return parseDevice(patched.getOrThrow().body, id)
+                // A reinstall has a new secret and the old row is immutable;
+                // drop this install's row and register it fresh.
+                runCatching { call(HttpRequest("DELETE", "$base?id=eq.${encode(id)}", headers(session))) }
+            }
+        }
+        val create = buildJsonObject {
+            put("user_id", session.userId)
+            put("machine_id", info.deviceId)
+            put("client_id", "squidcloud-native")
+            put("scope", "read write")
+            put("status", "active")
+            put("authorized_at", nowIsoUtc())
+            fields.forEach { (k, v) -> put(k, v) }
+        }
+        val res = call(
+            HttpRequest(
+                "POST", base,
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=representation"),
+                create.toString()
+            )
+        )
+        return parseDevice(res.body, "")
+    }
+
+    override suspend fun pollDeviceCommands(session: AuthSession, deviceId: String): List<DeviceCommand> {
+        val now = nowIsoUtc()
+        val url = "${config.supabaseUrl}/rest/v1/device_commands" +
+            "?device_id=eq.${encode(deviceId)}&status=eq.queued&expires_at=gt.${encode(now)}" +
+            "&order=created_at.asc&limit=8&select=id,kind,payload,created_at"
+        val res = call(HttpRequest("GET", url, headers(session)))
+        val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrDefault(emptyList())
+        return arr.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val id = o.strOrNull("id") ?: return@mapNotNull null
+            DeviceCommand(
+                id = id,
+                kind = o.strOrNull("kind") ?: "ping",
+                payload = o["payload"]?.jsonObject ?: JsonObject(emptyMap()),
+                createdAt = o.strOrNull("created_at") ?: ""
+            )
+        }
+    }
+
+    override suspend fun claimDeviceCommand(session: AuthSession, commandId: String): Boolean {
+        val body = buildJsonObject {
+            put("status", "running")
+            put("claimed_at", nowIsoUtc())
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "PATCH", "${config.supabaseUrl}/rest/v1/device_commands?id=eq.${encode(commandId)}&status=eq.queued",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=representation"),
+                body
+            )
+        )
+        return runCatching { json.parseToJsonElement(res.body).jsonArray.isNotEmpty() }.getOrDefault(false)
+    }
+
+    override suspend fun completeDeviceCommand(
+        session: AuthSession,
+        commandId: String,
+        result: JsonObject?,
+        error: String?
+    ) {
+        val body = buildJsonObject {
+            put("status", if (error == null) "done" else "failed")
+            put("completed_at", nowIsoUtc())
+            if (result != null) put("result", result)
+            if (error != null) put("error", error.take(500))
+        }.toString()
+        runCatching {
+            call(
+                HttpRequest(
+                    "PATCH", "${config.supabaseUrl}/rest/v1/device_commands?id=eq.${encode(commandId)}",
+                    headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"),
+                    body
+                )
+            )
+        }
+    }
+
+    override suspend fun getBridgeSession(session: AuthSession, bridgeId: String): BridgeSession? {
+        val url = "${config.supabaseUrl}/rest/v1/device_bridge_sessions" +
+            "?id=eq.${encode(bridgeId)}&select=id,device_id,code_hash,code_salt,status,expires_at&limit=1"
+        val res = call(HttpRequest("GET", url, headers(session)))
+        val arr = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrDefault(emptyList())
+        val o = arr.firstOrNull() as? JsonObject ?: return null
+        return BridgeSession(
+            id = o.strOrNull("id") ?: bridgeId,
+            deviceId = o.strOrNull("device_id") ?: "",
+            codeHash = o.strOrNull("code_hash") ?: "",
+            codeSalt = o.strOrNull("code_salt") ?: "",
+            status = o.strOrNull("status") ?: "pending",
+            expiresAt = o.strOrNull("expires_at") ?: ""
+        )
+    }
+
+    override suspend fun approveBridgeSession(session: AuthSession, bridgeId: String): Boolean {
+        val body = buildJsonObject {
+            put("p_bridge_id", bridgeId)
+            put("p_device_secret", deviceSecret())
+        }.toString()
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/rpc/approve_device_bridge",
+                headers(session, jsonBody = true),
+                body
+            )
+        )
+        return res.body.trim() == "true"
+    }
+
+    override suspend fun heartbeatDevice(session: AuthSession, deviceId: String): RegisteredDevice {
+        val body = buildJsonObject { put("last_used_at", nowIsoUtc()) }.toString()
+        val res = call(
+            HttpRequest(
+                "PATCH", "${config.supabaseUrl}/rest/v1/cli_devices?id=eq.${encode(deviceId)}",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=representation"),
+                body
+            )
+        )
+        return parseDevice(res.body, deviceId)
+    }
+
+    private fun parseDevice(body: String, fallbackId: String): RegisteredDevice {
+        val obj = runCatching {
+            val root = json.parseToJsonElement(body)
+            (root as? JsonArray)?.firstOrNull()?.jsonObject ?: root.jsonObject
+        }.getOrNull() ?: return RegisteredDevice(fallbackId, "revoked", true, null)
+        val id = obj.strOrNull("id") ?: fallbackId
+        val status = obj.strOrNull("status") ?: "active"
+        val banned = (obj["is_banned"] as? JsonPrimitive)?.content == "true" 
+        return RegisteredDevice(
+            id = id,
+            status = status,
+            banned = banned || status == "banned" || status == "revoked",
+            lastUsedAt = obj.strOrNull("last_used_at")
+        )
     }
 
     override suspend fun touchBiometricAuth(session: AuthSession) {
@@ -1586,6 +1809,31 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
                 }
             }
         }
+    }
+
+    override suspend fun getPublication(session: AuthSession, resourceId: String): SitePublication? {
+        val res = call(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/sites-api",
+                headers(session, jsonBody = true),
+                buildJsonObject {
+                    put("action", "status")
+                    put("resourceId", resourceId)
+                }.toString()
+            )
+        )
+        val pub = runCatching {
+            json.parseToJsonElement(res.body).jsonObject["publication"] as? JsonObject
+        }.getOrNull() ?: return null
+        return SitePublication(
+            id = pub.str("id"),
+            resourceId = pub.str("resource_id"),
+            siteSlug = pub.str("site_slug"),
+            siteUrl = pub.str("site_url"),
+            visibility = pub.str("visibility").ifBlank { "public" },
+            status = pub.str("status").ifBlank { "live" },
+            publishedAt = pub.str("published_at").ifBlank { null }
+        )
     }
 
     override suspend fun listShares(session: AuthSession): List<ShareLink> {
@@ -2082,20 +2330,47 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
     }
 
     override suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray {
-        val prefKey = "cloud_api_key_${session.userId}"
-        suspend fun fetch(): ByteArray {
-            val key = ensureCloudApiKey(session)
-            val res = call(HttpRequest("GET", "$cloudApiBase/download/${encode(fileId)}", cloudHeaders(key)))
-            return res.bodyBytes ?: res.body.toByteArray(Charsets.UTF_8)
+        val file = fileById(session, fileId)
+            ?: throw SquidApiException("File not found")
+        return Res54.download(config, session, file, maxChunks = null)
+    }
+
+    override suspend fun previewFile(
+        session: AuthSession,
+        file: FileItem,
+        maxChunks: Int?,
+        onProgress: (Float) -> Unit
+    ): ByteArray = Res54.download(config, session, file, maxChunks, onProgress)
+
+    override suspend fun downloadToCache(
+        session: AuthSession,
+        fileId: String,
+        fileName: String,
+        onProgress: (Float) -> Unit
+    ): String {
+        val file = fileById(session, fileId)
+            ?: throw SquidApiException("File not found")
+        onProgress(0.05f)
+        val bytes = Res54.download(config, session, file, maxChunks = null) { p ->
+            onProgress(0.05f + p * 0.9f)
         }
-        return try {
-            fetch()
-        } catch (e: SquidApiException) {
-            if (e.statusCode == 401) {
-                AppPrefs.setString(prefKey, "")
-                fetch()
-            } else throw e
-        }
+        val safe = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(72).ifBlank { "preview" }
+        val path = writeCacheFile("sq_preview_${fileId}_$safe", bytes)
+        onProgress(1f)
+        return path
+    }
+
+    private suspend fun fileById(session: AuthSession, fileId: String): FileItem? {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/files?select=*&id=eq.${encode(fileId)}&limit=1",
+                headers(session)
+            )
+        )
+        return runCatching {
+            json.parseToJsonElement(res.body).jsonArray.firstOrNull()?.jsonObject?.toFile()
+        }.getOrNull()
     }
 
     override suspend fun listApiKeys(session: AuthSession): List<ApiKey> {
@@ -2253,7 +2528,13 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         shared = boolOrFalse("shared"),
         isFolder = boolOrFalse("is_folder"),
         deletedAt = strOrNull("deleted_at"),
-        originalParentFolder = strOrNull("original_parent_folder")
+        originalParentFolder = strOrNull("original_parent_folder"),
+        storagePath = str("storage_path"),
+        encryptionKey = str("encryption_key"),
+        tags = (this["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
+        userId = str("user_id"),
+        isPublic = boolOrFalse("is_public"),
+        workspaceId = strOrNull("workspace_id")
     )
 
     private fun JsonObject.toFolder(): FolderItem = FolderItem(
@@ -2561,6 +2842,15 @@ class FakeSquidApi(
     override suspend fun setBiometricEnabled(session: AuthSession, enabled: Boolean) = Unit
 
     override suspend fun touchBiometricAuth(session: AuthSession) = Unit
+    override suspend fun registerDevice(session: AuthSession, info: DeviceInfo): RegisteredDevice =
+        RegisteredDevice("fake-device", "active", false, nowIsoUtc())
+    override suspend fun heartbeatDevice(session: AuthSession, deviceId: String): RegisteredDevice =
+        RegisteredDevice(deviceId, "active", false, nowIsoUtc())
+    override suspend fun pollDeviceCommands(session: AuthSession, deviceId: String): List<DeviceCommand> = emptyList()
+    override suspend fun claimDeviceCommand(session: AuthSession, commandId: String): Boolean = false
+    override suspend fun completeDeviceCommand(session: AuthSession, commandId: String, result: JsonObject?, error: String?) = Unit
+    override suspend fun getBridgeSession(session: AuthSession, bridgeId: String): BridgeSession? = null
+    override suspend fun approveBridgeSession(session: AuthSession, bridgeId: String): Boolean = true
 
     override suspend fun changePassword(
         session: AuthSession,
@@ -2642,6 +2932,23 @@ class FakeSquidApi(
 
     override suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray = ByteArray(0)
 
+    override suspend fun previewFile(
+        session: AuthSession,
+        file: FileItem,
+        maxChunks: Int?,
+        onProgress: (Float) -> Unit
+    ): ByteArray {
+        onProgress(1f)
+        return ByteArray(0)
+    }
+
+    override suspend fun downloadToCache(
+        session: AuthSession,
+        fileId: String,
+        fileName: String,
+        onProgress: (Float) -> Unit
+    ): String = cacheFilePath("sq_preview_$fileId")
+
     override suspend fun listTrash(session: AuthSession, workspaceId: String?): List<FileItem> = listOf(
         FileItem("t1", "old-backup.zip", "application/zip", 14_000_000, "2026-12-18T08:00:00Z",
             deletedAt = "2026-12-26T12:00:00Z", originalParentFolder = null)
@@ -2661,6 +2968,8 @@ class FakeSquidApi(
     override suspend fun moveFile(session: AuthSession, fileId: String, targetFolder: String?) = Unit
 
     override suspend fun moveFolder(session: AuthSession, folderId: String, folderName: String, oldPath: String, targetFolder: String?) = Unit
+
+    override suspend fun getPublication(session: AuthSession, resourceId: String): SitePublication? = null
 
     override suspend fun listShares(session: AuthSession): List<ShareLink> = listOf(
         ShareLink("s1", "fakeShare1", fileId = "f3", folderId = null, name = "harbor-light.png",

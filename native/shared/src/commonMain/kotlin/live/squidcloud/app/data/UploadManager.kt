@@ -39,6 +39,7 @@ object UploadManager {
         private set
     var lastCompletedAt by mutableStateOf(0L)
         private set
+    private var lastNotifyBucket = -1
 
     val active: Boolean
         get() = tasks.any { it.state == UploadState.Queued || it.state == UploadState.Running }
@@ -69,7 +70,7 @@ object UploadManager {
             )
         }
         tasks = tasks + queued
-        keepUploadsAlive(true)
+        publishStatus()
         scope.launch {
             queued.forEach { task ->
                 val item = items.firstOrNull { it.uri == task.uri && it.name == task.name }
@@ -84,6 +85,8 @@ object UploadManager {
                     return@forEach
                 }
                 update(task.id) { it.copy(state = UploadState.Running, progress = 2) }
+                lastNotifyBucket = -1
+                publishStatus()
                 try {
                     val bytes = readUriBytes(item.uri)
                         ?: throw IllegalStateException("Could not read ${item.name}")
@@ -94,12 +97,16 @@ object UploadManager {
                         bytes = bytes,
                         parentFolder = folderPath?.takeIf { it.isNotBlank() },
                         workspaceId = workspaceId,
-                        onProgress = { p -> update(task.id) { it.copy(progress = p.coerceIn(2, 99)) } }
+                        onProgress = { p ->
+                            update(task.id) { it.copy(progress = p.coerceIn(2, 99)) }
+                            publishStatus()
+                        }
                     )
                     removeSharedFile(item.uri)
                     update(task.id) { it.copy(progress = 100, state = UploadState.Done) }
                     completedTick++
                     lastCompletedAt = nowEpochMs()
+                    publishStatus()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -108,7 +115,13 @@ object UploadManager {
                     }
                 }
             }
-            keepUploadsAlive(active)
+            keepUploadsAlive(
+                active,
+                if (active) "Backing up your library" else "Upload complete",
+                progress,
+                tasks.firstOrNull { it.state == UploadState.Running }?.name.orEmpty()
+            )
+            lastNotifyBucket = -1
             delay(5_000)
             tasks = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
         }
@@ -116,6 +129,23 @@ object UploadManager {
 
     fun clearFinished() {
         tasks = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
+    }
+
+    private fun publishStatus() {
+        val activeTasks = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
+        if (activeTasks.isEmpty()) return
+        val pct = progress
+        val bucket = pct / 5
+        if (bucket == lastNotifyBucket) return
+        lastNotifyBucket = bucket
+        val done = tasks.count { it.state == UploadState.Done }
+        val current = activeTasks.firstOrNull { it.state == UploadState.Running } ?: activeTasks.first()
+        keepUploadsAlive(
+            true,
+            "Backing up ${(done + 1).coerceAtMost(tasks.size)} of ${tasks.size}",
+            pct,
+            current.name
+        )
     }
 
     private fun update(id: Long, transform: (UploadTask) -> UploadTask) {

@@ -820,7 +820,7 @@ const SETTINGS_CATEGORIES = [
   { id: 'byok', label: 'Encryption', icon: Lock, blurb: 'Your own keys, and what the vault does with them.' },
   { id: 'developer', label: 'API', icon: Code, blurb: 'Keys, quotas and the endpoints that use them.' },
   { id: 'webhooks', label: 'Webhooks', icon: Repeat, blurb: 'Where SquidCloud calls out when something changes.' },
-  { id: 'devices', label: 'CLI', icon: Smartphone, blurb: 'Machines signed in to your account.' },
+  { id: 'devices', label: 'Devices', icon: Smartphone, blurb: 'Phones and CLI machines signed in to your account.' },
   { id: 'migration', label: 'Import', icon: FileArchive, blurb: 'Bring files over from another provider.' },
   { id: 'preferences', label: 'General', icon: Settings, blurb: 'Notifications, this build and your session.' },
   { id: 'updates', label: 'Updates', icon: Sparkles, blurb: 'What shipped, newest first.' },

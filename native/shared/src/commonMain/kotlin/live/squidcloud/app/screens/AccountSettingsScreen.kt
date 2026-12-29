@@ -50,6 +50,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -66,6 +69,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -84,6 +88,7 @@ import live.squidcloud.app.components.icons.BellIcon
 import live.squidcloud.app.components.icons.BellRingIcon
 import live.squidcloud.app.components.icons.ChevronLeftIcon
 import live.squidcloud.app.components.icons.ChevronRightIcon
+import live.squidcloud.app.components.icons.CopyIcon
 import live.squidcloud.app.components.icons.CodeIcon
 import live.squidcloud.app.components.icons.CreditCardIcon
 import live.squidcloud.app.components.icons.ExternalLinkIcon
@@ -110,6 +115,7 @@ import live.squidcloud.app.data.SessionStore
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.VaultSession
 import live.squidcloud.app.data.authenticateBiometric
+import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.isBiometricAvailable
 import live.squidcloud.app.data.nowEpochMs
 import live.squidcloud.app.data.openUrl
@@ -159,7 +165,6 @@ fun AccountSettingsScreen(
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
     publicAppUrl: String = "https://squidcloud.vercel.app",
-    onPasskeyBrowser: () -> Unit = {},
     passkeyRegisteredSignal: Int = 0
 ) {
     val scope = rememberCoroutineScope()
@@ -281,7 +286,7 @@ fun AccountSettingsScreen(
 
     // ---- load account state ----
     LaunchedEffect(session) {
-        runCatching { api.getProfile(session) }.onSuccess { loaded ->
+        runSuspendCatching { api.getProfile(session) }.onSuccess { loaded ->
             profileState = loaded
             if (!profileTouched) {
                 fullInput = loaded.fullName
@@ -290,22 +295,22 @@ fun AccountSettingsScreen(
                 initialDisplay = loaded.displayName
             }
         }
-        runCatching { api.getStorageUsage(session) }.onSuccess { (bytes, count) ->
+        runSuspendCatching { api.getStorageUsage(session) }.onSuccess { (bytes, count) ->
             storageBytes = bytes
             fileCount = count
         }
-        notifPrefs = runCatching { api.getNotificationPrefs(session) }.getOrDefault(NotifPrefs())
-        secPk = runCatching { api.hasRegisteredPasskey(session) }.getOrDefault(false)
-        secMfa = runCatching { api.listMfaFactors(session) }.getOrNull()?.isNotEmpty() ?: false
-        bioSettings = runCatching { api.getBiometricSettings(session) }.getOrDefault(BioSettings())
-        apiKeys = runCatching { api.listApiKeys(session) }.getOrDefault(emptyList())
+        notifPrefs = runSuspendCatching { api.getNotificationPrefs(session) }.getOrDefault(NotifPrefs())
+        secPk = runSuspendCatching { api.hasRegisteredPasskey(session) }.getOrDefault(false)
+        secMfa = runSuspendCatching { api.listMfaFactors(session) }.getOrNull()?.isNotEmpty() ?: false
+        bioSettings = runSuspendCatching { api.getBiometricSettings(session) }.getOrDefault(BioSettings())
+        apiKeys = runSuspendCatching { api.listApiKeys(session) }.getOrDefault(emptyList())
     }
 
     // Browser-flow passkey registration result (web re-query parity).
     LaunchedEffect(passkeyRegisteredSignal) {
         if (passkeyRegisteredSignal > 0 && pendingPkRegister) {
             pendingPkRegister = false
-            secPk = runCatching { api.hasRegisteredPasskey(session) }.getOrDefault(true)
+            secPk = runSuspendCatching { api.hasRegisteredPasskey(session) }.getOrDefault(true)
             if (secPk) toast("Passkey registered!")
         }
     }
@@ -360,7 +365,7 @@ fun AccountSettingsScreen(
         profileDirty = fullInput.trim() != initialFull.trim() || displayInput.trim() != initialDisplay.trim(),
         onSaveProfile = {
             scope.launchIfActive {
-                val r = runCatching { api.updateProfileNames(session, fullInput, displayInput) }
+                val r = runSuspendCatching { api.updateProfileNames(session, fullInput, displayInput) }
                 r.onSuccess {
                     initialFull = fullInput.trim()
                     initialDisplay = displayInput.trim()
@@ -386,7 +391,6 @@ fun AccountSettingsScreen(
         openSheet = { spec -> openSheet(spec) },
         closeSheet = { closeSheet() },
         onVaultChanged = { vaultTick++ },
-        onPasskeyBrowser = onPasskeyBrowser,
         requestPasskeyRegister = { pendingPkRegister = true },
         onPasskeyRegistered = { ok ->
             if (ok) {
@@ -424,7 +428,7 @@ fun AccountSettingsScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .heightIn(min = rootMaxHeight)
-                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 112.dp))
+                        .padding(PaddingValues(start = 22.dp, end = 22.dp, top = 24.dp, bottom = 48.dp))
                         .imePadding()
                 ) {
                     content()
@@ -959,6 +963,70 @@ private fun NotchCard(
 // ---------------------------------------------------------------------------
 
 @Composable
+private fun TotpDigits(
+    value: String,
+    onChange: (String) -> Unit,
+    font: FontFamily,
+    reduced: Boolean
+) {
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        focus.requestFocus()
+    }
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 14.dp)
+            .clickable { focus.requestFocus() }
+    ) {
+        BasicTextField(
+            value = value,
+            onValueChange = { raw -> onChange(raw.filter { it.isDigit() }.take(6)) },
+            singleLine = true,
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.NumberPassword,
+                imeAction = ImeAction.Done
+            ),
+            textStyle = TextStyle(color = Color.Transparent),
+            cursorBrush = SolidColor(Color.Transparent),
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(60.dp)
+                .alpha(0.02f)
+                .focusRequester(focus)
+        )
+        Row(
+            Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(7.dp)
+        ) {
+            repeat(6) { index ->
+                val char = value.getOrNull(index)?.toString().orEmpty()
+                val active = index == value.length
+                Box(
+                    Modifier
+                        .weight(1f)
+                        .height(60.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(if (active) SetColor.Sage.copy(alpha = 0.12f) else SetColor.Row)
+                        .border(
+                            1.dp,
+                            if (active) SetColor.Sage else Color.Transparent,
+                            RoundedCornerShape(15.dp)
+                        ),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        char,
+                        style = authText(font, 24, bold = true).copy(fontFamily = FontFamily.Monospace),
+                        color = SetColor.Ink
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SettingsField(
     label: String,
     value: String,
@@ -1308,7 +1376,7 @@ private fun SettingsDetail(
                 title = "Add a passkey",
                 okText = "Continue",
                 apply = {
-                    val outcome = runCatching { ctx.api.passkeyRegister(ctx.session) }
+                    val outcome = runSuspendCatching { ctx.api.passkeyRegister(ctx.session) }
                         .getOrElse {
                             live.squidcloud.app.data.PasskeyOutcome(available = false, message = it.message)
                         }
@@ -1325,21 +1393,15 @@ private fun SettingsDetail(
                 content = {
                     Column {
                         Text(
-                            "Your device will ask for your face or fingerprint. The passkey is created here and never leaves your phone.",
+                            "Your device will ask for your face or fingerprint. The passkey is created inside this app — no browser redirect — and never leaves your phone.",
                             style = authText(font, 13),
                             color = SetColor.Mute
                         )
                         Text(
-                            "Trouble with the native prompt? Use the web instead",
-                            style = authText(font, 13, bold = true),
-                            color = SetColor.Sage,
-                            modifier = Modifier
-                                .padding(top = 16.dp)
-                                .clickable {
-                                    ctx.closeSheet()
-                                    ctx.onPasskeyBrowser()
-                                }
-                                .padding(vertical = 6.dp)
+                            "The passkey is bound to this device and syncs with your password manager. If the prompt does not appear, make sure a screen lock is set.",
+                            style = authText(font, 12),
+                            color = SetColor.Mute,
+                            modifier = Modifier.padding(top = 16.dp)
                         )
                     }
                 }
@@ -1354,7 +1416,7 @@ private fun SettingsDetail(
             return
         }
         scope.launchIfActive {
-            val r = runCatching { ctx.api.setBiometricEnabled(ctx.session, turningOn) }
+            val r = runSuspendCatching { ctx.api.setBiometricEnabled(ctx.session, turningOn) }
             if (r.isSuccess) {
                 ctx.onBioChanged(turningOn)
                 ctx.toast(if (turningOn) "Biometric enabled" else "Biometric disabled")
@@ -1367,7 +1429,7 @@ private fun SettingsDetail(
     fun mfaToggle() {
         if (ctx.secMfa) {
             confirmOffSheet("Turn off two-factor?", "Sign-in will no longer ask for a code.") {
-                val factor = runCatching { ctx.api.listMfaFactors(ctx.session) }.getOrNull()?.firstOrNull()
+                val factor = runSuspendCatching { ctx.api.listMfaFactors(ctx.session) }.getOrNull()?.firstOrNull()
                 if (factor != null) ctx.api.unenrollMfa(ctx.session, factor.id)
                 ctx.onMfaChanged(false)
                 ctx.toast("Two-factor disabled")
@@ -1375,7 +1437,7 @@ private fun SettingsDetail(
             return
         }
         scope.launchIfActive {
-            val enroll = runCatching { ctx.api.enrollTotp(ctx.session) }
+            val enroll = runSuspendCatching { ctx.api.enrollTotp(ctx.session) }
             enroll.onSuccess { result ->
                 mfaEnrollSecret = result.secret
                 mfaEnrollFactorId = result.factorId
@@ -1391,28 +1453,103 @@ private fun SettingsDetail(
                             ctx.toast("Two-factor enabled")
                         },
                         content = {
-                            Text(
-                                "Add this secret key to your authenticator app, then enter the code.",
-                                style = authText(font, 13),
-                                color = SetColor.Mute
-                            )
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 10.dp)
-                                    .clip(RoundedCornerShape(24.dp))
-                                    .background(SetColor.Row)
-                                    .padding(horizontal = 20.dp, vertical = 10.dp)
-                            ) {
-                                Text("Setup key", style = authText(font, 13), color = SetColor.Mute)
+                            val otpUri = "otpauth://totp/SquidCloud:${ctx.session.email}?secret=$mfaEnrollSecret&issuer=SquidCloud&algorithm=SHA1&digits=6&period=30"
+                            Column(Modifier.fillMaxWidth()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(SetColor.Sage.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        V6Icon(ShieldCheckIcon, SetColor.Sage, 16.dp)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text("Authenticator app", style = authText(font, 15, bold = true), color = SetColor.Ink)
+                                        Text("1 of 2 · add the key", style = authText(font, 11), color = SetColor.Mute)
+                                    }
+                                }
                                 Text(
-                                    mfaEnrollSecret.chunked(4).joinToString(" "),
-                                    style = authText(font, 15, bold = true),
-                                    color = SetColor.Ink,
-                                    modifier = Modifier.height(30.dp)
+                                    "Open Google Authenticator, 1Password, Authy or any TOTP app and add this setup key.",
+                                    style = authText(font, 13),
+                                    color = SetColor.Mute,
+                                    modifier = Modifier.padding(top = 14.dp)
+                                )
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp)
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(SetColor.Row)
+                                        .clickable { copyToClipboard(mfaEnrollSecret); ctx.toast("Setup key copied") }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "SETUP KEY",
+                                            style = authText(font, 9, bold = true).copy(letterSpacing = 1.5.sp),
+                                            color = SetColor.Mute
+                                        )
+                                        Text(
+                                            mfaEnrollSecret.chunked(4).joinToString(" "),
+                                            style = authText(font, 15, bold = true).copy(fontFamily = FontFamily.Monospace),
+                                            color = SetColor.Ink,
+                                            modifier = Modifier.padding(top = 4.dp)
+                                        )
+                                    }
+                                    V6Icon(CopyIcon, SetColor.Sage, 16.dp)
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(16.dp)
+                                ) {
+                                    Text(
+                                        "Copy link",
+                                        style = authText(font, 12, bold = true),
+                                        color = SetColor.Sage,
+                                        modifier = Modifier
+                                            .clickable { copyToClipboard(otpUri); ctx.toast("Setup link copied") }
+                                            .padding(vertical = 4.dp)
+                                    )
+                                    Text(
+                                        "Copy key",
+                                        style = authText(font, 12, bold = true),
+                                        color = SetColor.Sage,
+                                        modifier = Modifier
+                                            .clickable { copyToClipboard(mfaEnrollSecret); ctx.toast("Setup key copied") }
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
+                                Row(
+                                    Modifier.fillMaxWidth().padding(top = 22.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        Modifier
+                                            .size(34.dp)
+                                            .clip(RoundedCornerShape(11.dp))
+                                            .background(SetColor.Sage.copy(alpha = 0.16f)),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        V6Icon(KeyRoundIcon, SetColor.Sage, 16.dp)
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column {
+                                        Text("Verify the code", style = authText(font, 15, bold = true), color = SetColor.Ink)
+                                        Text("2 of 2 · enter 6 digits", style = authText(font, 11), color = SetColor.Mute)
+                                    }
+                                }
+                                TotpDigits(mfaSetupCode, { mfaSetupCode = it }, font, reduced)
+                                Text(
+                                    "Codes rotate every 30 seconds. Enter the current one to finish.",
+                                    style = authText(font, 11),
+                                    color = SetColor.Mute,
+                                    modifier = Modifier.padding(top = 10.dp)
                                 )
                             }
-                            SettingsField("Six-digit code", mfaSetupCode, { mfaSetupCode = it }, font, numeric = true)
                         }
                     )
                 )
@@ -1512,7 +1649,7 @@ private fun SettingsDetail(
                 check = { if (keyNameInput.isBlank()) "Name the key" else null },
                 apply = {
                     val secret = ctx.api.createApiKey(ctx.session, keyNameInput.trim())
-                    val refreshed = runCatching { ctx.api.listApiKeys(ctx.session) }
+                    val refreshed = runSuspendCatching { ctx.api.listApiKeys(ctx.session) }
                         .getOrDefault(ctx.apiKeys)
                     ctx.onKeysChanged(refreshed)
                     keyNameInput = ""
@@ -1947,7 +2084,6 @@ private class SettingsCtx(
     val openSheet: (SheetSpec) -> Unit,
     val closeSheet: () -> Unit,
     val onVaultChanged: () -> Unit,
-    val onPasskeyBrowser: () -> Unit,
     val requestPasskeyRegister: () -> Unit,
     val onPasskeyRegistered: (Boolean) -> Unit,
     val onPasskeyRemoved: () -> Unit,

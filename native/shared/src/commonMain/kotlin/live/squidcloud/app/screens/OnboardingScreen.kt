@@ -101,7 +101,6 @@ fun OnboardingScreen(
     modifier: Modifier = Modifier,
     initialUsername: String = "",
     passkeyRegisteredSignal: Int = 0,
-    onPasskeyBrowser: () -> Unit = {}
 ) {
     val scope = rememberCoroutineScope()
     val reduced = remember { live.squidcloud.app.data.prefersReducedMotion() }
@@ -258,10 +257,8 @@ fun OnboardingScreen(
                     toast("Passkey registration was cancelled or failed.")
                 }
                 else -> {
-                    // No local prompt or the server refused the native
-                    // attestation: fall back to the TS site's browser flow
-                    // (result returns via ?passkey_registered=1 signal).
-                    onPasskeyBrowser()
+                    registeringPk = false
+                    toast(outcome.message ?: "Passkey registration failed on this device.")
                 }
             }
         }

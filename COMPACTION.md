@@ -186,3 +186,14 @@ All seven asks from the latest message are implemented in `native/` (web untouch
 7. **Developer API** — base URL card with copy, notch stat cards, 7-day chart with total, key rows with prefix/last-used, copy buttons on docs snippets, weight-spacer fix in the scroll column.
 
 Verification: `:shared:compileDebugKotlinAndroid` and `:androidApp:assembleDebug` are green locally (`BUILD SUCCESSFUL`, 12 MB APK). No emulator/KVM in this sandbox, so no device screenshots; iOS targets were not compiled (Linux host). Remaining device checks: passkey registration with the CI keystore, media backup permission flow, large-file upload memory, and a visual pass against `mobile references/sqc-dashboard.html`.
+
+## Session 2026-12-29 — alpha polish (native only)
+
+- **Floating bottom bar removed** — `Main.kt` no longer renders `FloatingAppDock` on Account / Developer / Support; the old orange/black bar is gone. Support gained an explicit `‹ Back` action so it cannot trap the user after the dock removal. Account/Developer bottom padding dropped from 112 dp dock reserve to 48 dp.
+- **Dashboard dock animations** — solid `#1B1D1B` pill now has a sliding sage indicator (`animateDpAsState`, 360 ms `VarE`), animated icon tint and scale, and a 180 ms crossfade between outline and filled Material vectors (`HouseFillIcon`, `UsersFillIcon`, `InboxFillIcon`, `Trash2FillIcon` in `components/icons/AppIcons.kt`). Dock hide/show uses eased tween specs.
+- **Discord icon** — `ProviderIcons.DiscordIcon` now uses the exact web Auth path (24×24 viewBox, NonZero fill), replacing the 256:199 variant.
+- **TOTP** — shake animation now runs directly in the `LaunchedEffect` coroutine; no screen-level `rememberCoroutineScope` leaks. 6-digit paste-from-clipboard still auto-submits.
+- **Passkeys** — Android Credential Manager prompts now use `AndroidHost.activity` (not application context), which is required for the native UI; no browser redirect. Sheet copy says registration happens inside the app.
+- **Backup status** — dashboard Files tab shows a live `BackupStatusCard`; Media header shows percent + current filename + queue count. `UploadKeepAliveService` is now a real progress notification (`setProgress`, percent subtitle, current filename) updated every 5% from `UploadManager`.
+- **Vault / backend** — verified the native vault path calls `/api/internal/vault` with the bearer token (the BFF accepts it) and that real v4 `files.tags` rows are JSON strings with `v4` metadata, so `Res54` can parse them.
+- Verification: `:androidApp:assembleDebug` green; APK at `native/androidApp/build/outputs/apk/debug/androidApp-debug.apk` (15,147,582 bytes). No ADB/emulator attached, so runtime/passkey/notification behavior still needs a device pass.

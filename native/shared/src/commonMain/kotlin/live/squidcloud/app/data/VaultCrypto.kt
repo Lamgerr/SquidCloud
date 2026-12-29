@@ -281,6 +281,9 @@ object VaultSession {
     val isUnlocked: Boolean get() = master != null
     val hasVaultKey: Boolean get() = vaultKey != null
 
+    /** Copy for local key derivation; callers should zero it after use. */
+    fun masterCopy(): ByteArray? = master?.copyOf()
+
     fun setMaster(bytes: ByteArray) {
         master = bytes.copyOf()
     }

@@ -60,6 +60,71 @@ actual object HttpTransport {
             connection.disconnect()
         }
     }
+
+    actual suspend fun downloadToFile(
+    request: HttpRequest,
+    path: String,
+    onProgress: (written: Long, total: Long) -> Unit
+): HttpResponse = withContext(Dispatchers.IO) {
+    val target = java.io.File(path)
+    target.parentFile?.mkdirs()
+    val connection = (URL(request.url).openConnection() as HttpURLConnection).apply {
+        requestMethod = request.method
+        connectTimeout = 20_000
+        readTimeout = 60_000
+        request.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        if (request.bodyBytes != null) {
+            doOutput = true
+            outputStream.use { it.write(request.bodyBytes) }
+        } else if (request.body != null) {
+            doOutput = true
+            outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
+        }
+    }
+    try {
+        val code = connection.responseCode
+        if (code !in 200..299) {
+            val body = runCatching { connection.errorStream?.use { it.readBytes() } }.getOrNull() ?: ByteArray(0)
+            target.delete()
+            return@withContext HttpResponse(code, body.toString(Charsets.UTF_8), body)
+        }
+        val total = connection.contentLengthLong
+        var written = 0L
+        connection.inputStream.use { input ->
+            java.io.BufferedOutputStream(target.outputStream(), 64 * 1024).use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    output.write(buffer, 0, read)
+                    written += read
+                    onProgress(written, total)
+                }
+            }
+        }
+        HttpResponse(code, "", null)
+    } catch (e: Exception) {
+        target.delete()
+        throw e
+    } finally {
+        connection.disconnect()
+    }
+}
+}
+
+actual fun cacheFilePath(name: String): String {
+    val dir = AndroidHost.context?.cacheDir ?: java.io.File(System.getProperty("java.io.tmpdir") ?: ".")
+    return java.io.File(dir, name).absolutePath
+}
+
+actual fun deleteLocalFile(path: String) {
+    runCatching { java.io.File(path).delete() }
+}
+
+actual fun writeCacheFile(name: String, bytes: ByteArray): String {
+    val path = cacheFilePath(name)
+    java.io.File(path).writeBytes(bytes)
+    return path
 }
 
 actual fun nowEpochSec(): Long = System.currentTimeMillis() / 1000
@@ -164,6 +229,14 @@ actual fun copyToClipboard(text: String) {
     cm.setPrimaryClip(android.content.ClipData.newPlainText("SquidCloud", text))
 }
 
+actual fun clipboardText(): String? {
+    val context = AndroidHost.context ?: return null
+    return runCatching {
+        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString()
+    }.getOrNull()
+}
+
 actual fun shareText(text: String, subject: String) {
     val ctx = AndroidHost.activity ?: AndroidHost.context ?: return
     val intent = Intent(Intent.ACTION_SEND).apply {
@@ -229,6 +302,21 @@ actual fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String
     }.getOrNull()
 }
 
+actual fun localThumbnail(uri: String, maxPx: Int): ByteArray? {
+    val ctx = AndroidHost.context ?: return null
+    return runCatching {
+        val parsed = android.net.Uri.parse(uri)
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            ctx.contentResolver.loadThumbnail(parsed, android.util.Size(maxPx, maxPx), null)
+                .let { bmp ->
+                    val out = java.io.ByteArrayOutputStream()
+                    bmp.compress(android.graphics.Bitmap.CompressFormat.JPEG, 82, out)
+                    out.toByteArray()
+                }
+        } else null
+    }.getOrNull()
+}
+
 actual fun localMediaFiles(): List<SharedFileInfo> {
     val ctx = AndroidHost.context ?: return emptyList()
     val result = mutableListOf<SharedFileInfo>()
@@ -262,7 +350,14 @@ actual fun requestMediaAccess(onResult: (Boolean) -> Unit) {
     val ctx = AndroidHost.context
     if (ctx != null) {
         val granted = if (android.os.Build.VERSION.SDK_INT >= 33) {
-            androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_MEDIA_IMAGES) == android.content.pm.PackageManager.PERMISSION_GRANTED
+            listOf(
+                android.Manifest.permission.READ_MEDIA_IMAGES,
+                android.Manifest.permission.READ_MEDIA_VIDEO,
+                android.Manifest.permission.READ_MEDIA_AUDIO
+            ).all {
+                androidx.core.content.ContextCompat.checkSelfPermission(ctx, it) ==
+                    android.content.pm.PackageManager.PERMISSION_GRANTED
+            }
         } else {
             androidx.core.content.ContextCompat.checkSelfPermission(ctx, android.Manifest.permission.READ_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED
         }
@@ -278,7 +373,11 @@ actual fun requestMediaAccess(onResult: (Boolean) -> Unit) {
     }
     AndroidHost.pendingMediaPermCallback = onResult
     val perms = if (android.os.Build.VERSION.SDK_INT >= 33) {
-        arrayOf(android.Manifest.permission.READ_MEDIA_IMAGES, android.Manifest.permission.READ_MEDIA_VIDEO)
+        arrayOf(
+            android.Manifest.permission.READ_MEDIA_IMAGES,
+            android.Manifest.permission.READ_MEDIA_VIDEO,
+            android.Manifest.permission.READ_MEDIA_AUDIO
+        )
     } else {
         arrayOf(android.Manifest.permission.READ_EXTERNAL_STORAGE)
     }
@@ -306,12 +405,14 @@ actual object AppPrefs {
     }
 }
 
-actual fun keepUploadsAlive(active: Boolean, title: String) {
+actual fun keepUploadsAlive(active: Boolean, title: String, progress: Int, detail: String) {
     val ctx = AndroidHost.context ?: return
     val intent = Intent(ctx, UploadKeepAliveService::class.java).apply {
         action = UploadKeepAliveService.ACTION_UPDATE
         putExtra(UploadKeepAliveService.EXTRA_ACTIVE, active)
         putExtra(UploadKeepAliveService.EXTRA_TITLE, title)
+        putExtra(UploadKeepAliveService.EXTRA_PROGRESS, progress)
+        putExtra(UploadKeepAliveService.EXTRA_DETAIL, detail)
     }
     runCatching {
         if (active) {
@@ -437,6 +538,127 @@ actual suspend fun authenticateBiometric(): Boolean {
 actual fun platformUserAgent(): String =
     "SquidCloud/12.0.0 (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MODEL})"
 
+actual fun deviceInfo(): DeviceInfo {
+    val ctx = AndroidHost.context
+    val stored = AppPrefs.getString("native_device_id")
+    val id = stored?.takeIf { it.length >= 16 } ?: randomBytes(16).joinToString("") {
+        (it.toInt() and 0xff).toString(16).padStart(2, '0')
+    }.also { AppPrefs.setString("native_device_id", it) }
+    val brand = android.os.Build.MANUFACTURER?.replaceFirstChar { c -> c.uppercase() }?.trim().orEmpty()
+    val model = android.os.Build.MODEL?.trim().orEmpty().ifBlank { "Android device" }
+    val appVersion = runCatching {
+        ctx?.packageManager?.getPackageInfo(ctx.packageName, 0)?.versionName
+    }.getOrNull().orEmpty().ifBlank { "1.0.0" }
+    return DeviceInfo(
+        deviceId = id,
+        name = listOf(brand, model).filter { it.isNotBlank() }.joinToString(" ").ifBlank { model },
+        model = model,
+        brand = brand.ifBlank { "Android" },
+        osVersion = "Android ${android.os.Build.VERSION.RELEASE} (SDK ${android.os.Build.VERSION.SDK_INT})",
+        appVersion = appVersion,
+        platform = "android"
+    )
+}
+
+actual fun listStorageRoots(): List<StorageRoot> {
+    val ctx = AndroidHost.context ?: return emptyList()
+    val roots = mutableListOf<StorageRoot>()
+    fun add(id: String, label: String, uri: android.net.Uri) {
+        val ok = runCatching {
+            ctx.contentResolver.query(uri, arrayOf(android.provider.MediaStore.MediaColumns._ID), null, null, null)
+                ?.use { it.count >= 0 } ?: false
+        }.getOrDefault(false)
+        if (ok) roots.add(StorageRoot(id, label))
+    }
+    add("images", "Photos", android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI)
+    add("video", "Videos", android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI)
+    add("audio", "Audio", android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI)
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+        add("downloads", "Downloads", android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI)
+    }
+    return roots
+}
+
+actual fun listStorage(rootId: String, limit: Int): List<StorageEntry> {
+    val ctx = AndroidHost.context ?: return emptyList()
+    val uri = when (rootId) {
+        "images" -> android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+        "video" -> android.provider.MediaStore.Video.Media.EXTERNAL_CONTENT_URI
+        "audio" -> android.provider.MediaStore.Audio.Media.EXTERNAL_CONTENT_URI
+        "downloads" -> if (android.os.Build.VERSION.SDK_INT >= 29)
+            android.provider.MediaStore.Downloads.EXTERNAL_CONTENT_URI else return emptyList()
+        else -> return emptyList()
+    }
+    val cols = mutableListOf(
+        android.provider.MediaStore.MediaColumns._ID,
+        android.provider.MediaStore.MediaColumns.DISPLAY_NAME,
+        android.provider.MediaStore.MediaColumns.SIZE,
+        android.provider.MediaStore.MediaColumns.MIME_TYPE,
+        android.provider.MediaStore.MediaColumns.DATE_MODIFIED
+    )
+    if (android.os.Build.VERSION.SDK_INT >= 29) {
+        cols.add(android.provider.MediaStore.MediaColumns.RELATIVE_PATH)
+    }
+    val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
+        timeZone = java.util.TimeZone.getTimeZone("UTC")
+    }
+    val out = mutableListOf<StorageEntry>()
+    runCatching {
+        ctx.contentResolver.query(
+            uri, cols.toTypedArray(), null, null,
+            "${android.provider.MediaStore.MediaColumns.DATE_MODIFIED} DESC"
+        )?.use { c ->
+            val idCol = c.getColumnIndex(android.provider.MediaStore.MediaColumns._ID)
+            val nameCol = c.getColumnIndex(android.provider.MediaStore.MediaColumns.DISPLAY_NAME)
+            val sizeCol = c.getColumnIndex(android.provider.MediaStore.MediaColumns.SIZE)
+            val mimeCol = c.getColumnIndex(android.provider.MediaStore.MediaColumns.MIME_TYPE)
+            val dateCol = c.getColumnIndex(android.provider.MediaStore.MediaColumns.DATE_MODIFIED)
+            val relCol = if (android.os.Build.VERSION.SDK_INT >= 29)
+                c.getColumnIndex(android.provider.MediaStore.MediaColumns.RELATIVE_PATH) else -1
+            var n = 0
+            while (c.moveToNext() && n < limit) {
+                val id = c.getLong(idCol)
+                val name = c.getString(nameCol) ?: "file-$id"
+                val size = c.getLong(sizeCol)
+                val mime = c.getString(mimeCol) ?: "application/octet-stream"
+                val secs = c.getLong(dateCol)
+                val rel = if (relCol >= 0) c.getString(relCol) else null
+                out.add(
+                    StorageEntry(
+                        name = name,
+                        path = android.content.ContentUris.withAppendedId(uri, id).toString(),
+                        sizeBytes = size,
+                        mime = mime,
+                        modifiedAt = if (secs > 0) fmt.format(java.util.Date(secs * 1000)) else null,
+                        folder = rel
+                    )
+                )
+                n++
+            }
+        }
+    }
+    return out
+}
+
+actual fun readStorageFile(path: String, maxBytes: Long): ByteArray? {
+    val ctx = AndroidHost.context ?: return null
+    return runCatching {
+        ctx.contentResolver.openInputStream(android.net.Uri.parse(path))?.use { input ->
+            val buf = java.io.ByteArrayOutputStream()
+            val chunk = ByteArray(64 * 1024)
+            var total = 0L
+            while (true) {
+                val n = input.read(chunk)
+                if (n < 0) break
+                total += n
+                if (total > maxBytes) return null
+                buf.write(chunk, 0, n)
+            }
+            buf.toByteArray()
+        }
+    }.getOrNull()
+}
+
 actual fun nowEpochMs(): Long = System.currentTimeMillis()
 
 actual fun nowIsoUtc(): String {
@@ -471,14 +693,10 @@ actual fun sha512(data: ByteArray): ByteArray {
 actual fun sha256Base64Url(input: String): String =
     base64UrlEncode(sha256(input.toByteArray(Charsets.UTF_8)))
 
-actual fun isPasskeyAvailable(): Boolean =
-    // Availability is decided by attempting the prompt: the credentials
-    // library covers pre-34 devices via Play Services, and any failure
-    // falls back to the TS-site browser flow in the callers.
-    true
+actual fun isPasskeyAvailable(): Boolean = true
 
 actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult {
-    val ctx = AndroidHost.context ?: return CredentialPromptResult.Unavailable
+    val ctx = AndroidHost.activity ?: AndroidHost.context ?: return CredentialPromptResult.Unavailable
     val manager = runCatching { CredentialManager.create(ctx) }.getOrNull()
         ?: return CredentialPromptResult.Unavailable
     val request = GetCredentialRequest.Builder()
@@ -499,7 +717,7 @@ actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptRe
 }
 
 actual suspend fun credentialCreate(creationOptionsJson: String): CredentialPromptResult {
-    val ctx = AndroidHost.context ?: return CredentialPromptResult.Unavailable
+    val ctx = AndroidHost.activity ?: AndroidHost.context ?: return CredentialPromptResult.Unavailable
     val manager = runCatching { CredentialManager.create(ctx) }.getOrNull()
         ?: return CredentialPromptResult.Unavailable
     val request = CreatePublicKeyCredentialRequest(creationOptionsJson)

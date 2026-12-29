@@ -51,7 +51,8 @@ import live.squidcloud.app.theme.SquidType
 fun SupportScreen(
     api: SquidApi,
     session: AuthSession,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onBack: () -> Unit = {}
 ) {
     val palette = LocalSquidPalette.current
     val scope = rememberCoroutineScope()
@@ -222,6 +223,17 @@ fun SupportScreen(
                 loading = creating
             )
         } else {
+            if (selected == null && !composing) {
+                Text(
+                    "‹ Back",
+                    style = SquidType.BodySmall,
+                    color = SquidColor.Mute,
+                    modifier = Modifier
+                        .clickable { onBack() }
+                        .padding(vertical = 6.dp)
+                )
+                Spacer(Modifier.height(10.dp))
+            }
             ScreenHead(
                 title = "Support",
                 caption = "Tickets and replies, straight from the support desk.",

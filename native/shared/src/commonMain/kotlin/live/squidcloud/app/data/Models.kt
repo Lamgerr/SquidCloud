@@ -1,5 +1,7 @@
 package live.squidcloud.app.data
 
+import kotlinx.serialization.json.JsonObject
+
 /**
  * Domain models mirroring the web client's contracts (src/lib/api.ts,
  * src/pages/SupportPage.tsx, src/components/ApiKeyManagement.tsx). Only the
@@ -80,7 +82,59 @@ data class FileItem(
     val shared: Boolean = false,
     val isFolder: Boolean = false,
     val deletedAt: String? = null,
-    val originalParentFolder: String? = null
+    val originalParentFolder: String? = null,
+    val storagePath: String = "",
+    val encryptionKey: String = "",
+    val tags: List<String> = emptyList(),
+    val userId: String = "",
+    val isPublic: Boolean = false,
+    val workspaceId: String? = null
+)
+
+/** Stable, user-visible facts about the phone that owns this install. */
+data class DeviceInfo(
+    val deviceId: String,
+    val name: String,
+    val model: String,
+    val brand: String,
+    val osVersion: String,
+    val appVersion: String,
+    val platform: String
+)
+
+/** The server row that lets the web app see and revoke this install. */
+data class RegisteredDevice(
+    val id: String,
+    val status: String,
+    val banned: Boolean,
+    val lastUsedAt: String?
+)
+
+data class DeviceCommand(
+    val id: String,
+    val kind: String,
+    val payload: JsonObject,
+    val createdAt: String
+)
+
+data class BridgeSession(
+    val id: String,
+    val deviceId: String,
+    val codeHash: String,
+    val codeSalt: String,
+    val status: String,
+    val expiresAt: String
+)
+
+data class StorageRoot(val id: String, val label: String, val count: Int? = null)
+
+data class StorageEntry(
+    val name: String,
+    val path: String,
+    val sizeBytes: Long,
+    val mime: String,
+    val modifiedAt: String?,
+    val folder: String? = null
 )
 
 data class FolderItem(
@@ -105,6 +159,17 @@ data class ShareLink(
     val views: Int = 0,
     val downloads: Int = 0,
     val sizeBytes: Long = 0
+)
+
+/** One published site (web: SitePublication from sites-api). */
+data class SitePublication(
+    val id: String = "",
+    val resourceId: String = "",
+    val siteSlug: String = "",
+    val siteUrl: String = "",
+    val visibility: String = "public",
+    val status: String = "live",
+    val publishedAt: String? = null
 )
 
 /** One public file-request link (web: ManageFileRequests). */

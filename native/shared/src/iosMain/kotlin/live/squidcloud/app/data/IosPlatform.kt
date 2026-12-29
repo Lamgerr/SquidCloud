@@ -13,7 +13,10 @@ import kotlinx.cinterop.usePinned
 import platform.posix.memcpy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import platform.Foundation.NSData
 import platform.Foundation.NSDate
+import platform.Foundation.NSFileManager
+import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSError
 import platform.Foundation.NSMutableURLRequest
 import platform.Foundation.NSString
@@ -23,6 +26,8 @@ import platform.Foundation.NSUserDefaults
 import platform.Foundation.create
 import platform.Foundation.dataUsingEncoding
 import platform.UIKit.UIApplication
+import platform.UIKit.UIDevice
+import platform.Foundation.NSBundle
 import platform.UIKit.UIActivityViewController
 import platform.UIKit.UIPasteboard
 import kotlin.coroutines.resume
@@ -84,6 +89,57 @@ actual object HttpTransport {
                 task.resume()
             }
         }
+
+    actual suspend fun downloadToFile(
+        request: HttpRequest,
+        path: String,
+        onProgress: (written: Long, total: Long) -> Unit
+    ): HttpResponse = withContext(Dispatchers.Default) {
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            val url = NSURL(string = request.url)
+            val nsRequest = NSMutableURLRequest.requestWithURL(url).apply {
+                setHTTPMethod(request.method)
+                request.headers.forEach { (k, v) -> setValue(v, forHTTPHeaderField = k) }
+            }
+            val task = NSURLSession.sharedSession
+                .dataTaskWithRequest(nsRequest) { data, response, error ->
+                    if (error != null) {
+                        cont.resumeWithException(
+                            SquidApiException("Network error: ${(error as NSError).localizedDescription}")
+                        )
+                        return@dataTaskWithRequest
+                    }
+                    val status = (response as? platform.Foundation.NSHTTPURLResponse)?.statusCode?.toInt() ?: 0
+                    val bytes = data?.toByteArray() ?: ByteArray(0)
+                    if (status in 200..299) {
+                        val saved = data?.writeToFile(path, atomically = true) ?: false
+                        if (!saved) {
+                            cont.resumeWithException(SquidApiException("Could not save the preview"))
+                            return@dataTaskWithRequest
+                        }
+                        onProgress(bytes.size.toLong(), bytes.size.toLong())
+                        cont.resume(HttpResponse(status, "", null))
+                    } else {
+                        cont.resume(HttpResponse(status, bytes.decodeToString(), bytes))
+                    }
+                }
+            cont.invokeOnCancellation { task.cancel() }
+            task.resume()
+        }
+    }
+}
+
+actual fun cacheFilePath(name: String): String = NSTemporaryDirectory() + name
+
+actual fun deleteLocalFile(path: String) {
+    NSFileManager.defaultManager.removeItemAtPath(path, error = null)
+}
+
+actual fun writeCacheFile(name: String, bytes: ByteArray): String {
+    val path = cacheFilePath(name)
+    val data = bytes.toNSData()
+    data.writeToFile(path, atomically = true)
+    return path
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -95,6 +151,8 @@ actual fun openUrl(url: String) {
 actual fun copyToClipboard(text: String) {
     UIPasteboard.generalPasteboard.string = text
 }
+
+actual fun clipboardText(): String? = UIPasteboard.generalPasteboard.string
 
 actual fun shareText(text: String, subject: String) {
     val root = UIApplication.sharedApplication.keyWindow?.rootViewController ?: return
@@ -114,6 +172,8 @@ actual fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String
 
 actual fun localMediaFiles(): List<SharedFileInfo> = emptyList()
 
+actual fun localThumbnail(uri: String, maxPx: Int): ByteArray? = null
+
 actual fun requestMediaAccess(onResult: (Boolean) -> Unit) = onResult(false)
 
 actual fun removeSharedFile(uri: String) = Unit
@@ -126,7 +186,7 @@ actual object AppPrefs {
     actual fun setBool(key: String, value: Boolean) { defaults().setBool(value, forKey = key) }
 }
 
-actual fun keepUploadsAlive(active: Boolean, title: String) = Unit
+actual fun keepUploadsAlive(active: Boolean, title: String, progress: Int, detail: String) = Unit
 
 actual fun nowEpochSec(): Long = NSDate.timeIntervalSince1970.toLong()
 
@@ -215,6 +275,31 @@ actual suspend fun authenticateBiometric(): Boolean =
     }
 
 actual fun platformUserAgent(): String = "SquidCloud/12.0.0 (iPhone; iOS)"
+
+actual fun deviceInfo(): DeviceInfo {
+    val defaults = NSUserDefaults.standardUserDefaults
+    val stored = defaults.stringForKey("native_device_id")
+    val id = stored?.takeIf { it.length >= 16 } ?: randomBytes(16).joinToString("") {
+        (it.toInt() and 0xff).toString(16).padStart(2, '0')
+    }.also { defaults.setObject(it, forKey = "native_device_id") }
+    val device = UIDevice.currentDevice
+    val version = (NSBundle.mainBundle.objectForInfoDictionaryKey("CFBundleShortVersionString") as? String)
+        ?.takeIf { it.isNotBlank() } ?: "1.0.0"
+    val model = device.model
+    return DeviceInfo(
+        deviceId = id,
+        name = device.name.ifBlank { "iPhone" },
+        model = model,
+        brand = "Apple",
+        osVersion = "${device.systemName} ${device.systemVersion}",
+        appVersion = version,
+        platform = "ios"
+    )
+}
+
+actual fun listStorageRoots(): List<StorageRoot> = emptyList()
+actual fun listStorage(rootId: String, limit: Int): List<StorageEntry> = emptyList()
+actual fun readStorageFile(path: String, maxBytes: Long): ByteArray? = null
 
 @OptIn(ExperimentalForeignApi::class)
 actual fun nowEpochMs(): Long = (NSDate.timeIntervalSince1970 * 1000).toLong()

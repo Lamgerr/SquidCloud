@@ -32,7 +32,27 @@ data class HttpResponse(
 
 expect object HttpTransport {
     suspend fun execute(request: HttpRequest): HttpResponse
+
+    /**
+     * Streams a response straight to [path] (video/PDF previews are far
+     * larger than a phone heap). Implementations delete a partial file on
+     * failure and report bytes written / total (-1 when unknown).
+     */
+    suspend fun downloadToFile(
+        request: HttpRequest,
+        path: String,
+        onProgress: (written: Long, total: Long) -> Unit
+    ): HttpResponse
 }
+
+/** App-private cache path for a preview download (not world-readable). */
+expect fun cacheFilePath(name: String): String
+
+/** Removes a cache file; no-op when it is already gone. */
+expect fun deleteLocalFile(path: String)
+
+/** Writes decrypted preview bytes to the app cache and returns the path. */
+expect fun writeCacheFile(name: String, bytes: ByteArray): String
 
 /** Persists the auth session between launches. Keys are the session fields. */
 /**
@@ -48,6 +68,14 @@ expect fun prefersReducedMotion(): Boolean
 
 /** User-agent string for login_sessions / security events (web: navigator.userAgent). */
 expect fun platformUserAgent(): String
+
+/** Model, OS, app version and a stable per-install id (native device registry). */
+expect fun deviceInfo(): DeviceInfo
+
+/** Media roots the web may browse after the phone approves a pairing code. */
+expect fun listStorageRoots(): List<StorageRoot>
+expect fun listStorage(rootId: String, limit: Int = 200): List<StorageEntry>
+expect fun readStorageFile(path: String, maxBytes: Long = 100L * 1024 * 1024): ByteArray?
 
 /** Wall-clock milliseconds (mockup load() minimum-display timing). */
 expect fun nowEpochMs(): Long
@@ -167,6 +195,29 @@ private fun pbkdf2(
     return out.toByteArray().copyOf(dkLen)
 }
 
+/** Stable 32-byte install secret; the phone proves it to approve a bridge. */
+fun deviceSecret(): String {
+    val existing = AppPrefs.getString("native_device_secret")
+    if (existing != null && existing.length >= 32) return existing
+    val secret = randomBytes(32).joinToString("") {
+        (it.toInt() and 0xff).toString(16).padStart(2, '0')
+    }
+    AppPrefs.setString("native_device_secret", secret)
+    return secret
+}
+
+/** Lower-case hex SHA-256, used for bridge pairing codes. */
+fun sha256Hex(input: String): String {
+    val digest = sha256(input.encodeToByteArray())
+    val out = StringBuilder(digest.size * 2)
+    for (b in digest) {
+        val v = b.toInt() and 0xff
+        out.append("0123456789abcdef"[v shr 4])
+        out.append("0123456789abcdef"[v and 0x0f])
+    }
+    return out.toString()
+}
+
 /** base64url(SHA-256(input)) without padding (PKCE challenge, RFC 7636). */
 expect fun sha256Base64Url(input: String): String
 
@@ -275,6 +326,9 @@ expect fun openUrl(url: String)
 /** Copies text into the system clipboard (share links, API keys, base URL). */
 expect fun copyToClipboard(text: String)
 
+/** Current clipboard text, used to capture a 6-digit authenticator code. */
+expect fun clipboardText(): String?
+
 /** Native share sheet for links/text (Android ACTION_SEND chooser / iOS share sheet). */
 expect fun shareText(text: String, subject: String = "SquidCloud")
 
@@ -292,6 +346,9 @@ expect fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String
 /** Local device media (images + videos) available for backup. */
 expect fun localMediaFiles(): List<SharedFileInfo>
 
+/** Small JPEG/PNG bytes for a local media URI (gallery thumbnails). */
+expect fun localThumbnail(uri: String, maxPx: Int = 256): ByteArray?
+
 /** Requests read access to device media; true when granted. */
 expect fun requestMediaAccess(onResult: (Boolean) -> Unit)
 
@@ -307,7 +364,12 @@ expect object AppPrefs {
 }
 
 /** Keeps the app process foreground while uploads run. */
-expect fun keepUploadsAlive(active: Boolean, title: String = "Uploading to SquidCloud")
+expect fun keepUploadsAlive(
+    active: Boolean,
+    title: String = "Uploading to SquidCloud",
+    progress: Int = 0,
+    detail: String = ""
+)
 
 /** Wall-clock seconds — session expiry without a time library. */
 expect fun nowEpochSec(): Long

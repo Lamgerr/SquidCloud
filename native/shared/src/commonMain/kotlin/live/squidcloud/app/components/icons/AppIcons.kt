@@ -35,6 +35,40 @@ val HouseIcon: ImageVector = strokeIcon(
     "M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
 )
 
+
+private fun fillIcon(name: String, vararg paths: String): ImageVector =
+    ImageVector.Builder(
+        name = name, defaultWidth = 24.dp, defaultHeight = 24.dp,
+        viewportWidth = 24.0f, viewportHeight = 24.0f
+    ).apply {
+        paths.forEach { d ->
+            addPath(
+                PathParser().parsePathString(d).toNodes(),
+                fill = SolidColor(Color.Black)
+            )
+        }
+    }.build()
+
+val HouseFillIcon: ImageVector = fillIcon(
+    "HouseFillIcon",
+    "M10 20v-6h4v6h5v-8h3L12 3 2 12h3v8z"
+)
+
+val UsersFillIcon: ImageVector = fillIcon(
+    "UsersFillIcon",
+    "M16 11c1.66 0 2.99-1.34 2.99-3S17.66 5 16 5c-1.66 0-3 1.34-3 3s1.34 3 3 3zm-8 0c1.66 0 2.99-1.34 2.99-3S9.66 5 8 5C6.34 5 5 6.34 5 8s1.34 3 3 3zm0 2c-2.33 0-7 1.17-7 3.5V19h14v-2.5c0-2.33-4.67-3.5-7-3.5zm8 0c-.29 0-.62.02-.97.05 1.16.84 1.97 1.97 1.97 3.45V19h6v-2.5c0-2.33-4.67-3.5-7-3.5z"
+)
+
+val InboxFillIcon: ImageVector = fillIcon(
+    "InboxFillIcon",
+    "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zm0 12h-4l-2 3h-2l-2-3H5V5h14v10z"
+)
+
+val Trash2FillIcon: ImageVector = fillIcon(
+    "Trash2FillIcon",
+    "M6 19c0 1.1.9 2 2 2h8c1.1 0 2-.9 2-2V7H6v12zM19 4h-3.5l-1-1h-5l-1 1H5v2h14V4z"
+)
+
 val PlusIcon: ImageVector = strokeIcon(
     "PlusIcon",
     "M5 12h14",
