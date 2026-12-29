@@ -1,14 +1,8 @@
 package live.squidcloud.app.screens
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -39,8 +32,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -65,10 +58,8 @@ import live.squidcloud.app.components.icons.LockKeyholeIcon
 import live.squidcloud.app.components.icons.MailIcon
 import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.components.icons.Share2Icon
-import live.squidcloud.app.components.icons.UsersIcon
 import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.PublicShareAccess
-import live.squidcloud.app.data.PublicShareDownload
 import live.squidcloud.app.data.PublicShareFile
 import live.squidcloud.app.data.PublicShareFolderFile
 import live.squidcloud.app.data.SquidApi
