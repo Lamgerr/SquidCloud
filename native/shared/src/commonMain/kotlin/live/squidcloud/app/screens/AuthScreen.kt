@@ -1100,7 +1100,10 @@ internal fun AuthCta(
                 }
                 .clip(RoundedCornerShape(99.dp))
                 .background(AuthColor.Sage)
-                .clickable(interactionSource = interaction, indication = null, enabled = !loading && !disabled) { onClick() },
+                .clickable(interactionSource = interaction, indication = null, enabled = !loading && !disabled) {
+                    live.squidcloud.app.data.SquidHaptics.tap()
+                    onClick()
+                },
             contentAlignment = Alignment.Center
         ) {
             if (loading) {
@@ -1207,7 +1210,9 @@ private fun OAuthButton(
             modifier = Modifier.size(
                 when (provider) {
                     "github" -> 22.dp
-                    "discord" -> 26.dp
+                    // The official Discord mark sits inside a square viewBox with
+                    // vertical padding, so give it a larger box than the others.
+                    "discord" -> 30.dp
                     else -> 23.dp
                 }
             )

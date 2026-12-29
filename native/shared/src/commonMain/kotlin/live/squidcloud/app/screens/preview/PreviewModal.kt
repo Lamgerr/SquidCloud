@@ -26,6 +26,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
@@ -46,18 +47,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import live.squidcloud.app.components.LiquidGlassSurface
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.DownloadIcon
 import live.squidcloud.app.components.icons.InfoIcon
@@ -210,7 +212,8 @@ fun PreviewModal(
         Modifier
             .fillMaxSize()
             .background(Color(0xFF070807))
-            .pointerInput(Unit) {
+            .pointerInput(current.id) {
+                if (previewKind(current) == PreviewKind.Image) return@pointerInput
                 detectTapGestures {
                     chromeVisible = !chromeVisible
                     chromePulse++
@@ -232,7 +235,12 @@ fun PreviewModal(
                 font = font,
                 reduced = reduced,
                 fullscreen = fullscreen,
-                onZoomChanged = { zoomed -> pagerEnabled = !zoomed }
+                onZoomChanged = { zoomed -> pagerEnabled = !zoomed },
+                onToggleChrome = {
+                    chromeVisible = !chromeVisible
+                    chromePulse++
+                },
+                onToast = onToast
             )
         }
 
@@ -287,66 +295,57 @@ private fun PreviewHeader(
     onShare: () -> Unit,
     onDownload: () -> Unit
 ) {
-    LiquidGlassSurface(
-        modifier = Modifier
+    Row(
+        Modifier
             .fillMaxWidth()
+            .background(
+                Brush.verticalGradient(
+                    listOf(Color.Black.copy(alpha = 0.82f), Color.Black.copy(alpha = 0.45f), Color.Transparent)
+                )
+            )
             .statusBarsPadding()
-            .padding(horizontal = 10.dp, vertical = 8.dp),
-        shape = RoundedCornerShape(28.dp),
-        intensity = 1.05f,
-        reduced = reduced,
-        elevation = 18.dp
+            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 22.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PreviewGlassButton(description = "Close preview", size = 38.dp, onClick = onClose) {
-                V6Icon(XIcon, Color.White, 17.dp)
+        PreviewGlassButton(description = "Close preview", size = 40.dp, onClick = onClose) {
+            V6Icon(XIcon, Color.White, 18.dp)
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                current.name,
+                style = authText(font, 14, bold = true),
+                color = Color.White,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Text(
+                "${index + 1} of $count · ${formatBytes(current.sizeBytes)} · ${previewLabel(previewKind(current))}",
+                style = authText(font, 11),
+                color = Color.White.copy(alpha = 0.62f),
+                maxLines = 1
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PreviewGlassButton(
+                description = if (fullscreen) "Exit full screen" else "Full screen",
+                size = 38.dp,
+                onClick = onToggleFullscreen
+            ) {
+                V6Icon(if (fullscreen) MinimizeIcon else MaximizeIcon, Color.White, 17.dp)
             }
-            Spacer(Modifier.width(10.dp))
-            Column(Modifier.weight(1f)) {
-                Text(
-                    current.name,
-                    style = authText(font, 14, bold = true),
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    "${index + 1} of $count · ${formatBytes(current.sizeBytes)} · ${previewLabel(previewKind(current))}",
-                    style = authText(font, 10),
-                    color = Color.White.copy(alpha = 0.60f),
-                    maxLines = 1
-                )
+            PreviewGlassButton(description = "File details", size = 38.dp, onClick = onInfo) {
+                V6Icon(InfoIcon, Color.White, 17.dp)
             }
-            Spacer(Modifier.width(6.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                PreviewGlassButton(
-                    description = if (fullscreen) "Exit full screen" else "Full screen",
-                    size = 36.dp,
-                    onClick = onToggleFullscreen
-                ) {
-                    V6Icon(
-                        if (fullscreen) MinimizeIcon else MaximizeIcon,
-                        Color.White,
-                        16.dp
-                    )
-                }
-                PreviewGlassButton(description = "File details", size = 36.dp, onClick = onInfo) {
-                    V6Icon(InfoIcon, Color.White, 16.dp)
-                }
-                PreviewGlassButton(description = "Share link", size = 36.dp, onClick = onShare) {
-                    V6Icon(Share2Icon, Color.White, 16.dp)
-                }
-                PreviewGlassButton(description = "Download", size = 36.dp, onClick = onDownload) {
-                    if (busy == "download") {
-                        SpokeSpinner(color = Color.White, reduced = reduced, size = 15.dp)
-                    } else {
-                        V6Icon(DownloadIcon, Color.White, 16.dp)
-                    }
+            PreviewGlassButton(description = "Share link", size = 38.dp, onClick = onShare) {
+                V6Icon(Share2Icon, Color.White, 17.dp)
+            }
+            PreviewGlassButton(description = "Download", size = 38.dp, onClick = onDownload) {
+                if (busy == "download") {
+                    SpokeSpinner(color = Color.White, reduced = reduced, size = 16.dp)
+                } else {
+                    V6Icon(DownloadIcon, Color.White, 17.dp)
                 }
             }
         }
@@ -362,15 +361,20 @@ internal fun PreviewGlassButton(
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    live.squidcloud.app.components.LiquidGlassIconButton(
-        description = description,
-        size = size,
-        enabled = enabled,
-        intensity = 0.72f,
-        reduced = reduced,
-        onClick = onClick,
-        content = content
-    )
+    Box(
+        Modifier
+            .size(size)
+            .clip(RoundedCornerShape(percent = 50))
+            .background(Color.White.copy(alpha = 0.10f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(percent = 50))
+            .clickable(enabled = enabled) {
+                live.squidcloud.app.data.SquidHaptics.tap()
+                onClick()
+            },
+        contentAlignment = Alignment.Center
+    ) {
+        content()
+    }
 }
 
 @Composable
@@ -383,7 +387,9 @@ private fun PreviewPage(
     font: FontFamily,
     reduced: Boolean,
     fullscreen: Boolean,
-    onZoomChanged: (Boolean) -> Unit
+    onZoomChanged: (Boolean) -> Unit,
+    onToggleChrome: () -> Unit,
+    onToast: (String) -> Unit
 ) {
     val kind = previewKind(file)
     var loading by remember(file.id) { mutableStateOf(false) }
@@ -463,14 +469,33 @@ private fun PreviewPage(
                 bytes = payload.bytes,
                 file = file,
                 reduced = reduced,
-                onZoomChanged = onZoomChanged
+                onZoomChanged = onZoomChanged,
+                onToggleChrome = onToggleChrome
             )
-            payload is PreviewPayload.Bytes && kind == PreviewKind.Text -> TextStage(
-                bytes = payload.bytes,
-                file = file,
-                font = font,
-                reduced = reduced
-            )
+            payload is PreviewPayload.Bytes && kind == PreviewKind.Text -> {
+                val ext = file.name.substringAfterLast('.', "").lowercase()
+                val editable = ext in setOf("md", "markdown", "html", "htm")
+                TextStage(
+                    bytes = payload.bytes,
+                    file = file,
+                    font = font,
+                    reduced = reduced,
+                    onSave = if (!editable) null else { updated ->
+                        try {
+                            val saved = api.replaceFileContent(session, file, updated.encodeToByteArray())
+                            payloads[file.id] = PreviewPayload.Bytes(updated.encodeToByteArray())
+                            live.squidcloud.app.data.SquidHaptics.success()
+                            onToast("Saved · ${formatBytes(saved.sizeBytes)}")
+                            null
+                        } catch (e: CancellationException) {
+                            throw e
+                        } catch (e: Exception) {
+                            live.squidcloud.app.data.SquidHaptics.error()
+                            e.message ?: "Could not save this file"
+                        }
+                    }
+                )
+            }
             payload is PreviewPayload.Bytes && kind == PreviewKind.Office -> OfficeStage(
                 bytes = payload.bytes,
                 file = file,
@@ -692,7 +717,8 @@ internal fun ZoomableImage(
     bytes: ByteArray,
     file: FileItem,
     reduced: Boolean,
-    onZoomChanged: (Boolean) -> Unit
+    onZoomChanged: (Boolean) -> Unit,
+    onToggleChrome: () -> Unit = {}
 ) {
     var scale by remember(bytes) { mutableFloatStateOf(1f) }
     var offset by remember(bytes) { mutableStateOf(Offset.Zero) }
@@ -726,6 +752,7 @@ internal fun ZoomableImage(
             }
             .pointerInput(bytes) {
                 detectTapGestures(
+                    onTap = { onToggleChrome() },
                     onDoubleTap = { tap ->
                         if (scale > 1.01f) {
                             scale = 1f
@@ -792,47 +819,260 @@ internal fun OfficeStage(bytes: ByteArray, file: FileItem, font: FontFamily, red
 }
 
 @Composable
-internal fun TextStage(bytes: ByteArray, file: FileItem, font: FontFamily, reduced: Boolean) {
-    var textScale by remember(bytes) { mutableFloatStateOf(1f) }
-    val text = remember(bytes) { bytes.decodeToString().take(400_000) }
+internal fun TextStage(
+    bytes: ByteArray,
+    file: FileItem,
+    font: FontFamily,
+    reduced: Boolean,
+    onSave: (suspend (String) -> String?)? = null
+) {
+    val source = remember(bytes) { bytes.decodeToString().take(2_000_000) }
+    var text by remember(source) { mutableStateOf(source) }
+    var savedText by remember(source) { mutableStateOf(source) }
+    var mode by remember(file.id) { mutableStateOf("preview") }
+    var saving by remember(file.id) { mutableStateOf(false) }
+    var saveError by remember(file.id) { mutableStateOf<String?>(null) }
+    var textScale by remember(source) { mutableFloatStateOf(1f) }
+    val scope = rememberCoroutineScope()
+    val ext = file.name.substringAfterLast('.', "").lowercase()
+    val markdown = ext == "md" || ext == "markdown"
+    val html = ext == "html" || ext == "htm"
+    val editable = onSave != null
+    val dirty = text != savedText
+
+    fun save() {
+        if (saving || onSave == null) return
+        saving = true
+        saveError = null
+        scope.launchIfActive {
+            try {
+                val error = onSave(text)
+                if (error == null) {
+                    savedText = text
+                } else {
+                    saveError = error
+                }
+            } finally {
+                saving = false
+            }
+        }
+    }
+
     Box(Modifier.fillMaxSize()) {
-        SelectionContainer {
-            Box(
-                Modifier
+        when {
+            editable && mode == "edit" -> BasicTextField(
+                value = text,
+                onValueChange = { text = it; saveError = null },
+                modifier = Modifier
                     .fillMaxSize()
-                    .verticalScroll(rememberScrollState())
-                    .padding(start = 18.dp, end = 18.dp, top = 78.dp, bottom = 96.dp)
-            ) {
-                Text(
-                    text,
-                    style = authText(font, (13f * textScale).toInt()).copy(
-                        fontFamily = FontFamily.Monospace,
-                        lineHeight = (19f * textScale).sp
-                    ),
+                    .padding(start = 18.dp, end = 18.dp, top = 78.dp, bottom = 100.dp),
+                textStyle = authText(font, 13).copy(
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = 20.sp,
                     color = Color(0xFFE3E3DD)
+                ),
+                cursorBrush = SolidColor(V6Color.Sage)
+            )
+            markdown && editable -> MarkdownPreview(
+                markdown = text,
+                font = font,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 78.dp, bottom = 96.dp)
+            )
+            html && editable -> HtmlPreview(
+                html = text,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(top = 76.dp, bottom = 92.dp)
+            )
+            else -> SelectionContainer {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .verticalScroll(rememberScrollState())
+                        .padding(start = 18.dp, end = 18.dp, top = 78.dp, bottom = 96.dp)
+                ) {
+                    Text(
+                        text,
+                        style = authText(font, (13f * textScale).toInt()).copy(
+                            fontFamily = FontFamily.Monospace,
+                            lineHeight = (19f * textScale).sp
+                        ),
+                        color = Color(0xFFE3E3DD)
+                    )
+                }
+            }
+        }
+
+        if (editable) {
+            Column(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 20.dp)
+            ) {
+                saveError?.let {
+                    Text(
+                        it,
+                        style = authText(font, 11),
+                        color = Color(0xFFFF8B7A),
+                        modifier = Modifier.padding(bottom = 8.dp)
+                    )
+                }
+                Row(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color(0xF2141513))
+                        .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(99.dp))
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    SegmentPill("Preview", mode == "preview") { mode = "preview" }
+                    SegmentPill("Edit", mode == "edit") { mode = "edit" }
+                    Spacer(Modifier.weight(1f))
+                    if (dirty || saving) {
+                        Box(
+                            Modifier
+                                .height(38.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(V6Color.Sage)
+                                .clickable(enabled = !saving) { save() }
+                                .padding(horizontal = 18.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (saving) {
+                                SpokeSpinner(color = V6Color.CtaInk, reduced = reduced, size = 15.dp)
+                            } else {
+                                Text("Save", style = authText(font, 12, bold = true), color = V6Color.CtaInk)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 22.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color(0xE6151614))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(99.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextToolButton("A−") { textScale = (textScale - 0.1f).coerceAtLeast(0.7f) }
+                Text(
+                    "${(textScale * 100).toInt()}%",
+                    style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
+                    color = Color.White.copy(alpha = 0.65f),
+                    modifier = Modifier.padding(horizontal = 8.dp)
+                )
+                TextToolButton("A+") { textScale = (textScale + 0.1f).coerceAtMost(2f) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SegmentPill(label: String, selected: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .height(38.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(if (selected) Color.White.copy(alpha = 0.14f) else Color.Transparent)
+            .clickable { onClick() }
+            .padding(horizontal = 16.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            label,
+            style = authText(FontFamily.Default, 12, bold = selected),
+            color = if (selected) Color.White else Color.White.copy(alpha = 0.55f)
+        )
+    }
+}
+
+@Composable
+private fun MarkdownPreview(markdown: String, font: FontFamily, modifier: Modifier = Modifier) {
+    var inCode = false
+    val code = StringBuilder()
+    Column(
+        modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        for (raw in markdown.lines()) {
+            val line = raw.trimEnd()
+            if (line.trimStart().startsWith("```")) {
+                if (inCode) {
+                    Text(
+                        code.toString().trim(),
+                        style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
+                        color = Color(0xFFE8E8E1),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF141513))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+                            .padding(12.dp)
+                    )
+                    code.clear()
+                }
+                inCode = !inCode
+                continue
+            }
+            if (inCode) {
+                if (code.isNotEmpty()) code.append('\n')
+                code.append(line)
+                continue
+            }
+            val trimmed = line.trimStart()
+            when {
+                line.isBlank() -> Spacer(Modifier.height(3.dp))
+                trimmed.startsWith("# ") || trimmed.startsWith("## ") || trimmed.startsWith("### ") -> {
+                    val level = trimmed.takeWhile { it == '#' }.length
+                    Text(
+                        inlineMarkdown(trimmed.drop(level).trim()),
+                        style = authText(font, when (level) { 1 -> 24; 2 -> 20; else -> 16 }, bold = true),
+                        color = Color.White,
+                        modifier = Modifier.padding(top = 12.dp)
+                    )
+                }
+                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> Row(
+                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text("•", style = authText(font, 14, bold = true), color = V6Color.Sage)
+                    Text(inlineMarkdown(trimmed.drop(2)), style = authText(font, 14), color = Color(0xFFCFD0C8))
+                }
+                trimmed.startsWith("> ") -> Text(
+                    inlineMarkdown(trimmed.drop(2)),
+                    style = authText(font, 14),
+                    color = Color(0xFFA8AA9F),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 4.dp)
+                        .border(0.dp, Color.Transparent)
+                        .padding(start = 12.dp)
+                )
+                else -> Text(
+                    inlineMarkdown(trimmed),
+                    style = authText(font, 14),
+                    color = Color(0xFFCFD0C8)
                 )
             }
         }
-        Row(
-            Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 22.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(Color(0xE6151614))
-                .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(99.dp))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            TextToolButton("A−") { textScale = (textScale - 0.1f).coerceAtLeast(0.7f) }
-            Text(
-                "${(textScale * 100).toInt()}%",
-                style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
-                color = Color.White.copy(alpha = 0.65f),
-                modifier = Modifier.padding(horizontal = 8.dp)
-            )
-            TextToolButton("A+") { textScale = (textScale + 0.1f).coerceAtMost(2f) }
-        }
+        Spacer(Modifier.height(20.dp))
     }
+}
+
+private fun inlineMarkdown(line: String): String {
+    var out = line
+    out = Regex("\\[([^]]+)]\\(([^)]+)\\)").replace(out) { "${it.groupValues[1]} (${it.groupValues[2]})" }
+    out = Regex("\\*\\*([^*]+)\\*\\*").replace(out, "$1")
+    out = Regex("\\*([^*]+)\\*").replace(out, "$1")
+    out = Regex("`([^`]+)`").replace(out, "$1")
+    return out
 }
 
 @Composable
@@ -862,37 +1102,34 @@ private fun PreviewInfoSheet(
             .clickable { onDismiss() },
         contentAlignment = Alignment.BottomCenter
     ) {
-        LiquidGlassSurface(
-            modifier = Modifier
+        Column(
+            Modifier
                 .fillMaxWidth()
-                .clickable(enabled = false) {},
-            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
-            base = Color(0xFF0B0E0B),
-            intensity = 1.2f,
-            reduced = reduced,
-            elevation = 28.dp
+                .clickable(enabled = false) {}
+                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .background(Color(0xFF151614))
+                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .padding(20.dp)
         ) {
-            Column(Modifier.fillMaxWidth().padding(20.dp)) {
-                Box(
-                    Modifier
-                        .align(Alignment.CenterHorizontally)
-                        .width(38.dp)
-                        .height(4.dp)
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Color.White.copy(alpha = 0.22f))
-                )
-                Spacer(Modifier.height(18.dp))
-                Text("File details", style = authText(font, 17, bold = true), color = Color.White)
-                Spacer(Modifier.height(14.dp))
-                InfoRow("Name", file.name, font)
-                InfoRow("Type", file.type.ifBlank { previewLabel(previewKind(file)) }, font)
-                InfoRow("Size", formatBytes(file.sizeBytes), font)
-                InfoRow("Created", file.createdAt.ifBlank { "—" }, font)
-                InfoRow("Encryption", if (file.encrypted) "Client-side encrypted" else "Not encrypted", font)
-                InfoRow("Sharing", if (file.shared) "Link shared" else "Private", font)
-                InfoRow("File ID", file.id, font, mono = true)
-                Spacer(Modifier.height(8.dp))
-            }
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.White.copy(alpha = 0.22f))
+            )
+            Spacer(Modifier.height(18.dp))
+            Text("File details", style = authText(font, 17, bold = true), color = Color.White)
+            Spacer(Modifier.height(14.dp))
+            InfoRow("Name", file.name, font)
+            InfoRow("Type", file.type.ifBlank { previewLabel(previewKind(file)) }, font)
+            InfoRow("Size", formatBytes(file.sizeBytes), font)
+            InfoRow("Created", file.createdAt.ifBlank { "—" }, font)
+            InfoRow("Encryption", if (file.encrypted) "Client-side encrypted" else "Not encrypted", font)
+            InfoRow("Sharing", if (file.shared) "Link shared" else "Private", font)
+            InfoRow("File ID", file.id, font, mono = true)
+            Spacer(Modifier.height(8.dp))
         }
     }
 }

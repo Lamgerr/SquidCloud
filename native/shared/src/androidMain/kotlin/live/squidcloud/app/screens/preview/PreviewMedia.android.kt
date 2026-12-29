@@ -6,6 +6,7 @@ import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.ParcelFileDescriptor
 import android.view.WindowManager
+import android.webkit.WebView
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -129,6 +130,54 @@ actual fun PlatformVideo(path: String, state: VideoPlaybackState, modifier: Modi
         },
         modifier = modifier,
         update = { it.player = player }
+    )
+}
+
+@Composable
+actual fun HtmlPreview(html: String, modifier: Modifier) {
+    val wrapped = remember(html) {
+        """<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">
+        <style>
+        :root{color-scheme:dark}
+        html,body{margin:0;background:#0B0C0A;color:#E3E3DD}
+        body{padding:20px 18px 96px;font:15px/1.62 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;word-wrap:break-word}
+        h1,h2,h3,h4{line-height:1.2;margin:1.3em 0 .5em;color:#fff}
+        h1{font-size:28px}h2{font-size:23px}h3{font-size:19px}h4{font-size:16px}
+        p,ul,ol,blockquote{margin:0 0 .9em}
+        a{color:#9CC5A1}
+        img{max-width:100%;height:auto;border-radius:10px}
+        pre,code{font-family:ui-monospace,Menlo,monospace}
+        pre{background:#141513;border:1px solid #23251F;border-radius:12px;padding:14px;overflow:auto;font-size:13px}
+        code{background:#141513;border-radius:5px;padding:1px 5px;font-size:.92em}
+        pre code{background:none;padding:0}
+        blockquote{border-left:2px solid #3B4038;padding-left:14px;color:#A8AA9F}
+        table{border-collapse:collapse;width:100%;font-size:13px}
+        th,td{border:1px solid #2A2D28;padding:7px 9px;text-align:left}
+        hr{border:0;border-top:1px solid #2A2D28;margin:20px 0}
+        </style></head><body>${html}</body></html>"""
+    }
+    AndroidView(
+        factory = { ctx ->
+            WebView(ctx).apply {
+                setBackgroundColor(android.graphics.Color.rgb(11, 12, 10))
+                settings.javaScriptEnabled = false
+                settings.allowFileAccess = false
+                settings.allowContentAccess = false
+                settings.domStorageEnabled = false
+                settings.loadsImagesAutomatically = true
+                if (android.os.Build.VERSION.SDK_INT >= 26) settings.blockNetworkLoads = true
+                isVerticalScrollBarEnabled = true
+                loadDataWithBaseURL(null, wrapped, "text/html", "UTF-8", null)
+                tag = html
+            }
+        },
+        modifier = modifier,
+        update = { view ->
+            if (view.tag != html) {
+                view.tag = html
+                view.loadDataWithBaseURL(null, wrapped, "text/html", "UTF-8", null)
+            }
+        }
     )
 }
 

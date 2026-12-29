@@ -208,6 +208,7 @@ internal object AesGcm {
 
     fun encrypt(key: ByteArray, iv: ByteArray, plaintext: ByteArray, aad: ByteArray = ByteArray(0)): ByteArray {
         require(iv.size == 12) { "AES-GCM IV must be 12 bytes" }
+        platformAesGcmEncrypt(key, iv, plaintext, aad)?.let { return it }
         val words = expandKey(key)
         val j0 = ByteArray(16)
         iv.copyInto(j0)
@@ -222,6 +223,7 @@ internal object AesGcm {
     fun decrypt(key: ByteArray, iv: ByteArray, ciphertextAndTag: ByteArray, aad: ByteArray = ByteArray(0)): ByteArray? {
         if (ciphertextAndTag.size < 16) return null
         require(iv.size == 12) { "AES-GCM IV must be 12 bytes" }
+        platformAesGcmDecrypt(key, iv, ciphertextAndTag, aad)?.let { return it }
         val words = expandKey(key)
         val j0 = ByteArray(16)
         iv.copyInto(j0)
@@ -314,3 +316,13 @@ object VaultSession {
         revision++
     }
 }
+
+
+/** Native AES-GCM fast path. Returns null when the platform has no provider. */
+internal expect fun platformAesGcmEncrypt(
+    key: ByteArray, iv: ByteArray, plaintext: ByteArray, aad: ByteArray
+): ByteArray?
+
+internal expect fun platformAesGcmDecrypt(
+    key: ByteArray, iv: ByteArray, ciphertextAndTag: ByteArray, aad: ByteArray
+): ByteArray?

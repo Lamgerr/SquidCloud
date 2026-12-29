@@ -4,6 +4,7 @@ import '@fontsource/geist-pixel/400.css';
 import { useAuth } from '@/contexts/AuthContext';
 
 export const REPO = 'https://github.com/Lamgerr/SquidCloud';
+export const RELEASES = `${REPO}/releases/latest`;
 
 const CSS = `
 .jp{
@@ -861,7 +862,8 @@ export default function Index() {
           <div className="nlinks">
             <Link to="/pricing">Pricing</Link>
             <Link to="/help/docs">Docs</Link>
-            <a href={REPO} target="_blank" rel="noreferrer noopener">GitHub</a>
+            <a href={RELEASES} target="_blank" rel="noreferrer noopener">Download app</a>
+            <a href={REPO} target="_blank" rel="noreferrer noopener">Source</a>
           </div>
           <div className="nactions">
             {!user && <Link to="/auth" className="btn btn-d btn-nav">Log In</Link>}
@@ -882,7 +884,7 @@ export default function Index() {
               </p>
               <div className="acts rv rv-d2">
                 <Link className="btn btn-b" to={to}>{user ? 'Open dashboard' : 'Create your vault'}</Link>
-                <a className="btn btn-g" href={REPO} target="_blank" rel="noreferrer noopener">Self-host free</a>
+                <a className="btn btn-g" href={RELEASES} target="_blank" rel="noreferrer noopener">Download Android app</a>
               </div>
               <p className="note rv rv-d2"><b>Free forever.</b> Unlimited storage. No card.</p>
             </div>
@@ -1099,6 +1101,7 @@ export default function Index() {
               <h3>Product</h3>
               <ul>
                 <li><a href="#pricing">Pricing</a></li>
+                <li><a href={RELEASES} target="_blank" rel="noreferrer noopener">Android app</a></li>
                 <li><a href="#faq">FAQ</a></li>
                 <li><Link to="/help/docs">Documentation</Link></li>
               </ul>
@@ -1107,12 +1110,12 @@ export default function Index() {
               <h3>Trust</h3>
               <ul>
                 <li><a href="#security">Security</a></li>
-                <li><a href={REPO} target="_blank" rel="noreferrer noopener">Open source</a></li>
+                <li><a href={REPO} target="_blank" rel="noreferrer noopener">Source code</a></li>
                 <li><Link to="/privacy">Privacy policy</Link></li>
               </ul>
             </div>
             <div className="foot-tree">
-              <div className="ft-top"><span>GitHub</span><span>Open source</span></div>
+              <div className="ft-top"><span>Source code</span><span>Open source</span></div>
               <PixelTree w={520} h={300} seed={41} />
               <p className="ft-cap">© 2026 SquidCloud</p>
             </div>

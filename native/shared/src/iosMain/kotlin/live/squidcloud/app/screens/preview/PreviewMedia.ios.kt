@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 /*
  * iOS media surface. The shared HUD and gesture layer are complete; the
@@ -38,4 +39,31 @@ actual fun PlatformPdfPage(
         state.loading = false
     }
     Box(modifier.fillMaxSize().background(Color(0xFF101110)))
+}
+
+
+@Composable
+actual fun HtmlPreview(html: String, modifier: Modifier) {
+    val text = html
+        .replace(Regex("(?is)<(script|style)[^>]*>.*?</\\1>"), "")
+        .replace(Regex("(?i)<br\\s*/?>"), "\n")
+        .replace(Regex("(?i)</(p|div|h[1-6]|li|tr)>"), "\n")
+        .replace(Regex("(?s)<[^>]+>"), "")
+        .replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"")
+    androidx.compose.foundation.layout.Box(modifier) {
+        androidx.compose.foundation.text.selection.SelectionContainer {
+            androidx.compose.foundation.rememberScrollState().let { scroll ->
+                androidx.compose.foundation.layout.Box(
+                    modifier = modifier
+                        .then(androidx.compose.foundation.verticalScroll(scroll))
+                        .then(androidx.compose.foundation.layout.padding(16.dp))
+                ) {
+                    live.squidcloud.app.components.Text(
+                        text,
+                        color = androidx.compose.ui.graphics.Color(0xFFE3E3DD)
+                    )
+                }
+            }
+        }
+    }
 }

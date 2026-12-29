@@ -38,8 +38,7 @@ import live.squidcloud.app.data.authFontFamily
 import live.squidcloud.app.data.prefersReducedMotion
 import live.squidcloud.app.data.AppAccess
 import live.squidcloud.app.data.AuthSession
-import live.squidcloud.app.data.authenticateBiometric
-import live.squidcloud.app.data.isBiometricAvailable
+import live.squidcloud.app.data.AppLock
 import live.squidcloud.app.data.openUrl
 import live.squidcloud.app.nav.AppGate
 import live.squidcloud.app.nav.AppViewModel
@@ -47,6 +46,7 @@ import live.squidcloud.app.nav.MainTab
 import live.squidcloud.app.screens.AccountSettingsScreen
 import live.squidcloud.app.screens.AuthScreen
 import live.squidcloud.app.screens.AccessBlockedScreen
+import live.squidcloud.app.screens.AppLockScreen
 import live.squidcloud.app.screens.DashboardScreen
 import live.squidcloud.app.screens.DeveloperApiScreen
 import live.squidcloud.app.screens.OnboardingScreen
@@ -256,27 +256,11 @@ fun SquidApp(
             }
         }
 
-        // Biometric app lock (web: AppStartupBiometricCheck): when the
-        // account enabled it with require-on-startup and the timeout has
-        // expired, the shell stays behind an unlock prompt.
-        var bioUnlocked by remember { mutableStateOf(false) }
-        var bioRequired by remember { mutableStateOf(false) }
+        // The device lock is local (salted PBKDF2 passcode + biometrics). It
+        // re-arms whenever the activity backgrounds.
         LaunchedEffect(state.session?.userId, state.gate) {
-            val sess = state.session
-            if (sess == null || state.gate !is AppGate.Main) {
-                bioRequired = false
-            } else if (!bioUnlocked) {
-                val settings = runCatching { api.getBiometricSettings(sess) }.getOrNull()
-                val needs = settings != null && settings.enabled && settings.requireOnStartup &&
-                    isBiometricAvailable() &&
-                    run {
-                        val last = live.squidcloud.app.screens.parseIsoMs(settings.lastAuthIso)
-                        last == null || live.squidcloud.app.data.nowEpochMs() - last >
-                            settings.timeoutMinutes * 60_000L
-                    }
-                bioRequired = needs
-                if (!needs) bioUnlocked = true
-            }
+            val main = state.gate is AppGate.Main
+            AppLock.bind(if (main) state.session?.userId else null)
         }
 
         val viewerFont = remember { authFontFamily() }
@@ -336,15 +320,15 @@ fun SquidApp(
                 }
                 is AppGate.Main -> {
                     val session = state.session
-                    if (session != null && bioRequired && !bioUnlocked) {
-                        BiometricGate(onUnlock = {
-                            scope.launchIfActive {
-                                if (authenticateBiometric()) {
-                                    bioUnlocked = true
-                                    runCatching { api.touchBiometricAuth(session) }
-                                }
-                            }
-                        })
+                    if (session != null && AppLock.configured && AppLock.locked) {
+                        AppLockScreen(
+                            font = viewerFont,
+                            reduced = viewerReduced,
+                            setup = false,
+                            reason = "Use your passcode or biometrics to open your vault.",
+                            cancellable = false,
+                            onDone = { ok -> if (ok) AppLock.unlockNow() }
+                        )
                     } else if (session != null) {
                         Box(Modifier.fillMaxSize()) {
                             Box(Modifier.fillMaxSize()) {
@@ -385,6 +369,20 @@ fun SquidApp(
                 }
             }
 
+            AppLock.prompt?.let { challenge ->
+                AppLockScreen(
+                    font = viewerFont,
+                    reduced = viewerReduced,
+                    setup = challenge.setup,
+                    reason = challenge.reason,
+                    cancellable = challenge.cancellable,
+                    onDone = { ok ->
+                        if (ok && !challenge.setup) AppLock.unlockNow()
+                        AppLock.finish(challenge, ok)
+                    }
+                )
+            }
+
             ExternalFileStore.pending?.let { external ->
                 ExternalPreviewScreen(
                     info = external,
@@ -420,31 +418,6 @@ internal fun passkeyUrl(publicAppUrl: String, mode: String, email: String?): Str
     return "$base&email=$encoded"
 }
 
-
-@Composable
-private fun BiometricGate(onUnlock: () -> Unit) {
-    Column(
-        Modifier.fillMaxSize().background(SquidColor.Canvas).padding(28.dp),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        Spacer(Modifier.height(120.dp))
-        PixelMark(size = 44.dp)
-        Spacer(Modifier.height(20.dp))
-        Text("Unlock SquidCloud", style = SquidType.ScreenTitle, color = SquidColor.Ink)
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Biometric lock is on for this device.",
-            style = SquidType.BodySmall,
-            color = SquidColor.Mute
-        )
-        Spacer(Modifier.height(28.dp))
-        live.squidcloud.app.components.SquidButton(
-            text = "Unlock with biometrics",
-            onClick = onUnlock,
-            modifier = Modifier.width(240.dp)
-        )
-    }
-}
 
 private fun tabForNext(next: String): MainTab = when {
     next.startsWith("/settings") -> MainTab.ACCOUNT

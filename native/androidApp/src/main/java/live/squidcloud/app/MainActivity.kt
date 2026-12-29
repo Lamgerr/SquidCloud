@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import live.squidcloud.app.AuthDeepLink
 import live.squidcloud.app.parseSquidDeepLink
 import live.squidcloud.app.data.AndroidHost
+import live.squidcloud.app.data.AppLock
 import live.squidcloud.app.data.AppVersion
 import live.squidcloud.app.data.ExternalFileStore
 import live.squidcloud.app.data.FakeSquidApi
@@ -75,6 +76,11 @@ class MainActivity : ComponentActivity() {
                 onDeepLinkHandled = { deepLink = null }
             )
         }
+    }
+
+    override fun onStop() {
+        AppLock.onBackground()
+        super.onStop()
     }
 
     override fun onDestroy() {

@@ -931,6 +931,32 @@ actual fun PlatformImage(bytes: ByteArray, modifier: Modifier, contentScale: Con
     }
 }
 
+internal actual fun platformAesGcmEncrypt(
+    key: ByteArray, iv: ByteArray, plaintext: ByteArray, aad: ByteArray
+): ByteArray? = runCatching {
+    val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(
+        javax.crypto.Cipher.ENCRYPT_MODE,
+        javax.crypto.spec.SecretKeySpec(key, "AES"),
+        javax.crypto.spec.GCMParameterSpec(128, iv)
+    )
+    if (aad.isNotEmpty()) cipher.updateAAD(aad)
+    cipher.doFinal(plaintext)
+}.getOrNull()
+
+internal actual fun platformAesGcmDecrypt(
+    key: ByteArray, iv: ByteArray, ciphertextAndTag: ByteArray, aad: ByteArray
+): ByteArray? = runCatching {
+    val cipher = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding")
+    cipher.init(
+        javax.crypto.Cipher.DECRYPT_MODE,
+        javax.crypto.spec.SecretKeySpec(key, "AES"),
+        javax.crypto.spec.GCMParameterSpec(128, iv)
+    )
+    if (aad.isNotEmpty()) cipher.updateAAD(aad)
+    cipher.doFinal(ciphertextAndTag)
+}.getOrNull()
+
 actual fun pbkdf2Sha256Platform(
     password: ByteArray,
     salt: ByteArray,

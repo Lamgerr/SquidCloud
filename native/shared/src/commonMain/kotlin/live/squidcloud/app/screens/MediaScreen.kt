@@ -46,6 +46,7 @@ import live.squidcloud.app.components.icons.CircleCheckIcon
 import live.squidcloud.app.components.icons.PlayIcon
 import live.squidcloud.app.components.icons.ShieldCheckIcon
 import live.squidcloud.app.components.icons.UploadIcon
+import live.squidcloud.app.components.icons.XIcon
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.data.AppPrefs
@@ -376,10 +377,13 @@ fun MediaScreen(
                 AutoBackupToggle(on = autoBackup, font = font) {
                     autoBackup = it
                     AppPrefs.setBool("media_auto_backup", it)
-                    showToast(
-                        if (it) "Auto backup on · continuous"
-                        else "Auto backup off"
-                    )
+                    if (!it) {
+                        val stopped = UploadManager.stopBackup()
+                        awaitingBackup = false
+                        showToast(if (stopped > 0) "Auto backup off · backup stopped" else "Auto backup off")
+                    } else {
+                        showToast("Auto backup on · continuous")
+                    }
                 }
             }
             Text(
@@ -469,6 +473,32 @@ fun MediaScreen(
                                 .height(6.dp)
                                 .clip(RoundedCornerShape(99.dp))
                                 .background(V6Color.Sage)
+                        )
+                    }
+                }
+                if (busy && UploadManager.backupActive) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .height(44.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(V6Color.Coral.copy(alpha = 0.13f))
+                            .border(0.5.dp, V6Color.Coral.copy(alpha = 0.35f), RoundedCornerShape(99.dp))
+                            .clickable {
+                                val stopped = UploadManager.stopBackup()
+                                awaitingBackup = false
+                                showToast(if (stopped > 0) "Backup stopped" else "Nothing to stop")
+                            },
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        V6Icon(XIcon, V6Color.Coral, 15.dp)
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "Stop backup",
+                            style = authText(font, 13, bold = true),
+                            color = V6Color.Coral
                         )
                     }
                 }

@@ -71,6 +71,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -86,6 +87,8 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
 import live.squidcloud.app.components.QrCodeImage
 import live.squidcloud.app.components.Text
+import live.squidcloud.app.components.icons.PebbleFileIcon
+import live.squidcloud.app.components.icons.Trash2Icon
 import live.squidcloud.app.components.icons.BellIcon
 import live.squidcloud.app.components.icons.DownloadIcon
 import live.squidcloud.app.components.icons.BellRingIcon
@@ -109,8 +112,12 @@ import live.squidcloud.app.components.icons.ShieldCheckIcon
 import live.squidcloud.app.components.icons.SmartphoneIcon
 import live.squidcloud.app.components.icons.UserRoundIcon
 import live.squidcloud.app.data.ApiKey
+import live.squidcloud.app.data.AppLock
+import live.squidcloud.app.data.authFontFamily
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.BioSettings
+import live.squidcloud.app.data.FileItem
+import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.data.MfaFactor
 import live.squidcloud.app.data.NotifPrefs
 import live.squidcloud.app.data.Profile
@@ -139,7 +146,70 @@ import live.squidcloud.app.nav.MainTab
  * via SquidApi (PBKDF2/AES-GCM native crypto), API keys via the
  * api-key-management function, and vault reset via the BFF.
  */
-private enum class SettingsPage { Profile, Security, Plan, Api, Vault, Notify, Updates, Reset }
+private enum class SettingsPage { Profile, Security, Plan, Api, Vault, Storage, Notify, Updates, Reset }
+
+private data class StorageBucket(
+    val label: String,
+    val color: Color,
+    val bytes: Long,
+    val count: Int
+)
+
+private fun storageBuckets(files: List<FileItem>): List<StorageBucket> {
+    val groups = linkedMapOf(
+        "Images" to Color(0xFF9CC5A1),
+        "Videos" to Color(0xFFD98C6A),
+        "Audio" to Color(0xFFC9A46A),
+        "Documents" to Color(0xFF8FA6C9),
+        "Other" to Color(0xFF8A8D84)
+    )
+    val out = groups.map { (label, color) ->
+        var bytes = 0L
+        var count = 0
+        for (file in files) {
+            val ext = file.name.substringAfterLast('.', "").lowercase()
+            val kind = when (ext) {
+                "jpg", "jpeg", "png", "gif", "webp", "heic", "heif", "bmp", "svg", "tiff" -> "Images"
+                "mp4", "mov", "webm", "mkv", "3gp", "avi", "m4v" -> "Videos"
+                "mp3", "m4a", "aac", "wav", "ogg", "flac", "opus" -> "Audio"
+                "pdf", "doc", "docx", "txt", "md", "markdown", "html", "htm", "csv", "xls",
+                "xlsx", "ppt", "pptx", "rtf", "json", "xml", "yaml", "yml" -> "Documents"
+                else -> "Other"
+            }
+            if (kind == label) {
+                bytes += file.sizeBytes
+                count++
+            }
+        }
+        StorageBucket(label, color, bytes, count)
+    }
+    return out.filter { it.count > 0 }.sortedByDescending { it.bytes }
+}
+
+@Composable
+private fun StorageMetric(label: String, value: String, sub: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(SetColor.Row)
+            .padding(horizontal = 12.dp, vertical = 12.dp)
+    ) {
+        Text(
+            label.uppercase(),
+            style = authText(authFontFamily(), 9, bold = true).copy(letterSpacing = 1.1.sp),
+            color = SetColor.Mute
+        )
+        Text(
+            value,
+            style = authText(authFontFamily(), 16, bold = true).copy(fontFamily = FontFamily.Monospace),
+            color = SetColor.Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 5.dp)
+        )
+        Text(sub, style = authText(authFontFamily(), 10), color = SetColor.Mute)
+    }
+}
 
 private object SetColor {
     val Bg = Color(0xFF101110)
@@ -183,6 +253,12 @@ fun AccountSettingsScreen(
     var profileState by remember { mutableStateOf(profile) }
     var storageBytes by remember { mutableStateOf(0L) }
     var fileCount by remember { mutableStateOf(0) }
+    var storageFiles by remember { mutableStateOf<List<FileItem>>(emptyList()) }
+    var storageLoading by remember { mutableStateOf(false) }
+    var storageError by remember { mutableStateOf<String?>(null) }
+    var storageTick by remember { mutableIntStateOf(0) }
+    var storageClearProgress by remember { mutableStateOf("") }
+    var storageClearConfirm by remember { mutableStateOf("") }
     var notifPrefs by remember { mutableStateOf(NotifPrefs()) }
     var secPk by remember { mutableStateOf(false) }
     var secMfa by remember { mutableStateOf(false) }
@@ -197,13 +273,25 @@ fun AccountSettingsScreen(
     val openAnim = remember { Animatable(0f) }
     val openAlphaAnim = remember { Animatable(0f) }
 
-    fun openPage(page: SettingsPage) {
+    fun applyPage(page: SettingsPage) {
         detail = page
         detailOpened = true
         detailEnterKey++
         scope.launchIfActive {
             launch { openAnim.animateTo(1f, tween(if (reduced) 1 else 700, easing = VarE)) }
             launch { openAlphaAnim.animateTo(1f, tween(if (reduced) 1 else 700, easing = CssEase)) }
+        }
+    }
+
+    fun openPage(page: SettingsPage) {
+        if (AppLock.configured && (page == SettingsPage.Security || page == SettingsPage.Reset)) {
+            scope.launchIfActive {
+                if (AppLock.requireUnlock("Open ${if (page == SettingsPage.Reset) "reset vault" else "security settings"}")) {
+                    applyPage(page)
+                }
+            }
+        } else {
+            applyPage(page)
         }
     }
 
@@ -317,6 +405,20 @@ fun AccountSettingsScreen(
         apiKeys = runSuspendCatching { api.listApiKeys(session) }.getOrDefault(emptyList())
     }
 
+    LaunchedEffect(detail, storageTick) {
+        if (detail != SettingsPage.Storage) return@LaunchedEffect
+        storageLoading = true
+        storageError = null
+        runSuspendCatching { api.listAllFiles(session, null) }
+            .onSuccess { files ->
+                storageFiles = files.filterNot { it.isFolder }.sortedByDescending { it.sizeBytes }
+                storageBytes = storageFiles.sumOf { it.sizeBytes }
+                fileCount = storageFiles.size
+            }
+            .onFailure { storageError = it.message ?: "Could not load storage analytics" }
+        storageLoading = false
+    }
+
     val vaultUnlocked = VaultSession.isUnlocked && vaultTick >= 0
     val firstName = (profileState?.displayName?.ifBlank { null }
         ?: profileState?.fullName?.ifBlank { null }
@@ -333,6 +435,65 @@ fun AccountSettingsScreen(
             toast("Vault locked")
         } else {
             openPage(SettingsPage.Vault)
+        }
+    }
+
+    fun storageClearSheet() {
+        scope.launchIfActive {
+            if (AppLock.configured && !AppLock.requireUnlock("Clear cloud storage")) return@launchIfActive
+            storageClearConfirm = ""
+            openSheet(
+                SheetSpec(
+                    title = "Clear cloud storage?",
+                    okText = "Delete everything",
+                    danger = true,
+                    check = {
+                        if (storageClearConfirm.trim().uppercase() != "CLEAR") "Type CLEAR to confirm"
+                        else null
+                    },
+                    apply = {
+                        val files = api.listAllFiles(session, null).filterNot { it.isFolder }
+                        var deleted = 0
+                        var failed = 0
+                        storageClearProgress = "Deleting 0 / ${files.size}"
+                        files.forEachIndexed { index, file ->
+                            runSuspendCatching { api.permanentlyDeleteFile(session, file.id) }
+                                .onSuccess { deleted++ }
+                                .onFailure { failed++ }
+                            storageClearProgress = "Deleting ${index + 1} / ${files.size}"
+                        }
+                        runCatching { api.listAllFolders(session, null) }
+                            .getOrDefault(emptyList())
+                            .sortedByDescending { it.path.length }
+                            .forEach { runCatching { api.deleteFolder(session, it.id) } }
+                        storageClearProgress = ""
+                        storageFiles = emptyList()
+                        storageBytes = 0
+                        fileCount = 0
+                        toast(
+                            if (failed == 0) "Cloud storage cleared · $deleted files"
+                            else "Removed $deleted files · $failed could not be deleted"
+                        )
+                    },
+                    content = {
+                        Column {
+                            Text(
+                                "This permanently deletes every file and folder in your cloud vault. Files already on this phone are not touched.",
+                                style = authText(font, 13),
+                                color = SetColor.Mute
+                            )
+                            Text(
+                                "Shared links stop working. This cannot be undone.",
+                                style = authText(font, 12),
+                                color = SetColor.Coral,
+                                modifier = Modifier.padding(top = 10.dp)
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            SettingsField("Type CLEAR to confirm", storageClearConfirm, { storageClearConfirm = it }, font)
+                        }
+                    }
+                )
+            )
         }
     }
 
@@ -384,6 +545,13 @@ fun AccountSettingsScreen(
         bioEnabled = bioSettings.enabled && bioSettings.requireOnStartup,
         notifPrefs = notifPrefs,
         apiKeys = apiKeys,
+        storageFiles = storageFiles,
+        storageBytes = storageBytes,
+        storageLoading = storageLoading,
+        storageError = storageError,
+        storageClearProgress = storageClearProgress,
+        onReloadStorage = { storageTick++ },
+        onClearStorage = { storageClearSheet() },
         vaultUnlocked = VaultSession.isUnlocked,
         planLabel = profileState?.planLabel ?: "Free",
         subscriptionExpiresAt = profileState?.subscriptionExpiresAt,
@@ -676,8 +844,8 @@ private fun SettingsHome(
                     font = font,
                     reduced = reduced,
                     modifier = Modifier.weight(1f),
-                    onFace = { onOpen(SettingsPage.Plan) },
-                    onPin = { onOpen(SettingsPage.Plan) }
+                    onFace = { onOpen(SettingsPage.Storage) },
+                    onPin = { onOpen(SettingsPage.Storage) }
                 )
                 NotchCard(
                     sage = false,
@@ -1471,20 +1639,59 @@ private fun SettingsDetail(
         )
     }
 
+    fun syncLock(enabled: Boolean, biometric: Boolean) {
+        scope.launchIfActive {
+            runCatching {
+                ctx.api.setBiometricEnabled(
+                    ctx.session,
+                    enabled = enabled,
+                    biometricEnabled = biometric,
+                    pinHash = AppLock.pinHash,
+                    pinSalt = AppLock.pinSalt
+                )
+            }
+        }
+    }
+
     fun bioToggle() {
-        val turningOn = !ctx.bioEnabled
-        if (turningOn && !isBiometricAvailable()) {
-            ctx.toast("Biometric unlock isn't available on this device")
+        if (!AppLock.configured) {
+            scope.launchIfActive {
+                if (!AppLock.requireSetup()) return@launchIfActive
+                ctx.onBioChanged(true)
+                syncLock(true, AppLock.biometricEnabled)
+                ctx.toast("App lock is on")
+            }
             return
         }
         scope.launchIfActive {
-            val r = runSuspendCatching { ctx.api.setBiometricEnabled(ctx.session, turningOn) }
-            if (r.isSuccess) {
-                ctx.onBioChanged(turningOn)
-                ctx.toast(if (turningOn) "Biometric enabled" else "Biometric disabled")
-            } else {
-                ctx.toast(r.exceptionOrNull()?.message ?: "Could not update biometric lock.")
-            }
+            if (!AppLock.requireUnlock("Turn off app lock")) return@launchIfActive
+            AppLock.disable()
+            ctx.onBioChanged(false)
+            syncLock(false, false)
+            ctx.toast("App lock is off")
+        }
+    }
+
+    fun changePasscode() {
+        scope.launchIfActive {
+            if (AppLock.configured && !AppLock.requireUnlock("Change your passcode")) return@launchIfActive
+            if (!AppLock.requireSetup()) return@launchIfActive
+            syncLock(true, AppLock.biometricEnabled)
+            ctx.toast("Passcode updated")
+        }
+    }
+
+    fun biometricToggle() {
+        if (!isBiometricAvailable()) {
+            ctx.toast("Biometrics aren't available on this device")
+            return
+        }
+        scope.launchIfActive {
+            if (!AppLock.requireUnlock("Change biometric unlock")) return@launchIfActive
+            val next = !AppLock.biometricEnabled
+            AppLock.setBiometric(next)
+            syncLock(true, next)
+            ctx.toast(if (next) "Biometric unlock on" else "Biometric unlock off")
         }
     }
 
@@ -1858,10 +2065,215 @@ private fun SettingsDetail(
                     SettingsSwitchRow(FingerprintIcon, ctx.secPk, "Passkey", "Sign in without a password", reduced) { pkToggle() }
                 }
                 animChild {
-                    SettingsSwitchRow(ScanFaceIcon, ctx.bioEnabled, "Biometric lock", "Ask when opening the app", reduced) { bioToggle() }
+                    SettingsSwitchRow(
+                        LockKeyholeIcon,
+                        AppLock.configured,
+                        "App lock",
+                        if (AppLock.configured) "Passcode required when the app opens" else "Six-digit passcode for this device",
+                        reduced
+                    ) { bioToggle() }
+                }
+                if (AppLock.configured) {
+                    animChild {
+                        SettingsRow(
+                            KeyRoundIcon,
+                            DotKind.Default,
+                            "Change passcode",
+                            "Update the six digits used to open the app",
+                            reduced
+                        ) { changePasscode() }
+                    }
+                    animChild {
+                        SettingsSwitchRow(
+                            ScanFaceIcon,
+                            AppLock.biometricEnabled,
+                            "Biometric unlock",
+                            "Use your face or fingerprint",
+                            reduced
+                        ) { biometricToggle() }
+                    }
                 }
                 animChild {
                     SettingsSwitchRow(SmartphoneIcon, ctx.secMfa, "Two-factor", "Authenticator app codes", reduced) { mfaToggle() }
+                }
+            }
+
+            SettingsPage.Storage -> {
+                titleBlock("Storage", "What your vault holds, and how to reclaim it.")
+                if (ctx.storageLoading) {
+                    animChild {
+                        Box(Modifier.fillMaxWidth().height(180.dp), contentAlignment = Alignment.Center) {
+                            SpokeSpinner(color = SetColor.Sage, reduced = reduced, size = 28.dp)
+                        }
+                    }
+                } else if (ctx.storageError != null) {
+                    animChild {
+                        Column(
+                            Modifier.fillMaxWidth().padding(vertical = 30.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                ctx.storageError!!,
+                                style = authText(font, 13),
+                                color = SetColor.Coral,
+                                textAlign = TextAlign.Center
+                            )
+                            Spacer(Modifier.height(14.dp))
+                            AuthCta(
+                                text = "Try again",
+                                loading = false,
+                                height = 50.dp,
+                                font = font,
+                                reduced = reduced,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { ctx.onReloadStorage() }
+                            )
+                        }
+                    }
+                } else {
+                    val buckets = storageBuckets(ctx.storageFiles)
+                    animChild {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            StorageMetric("Used", formatBytes(ctx.storageBytes), "cloud", Modifier.weight(1f))
+                            StorageMetric("Files", ctx.storageFiles.size.toString(), "items", Modifier.weight(1f))
+                            StorageMetric(
+                                "Encrypted",
+                                "${(if (ctx.storageFiles.size == 0) 0 else ctx.storageFiles.count { it.encrypted } * 100 / ctx.storageFiles.size)}%",
+                                "sealed",
+                                Modifier.weight(1f)
+                            )
+                        }
+                    }
+                    if (buckets.isEmpty()) {
+                        animChild {
+                            Column(
+                                Modifier.fillMaxWidth().padding(vertical = 42.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                V6Icon(HardDriveIcon, SetColor.Mute, 30.dp)
+                                Spacer(Modifier.height(12.dp))
+                                Text("Your cloud is empty", style = authText(font, 16, bold = true), color = SetColor.Ink)
+                                Text(
+                                    "Upload files and their analytics will appear here.",
+                                    style = authText(font, 13),
+                                    color = SetColor.Mute,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(top = 5.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        animChild {
+                            SectionHeader("What takes up space")
+                        }
+                        animChild {
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp)
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(SetColor.Row)
+                                    .padding(16.dp)
+                            ) {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .height(12.dp)
+                                        .clip(RoundedCornerShape(99.dp))
+                                        .background(Color.Black.copy(alpha = 0.35f))
+                                ) {
+                                    buckets.filter { it.bytes > 0 }.forEach { bucket ->
+                                        Box(
+                                            Modifier
+                                                .weight(bucket.bytes.toFloat())
+                                                .height(12.dp)
+                                                .background(bucket.color)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(14.dp))
+                                buckets.forEach { bucket ->
+                                    Row(
+                                        Modifier.fillMaxWidth().padding(vertical = 5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(Modifier.size(8.dp).clip(RoundedCornerShape(50)).background(bucket.color))
+                                        Spacer(Modifier.width(9.dp))
+                                        Text(bucket.label, style = authText(font, 13), color = SetColor.Ink, modifier = Modifier.weight(1f))
+                                        Text(
+                                            "${bucket.count} · ${formatBytes(bucket.bytes)}",
+                                            style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
+                                            color = SetColor.Mute
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        animChild {
+                            SectionHeader("Largest files")
+                        }
+                        animChild {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ctx.storageFiles.take(5).forEach { file ->
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(20.dp))
+                                            .background(SetColor.Row)
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        PebbleFileIcon(file.name, 34.dp)
+                                        Spacer(Modifier.width(12.dp))
+                                        Text(
+                                            file.name,
+                                            style = authText(font, 13, bold = true),
+                                            color = SetColor.Ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            formatBytes(file.sizeBytes),
+                                            style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
+                                            color = SetColor.Mute
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    animChild { SectionHeader("Maintenance") }
+                    animChild {
+                        SettingsRow(
+                            RotateCcwIcon,
+                            DotKind.Default,
+                            "Refresh analytics",
+                            "Recalculate from the current cloud listing",
+                            reduced
+                        ) { ctx.onReloadStorage() }
+                    }
+                    animChild {
+                        SettingsRow(
+                            Trash2Icon,
+                            DotKind.Red,
+                            "Clear cloud storage",
+                            "Delete cloud files and folders · local phone files stay",
+                            reduced,
+                            enabled = ctx.storageFiles.size > 0
+                        ) { ctx.onClearStorage() }
+                    }
+                }
+                if (ctx.storageClearProgress.isNotBlank()) {
+                    animChild {
+                        Text(
+                            ctx.storageClearProgress,
+                            style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
+                            color = SetColor.Mute,
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
+                    }
                 }
             }
 
@@ -2270,6 +2682,13 @@ private class SettingsCtx(
     val bioEnabled: Boolean,
     val notifPrefs: NotifPrefs,
     val apiKeys: List<ApiKey>,
+    val storageFiles: List<FileItem>,
+    val storageBytes: Long,
+    val storageLoading: Boolean,
+    val storageError: String?,
+    val storageClearProgress: String,
+    val onReloadStorage: () -> Unit,
+    val onClearStorage: () -> Unit,
     val vaultUnlocked: Boolean,
     val planLabel: String,
     val subscriptionExpiresAt: String?,

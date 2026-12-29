@@ -125,7 +125,10 @@ fun SquidButton(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
                 enabled = enabled && !loading
-            ) { onClick() },
+            ) {
+                live.squidcloud.app.data.SquidHaptics.tap()
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         Text(

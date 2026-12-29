@@ -7,12 +7,13 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-enum class UploadState { Queued, Running, Done, Failed }
+enum class UploadState { Queued, Running, Done, Failed, Cancelled }
 
 data class UploadTask(
     val id: Long,
@@ -45,6 +46,7 @@ object UploadManager {
     var lastCompletedAt by mutableStateOf(0L)
         private set
     private var lastNotifyBucket = -1
+    private var backupJob: Job? = null
 
     val active: Boolean
         get() = tasks.any { it.state == UploadState.Queued || it.state == UploadState.Running }
@@ -93,9 +95,10 @@ object UploadManager {
                 backup = backup
             )
         }
+        if (backup) backupJob?.cancel()
         tasks = (tasks + queued).takeLast(400)
         keepUploadsAlive(true, "Preparing ${fresh.size} upload${if (fresh.size == 1) "" else "s"}", 0, fresh.first().name)
-        scope.launch {
+        val job = scope.launch {
             queued.forEach { task ->
                 val item = fresh.firstOrNull { it.uri == task.uri && it.name == task.name }
                 if (item == null) {
@@ -152,6 +155,29 @@ object UploadManager {
             delay(5_000)
             tasks = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
         }
+        if (backup) {
+            backupJob = job
+            job.invokeOnCompletion { if (backupJob === job) backupJob = null }
+        }
+    }
+
+    /** Stops the current backup queue; individual dashboard uploads keep running. */
+    fun stopBackup(): Int {
+        val stopped = tasks.count {
+            it.backup && (it.state == UploadState.Queued || it.state == UploadState.Running)
+        }
+        backupJob?.cancel()
+        backupJob = null
+        if (stopped > 0) {
+            tasks = tasks.map {
+                if (it.backup && (it.state == UploadState.Queued || it.state == UploadState.Running)) {
+                    it.copy(state = UploadState.Cancelled, error = "Backup stopped")
+                } else it
+            }
+            lastNotifyBucket = -1
+            keepUploadsAlive(false, "Backup stopped", 0, "")
+        }
+        return stopped
     }
 
     fun clearFinished() {

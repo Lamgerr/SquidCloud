@@ -2092,6 +2092,7 @@ private fun UploadCard(task: UploadTask, font: FontFamily) {
                     UploadState.Running -> "Background upload · chunked"
                     UploadState.Done -> "Uploaded"
                     UploadState.Failed -> task.error ?: "Upload failed"
+                    UploadState.Cancelled -> task.error ?: "Stopped"
                 },
                 style = authText(font, 11),
                 color = if (failed) V6Color.Coral else V6Color.Mute,
@@ -2122,6 +2123,7 @@ private fun UploadCard(task: UploadTask, font: FontFamily) {
             when (task.state) {
                 UploadState.Done -> "Done"
                 UploadState.Failed -> "Failed"
+                UploadState.Cancelled -> "Stopped"
                 else -> "${task.progress}%"
             },
             style = authText(font, 12, bold = true),

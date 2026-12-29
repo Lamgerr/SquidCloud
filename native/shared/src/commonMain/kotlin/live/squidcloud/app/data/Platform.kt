@@ -297,6 +297,25 @@ enum class HapticKind { Tap, Success, Error }
 /** Short tactile confirmation for native controls and upload outcomes. */
 expect fun performHaptic(kind: HapticKind)
 
+/**
+ * Semantic haptics for UI controls. Taps are debounced so a fast scroll or a
+ * double-fired ripple never turns into a buzz; success/error always land.
+ */
+object SquidHaptics {
+    private var lastTapMs = 0L
+
+    fun tap() {
+        val now = nowEpochMs()
+        if (now - lastTapMs < 45L) return
+        lastTapMs = now
+        performHaptic(HapticKind.Tap)
+    }
+
+    fun select() = tap()
+    fun success() = performHaptic(HapticKind.Success)
+    fun error() = performHaptic(HapticKind.Error)
+}
+
 /** System passkey picker for [requestOptionsJson]; returns assertion JSON. */
 expect suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult
 

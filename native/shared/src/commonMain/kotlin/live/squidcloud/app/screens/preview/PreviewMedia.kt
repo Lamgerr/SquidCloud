@@ -95,6 +95,10 @@ class PdfPageState {
         internal set
 }
 
+/** Renders a sandboxed HTML document (no JS, no network, no file access). */
+@Composable
+expect fun HtmlPreview(html: String, modifier: Modifier)
+
 @Composable
 expect fun PlatformPdfPage(
     path: String,

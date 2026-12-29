@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
@@ -177,6 +178,14 @@ interface SquidApi {
         onProgress: (Int) -> Unit = {}
     ): FileItem
 
+    /** Replaces a text file's content while keeping its id, folder and shares. */
+    suspend fun replaceFileContent(
+        session: AuthSession,
+        file: FileItem,
+        bytes: ByteArray,
+        onProgress: (Int) -> Unit = {}
+    ): FileItem
+
     /** Streams a content URI a 1 MiB frame at a time, so media backup never loads a video into RAM. */
     suspend fun cloudUploadUri(
         session: AuthSession,
@@ -233,8 +242,14 @@ interface SquidApi {
     /** Biometric lock settings row (web: user_security_settings). */
     suspend fun getBiometricSettings(session: AuthSession): BioSettings
 
-    /** Enables/disables biometric app lock (web: enable/disableBiometric). */
-    suspend fun setBiometricEnabled(session: AuthSession, enabled: Boolean)
+    /** Mirrors the device app-lock settings so the web sees the same account state. */
+    suspend fun setBiometricEnabled(
+        session: AuthSession,
+        enabled: Boolean,
+        biometricEnabled: Boolean = enabled,
+        pinHash: String? = null,
+        pinSalt: String? = null
+    )
 
     /** Stamps last_pin_auth after a successful prompt (web gate timeout). */
     suspend fun touchBiometricAuth(session: AuthSession)
@@ -1172,13 +1187,21 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         )
     }
 
-    override suspend fun setBiometricEnabled(session: AuthSession, enabled: Boolean) {
+    override suspend fun setBiometricEnabled(
+        session: AuthSession,
+        enabled: Boolean,
+        biometricEnabled: Boolean,
+        pinHash: String?,
+        pinSalt: String?
+    ) {
         if (enabled) {
             // Mirror enableBiometric() upsert exactly (flat columns).
             val flat = buildJsonObject {
                 put("user_id", session.userId)
                 put("pin_enabled", true)
-                put("biometric_enabled", true)
+                put("biometric_enabled", biometricEnabled)
+                put("pin_hash", pinHash.orEmpty())
+                put("pin_salt", pinSalt.orEmpty())
                 put("require_pin_on_startup", true)
                 put("require_pin_for_shares", true)
                 put("require_pin_for_settings", true)
@@ -2304,6 +2327,62 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         config, session, name, mime, sizeBytes, uri, parentFolder, workspaceId, onProgress
     )
 
+    override suspend fun replaceFileContent(
+        session: AuthSession,
+        file: FileItem,
+        bytes: ByteArray,
+        onProgress: (Int) -> Unit
+    ): FileItem {
+        val uploaded = cloudUploadFile(
+            session = session,
+            name = file.name,
+            mime = file.type.ifBlank { "text/plain" },
+            bytes = bytes,
+            parentFolder = file.parentFolder,
+            workspaceId = file.workspaceId,
+            onProgress = onProgress
+        )
+        try {
+            val patch = buildJsonObject {
+                put("size", bytes.size)
+                put("type", uploaded.type)
+                put("storage_path", uploaded.storagePath)
+                put("encryption_key", uploaded.encryptionKey)
+                put("encrypted", uploaded.encrypted)
+                put("tags", buildJsonArray { uploaded.tags.forEach { add(JsonPrimitive(it)) } })
+                put("updated_at", nowIsoUtc())
+            }.toString()
+            call(
+                HttpRequest(
+                    "PATCH",
+                    "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(file.id)}",
+                    headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"),
+                    patch
+                )
+            )
+            call(
+                HttpRequest(
+                    "DELETE",
+                    "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(uploaded.id)}",
+                    headers(session)
+                )
+            )
+            return file.copy(
+                sizeBytes = bytes.size.toLong(),
+                type = uploaded.type,
+                storagePath = uploaded.storagePath,
+                encryptionKey = uploaded.encryptionKey,
+                encrypted = uploaded.encrypted,
+                tags = uploaded.tags
+            )
+        } catch (e: Exception) {
+            runCatching {
+                call(HttpRequest("DELETE", "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(uploaded.id)}", headers(session)))
+            }
+            throw e
+        }
+    }
+
     override suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray {
         val file = fileById(session, fileId)
             ?: throw SquidApiException("File not found")
@@ -2327,9 +2406,13 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
             ?: throw SquidApiException("File not found")
         onProgress(0.05f)
         val safe = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(72).ifBlank { "preview" }
-        val path = Res54.downloadToFile(
-            config, session, file, "sq_preview_${fileId}_$safe", maxChunks = null
-        ) { p -> onProgress(0.05f + p * 0.9f) }
+        // Decrypting a video frame by frame in pure Kotlin on the UI thread
+        // froze the whole app; keep the work off the main dispatcher.
+        val path = withContext(Dispatchers.Default) {
+            Res54.downloadToFile(
+                config, session, file, "sq_preview_${fileId}_$safe", maxChunks = null
+            ) { p -> onProgress(0.05f + p * 0.9f) }
+        }
         onProgress(1f)
         return path
     }
@@ -2818,7 +2901,13 @@ class FakeSquidApi(
 
     override suspend fun getBiometricSettings(session: AuthSession): BioSettings = BioSettings()
 
-    override suspend fun setBiometricEnabled(session: AuthSession, enabled: Boolean) = Unit
+    override suspend fun setBiometricEnabled(
+        session: AuthSession,
+        enabled: Boolean,
+        biometricEnabled: Boolean,
+        pinHash: String?,
+        pinSalt: String?
+    ) = Unit
 
     override suspend fun touchBiometricAuth(session: AuthSession) = Unit
     override suspend fun registerDevice(session: AuthSession, info: DeviceInfo): RegisteredDevice =
@@ -2921,6 +3010,16 @@ class FakeSquidApi(
     ): FileItem {
         repeat(10) { onProgress((it + 1) * 10); kotlinx.coroutines.delay(80) }
         return FileItem("mock-${name.hashCode()}", name, mime, sizeBytes, nowIsoUtc(), parentFolder = parentFolder, encrypted = true)
+    }
+
+    override suspend fun replaceFileContent(
+        session: AuthSession,
+        file: FileItem,
+        bytes: ByteArray,
+        onProgress: (Int) -> Unit
+    ): FileItem {
+        repeat(5) { onProgress((it + 1) * 20); kotlinx.coroutines.delay(60) }
+        return file.copy(sizeBytes = bytes.size.toLong())
     }
 
     override suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray = ByteArray(0)

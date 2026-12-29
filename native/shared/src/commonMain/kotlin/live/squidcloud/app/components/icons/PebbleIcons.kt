@@ -77,7 +77,7 @@ fun pebbleDrawableForName(name: String): DrawableResource {
 }
 
 @Composable
-fun PebbleFileIcon(name: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = PebbleIconStyle.fileTint) {
+fun PebbleFileIcon(name: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
     Image(
         painter = painterResource(pebbleDrawableForName(name)),
         contentDescription = null,

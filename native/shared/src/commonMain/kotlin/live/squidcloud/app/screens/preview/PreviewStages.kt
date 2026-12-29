@@ -15,7 +15,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -51,7 +53,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import live.squidcloud.app.components.LiquidGlassSurface
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.CheckSmallIcon
 import live.squidcloud.app.components.icons.ChevronLeftIcon
@@ -74,6 +75,7 @@ import live.squidcloud.app.screens.V6Color
 import live.squidcloud.app.screens.V6Icon
 import live.squidcloud.app.screens.authText
 import kotlinx.coroutines.delay
+import kotlin.math.abs
 
 private val SPEEDS = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
 
@@ -231,21 +233,19 @@ private fun VideoChrome(
             }) {
                 V6Icon(Rewind10Icon, Color.White, 23.dp)
             }
-            LiquidGlassSurface(
-                modifier = Modifier
+            Box(
+                Modifier
                     .size(78.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(Color.White.copy(alpha = 0.16f))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(percent = 50))
                     .clickable {
                         state.toggle()
                         onInteract()
                     },
-                shape = RoundedCornerShape(percent = 50),
-                intensity = 1.15f,
-                reduced = reduced,
-                elevation = 14.dp
+                contentAlignment = Alignment.Center
             ) {
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    V6Icon(if (state.isPlaying) PauseIcon else PlayIcon, Color.White, 31.dp)
-                }
+                V6Icon(if (state.isPlaying) PauseIcon else PlayIcon, Color.White, 31.dp)
             }
             PreviewGlassButton(description = "Forward 10 seconds", size = 54.dp, onClick = {
                 state.seekTo(state.positionMs + 10_000)
@@ -255,19 +255,18 @@ private fun VideoChrome(
             }
         }
 
-        LiquidGlassSurface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 18.dp),
-            shape = RoundedCornerShape(24.dp),
-            intensity = 1.0f,
-            reduced = reduced,
-            elevation = 18.dp
-        ) {
         Column(
             Modifier
+                .align(Alignment.BottomCenter)
                 .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 18.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xE62A2C27), Color(0xF0141512))
+                    )
+                )
+                .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -320,17 +319,12 @@ private fun VideoChrome(
                     )
                     Spacer(Modifier.width(10.dp))
                 }
-                LiquidGlassSurface(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .clickable { onSpeedMenu() },
-                    shape = RoundedCornerShape(99.dp),
-                    intensity = if (speedMenu) 1.0f else 0.55f,
-                    reduced = reduced,
-                    elevation = 0.dp
-                ) {
                 Row(
-                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(if (speedMenu) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f))
+                        .clickable { onSpeedMenu() }
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     V6Icon(GaugeIcon, Color.White.copy(alpha = 0.8f), 13.dp)
@@ -341,23 +335,20 @@ private fun VideoChrome(
                         color = Color.White
                     )
                 }
-                }
             }
-        }
         }
 
         if (speedMenu) {
-            LiquidGlassSurface(
-                modifier = Modifier
+            Column(
+                Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 20.dp, bottom = 122.dp)
-                    .width(176.dp),
-                shape = RoundedCornerShape(18.dp),
-                intensity = 1.0f,
-                reduced = reduced,
-                elevation = 14.dp
+                    .width(176.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xF21A1B19))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                    .padding(6.dp)
             ) {
-            Column(Modifier.fillMaxWidth().padding(6.dp)) {
                 SPEEDS.forEach { speed ->
                     Row(
                         Modifier
@@ -376,7 +367,6 @@ private fun VideoChrome(
                         if (state.speed == speed) V6Icon(CheckSmallIcon, V6Color.Sage, 14.dp)
                     }
                 }
-            }
             }
         }
     }
@@ -467,16 +457,15 @@ private fun AudioArt(file: FileItem, playing: Boolean, font: FontFamily, reduced
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        LiquidGlassSurface(
-            modifier = Modifier
+        Box(
+            Modifier
                 .size(248.dp)
-                .graphicsLayer { scaleX = if (playing) pulse else 1f; scaleY = if (playing) pulse else 1f },
-            shape = RoundedCornerShape(76.dp),
-            intensity = 1.15f,
-            reduced = reduced,
-            elevation = 24.dp
+                .graphicsLayer { scaleX = if (playing) pulse else 1f; scaleY = if (playing) pulse else 1f }
+                .clip(RoundedCornerShape(76.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF34382F), Color(0xFF171814))))
+                .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(76.dp)),
+            contentAlignment = Alignment.Center
         ) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(
                 Modifier
                     .size(196.dp)
@@ -499,7 +488,6 @@ private fun AudioArt(file: FileItem, playing: Boolean, font: FontFamily, reduced
                 contentAlignment = Alignment.Center
             ) {
                 PebbleFileIcon(file.name, 44.dp)
-            }
             }
         }
         Spacer(Modifier.height(26.dp))
@@ -530,13 +518,25 @@ internal fun PdfStage(
     fullscreen: Boolean = false
 ) {
     var page by remember(path) { mutableIntStateOf(0) }
-    var scale by remember(path) { mutableFloatStateOf(2f) }
+    var zoom by remember(path) { mutableFloatStateOf(1f) }
+    var offset by remember(path) { mutableStateOf(Offset.Zero) }
+    var viewport by remember { mutableStateOf(androidx.compose.ui.geometry.Size.Zero) }
     var rotation by remember(path) { mutableIntStateOf(0) }
     var retry by remember(path) { mutableIntStateOf(0) }
     val state = remember(path) { PdfPageState() }
 
+    fun clamp() {
+        val maxX = (viewport.width * (zoom - 1f)) / 2f
+        val maxY = (viewport.height * (zoom - 1f)) / 2f
+        offset = Offset(offset.x.coerceIn(-maxX, maxX), offset.y.coerceIn(-maxY, maxY))
+    }
+
     LaunchedEffect(state.pageCount) {
         if (state.pageCount > 0) page = page.coerceIn(0, state.pageCount - 1)
+    }
+    LaunchedEffect(page) {
+        zoom = 1f
+        offset = Offset.Zero
     }
 
     Box(Modifier.fillMaxSize().background(Color(0xFF0B0C0A))) {
@@ -544,25 +544,48 @@ internal fun PdfStage(
             Modifier
                 .fillMaxSize()
                 .padding(top = if (fullscreen) 22.dp else 76.dp, bottom = if (fullscreen) 92.dp else 98.dp)
-                .pointerInput(state.pageCount) {
-                    if (state.pageCount <= 1) return@pointerInput
+                .onSizeChanged { viewport = androidx.compose.ui.geometry.Size(it.width.toFloat(), it.height.toFloat()) }
+                .pointerInput(state.pageCount, zoom) {
                     var total = 0f
-                    detectHorizontalDragGestures(
-                        onDragStart = { total = 0f },
-                        onDragEnd = {
-                            if (total > 70f) page = (page - 1).coerceAtLeast(0)
-                            else if (total < -70f) page = (page + 1).coerceAtMost(state.pageCount - 1)
-                        },
-                        onHorizontalDrag = { change, drag ->
-                            change.consume()
-                            total += drag
+                    awaitEachGesture {
+                        var pinched = false
+                        do {
+                            val event = awaitPointerEvent()
+                            if (event.changes.size > 1) {
+                                pinched = true
+                                val next = (zoom * event.calculateZoom()).coerceIn(1f, 4f)
+                                if (next != zoom) {
+                                    zoom = next
+                                    offset += event.calculatePan()
+                                    clamp()
+                                } else if (zoom > 1.01f) {
+                                    offset += event.calculatePan()
+                                    clamp()
+                                }
+                                event.changes.forEach { it.consume() }
+                            } else if (zoom > 1.01f) {
+                                offset += event.calculatePan()
+                                clamp()
+                                event.changes.forEach { it.consume() }
+                            } else if (event.changes.any { it.pressed }) {
+                                total += event.calculatePan().x
+                            }
+                        } while (event.changes.any { it.pressed })
+                        if (!pinched && zoom <= 1.01f && state.pageCount > 1 && abs(total) > 70f) {
+                            if (total > 0f) page = (page - 1).coerceAtLeast(0)
+                            else page = (page + 1).coerceAtMost(state.pageCount - 1)
                         }
-                    )
+                    }
                 }
                 .pointerInput(Unit) {
                     detectTapGestures(
                         onDoubleTap = {
-                            scale = if (scale > 2.01f) 2f else 3f
+                            if (zoom > 1.01f) {
+                                zoom = 1f
+                                offset = Offset.Zero
+                            } else {
+                                zoom = 2.5f
+                            }
                         }
                     )
                 },
@@ -571,11 +594,18 @@ internal fun PdfStage(
             PlatformPdfPage(
                 path = path,
                 pageIndex = page,
-                scale = scale,
+                scale = 2f,
                 rotation = rotation,
                 retry = retry,
                 state = state,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        scaleX = zoom
+                        scaleY = zoom
+                        translationX = offset.x
+                        translationY = offset.y
+                    }
             )
             if (state.loading) {
                 SpokeSpinner(color = Color.White.copy(alpha = 0.85f), reduced = reduced, size = 30.dp)
@@ -591,17 +621,14 @@ internal fun PdfStage(
             }
         }
 
-        LiquidGlassSurface(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 22.dp),
-            shape = RoundedCornerShape(99.dp),
-            intensity = 1.0f,
-            reduced = reduced,
-            elevation = 16.dp
-        ) {
         Row(
-            Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
+            Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = 22.dp)
+                .clip(RoundedCornerShape(99.dp))
+                .background(Color(0xF2141513))
+                .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(99.dp))
+                .padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PdfToolButton(
@@ -623,11 +650,14 @@ internal fun PdfStage(
             Box(Modifier.width(0.5.dp).height(20.dp).background(Color.White.copy(alpha = 0.14f)))
             PdfToolButton(
                 description = "Zoom out",
-                enabled = scale > 1f,
-                onClick = { scale = (scale - 0.25f).coerceAtLeast(1f) }
+                enabled = zoom > 1f,
+                onClick = {
+                    zoom = (zoom - 0.25f).coerceAtLeast(1f)
+                    clamp()
+                }
             ) { V6Icon(ZoomOutIcon, Color.White, 16.dp) }
             Text(
-                "${((scale / 2f) * 100).toInt()}%",
+                "${(zoom * 100).toInt()}%",
                 style = authText(font, 10).copy(fontFamily = FontFamily.Monospace),
                 color = Color.White.copy(alpha = 0.6f),
                 modifier = Modifier.width(38.dp),
@@ -635,13 +665,15 @@ internal fun PdfStage(
             )
             PdfToolButton(
                 description = "Zoom in",
-                enabled = scale < 4f,
-                onClick = { scale = (scale + 0.25f).coerceAtMost(4f) }
+                enabled = zoom < 4f,
+                onClick = {
+                    zoom = (zoom + 0.25f).coerceAtMost(4f)
+                    clamp()
+                }
             ) { V6Icon(ZoomInIcon, Color.White, 16.dp) }
             PdfToolButton(description = "Rotate page", enabled = true, onClick = {
                 rotation = (rotation + 90) % 360
             }) { V6Icon(RotateCwIcon, Color.White, 16.dp) }
-        }
         }
     }
 }
@@ -658,7 +690,10 @@ private fun PdfToolButton(
             .size(36.dp)
             .clip(RoundedCornerShape(percent = 50))
             .background(if (enabled) Color.White.copy(alpha = 0.06f) else Color.Transparent)
-            .clickable(enabled = enabled) { onClick() },
+            .clickable(enabled = enabled) {
+                live.squidcloud.app.data.SquidHaptics.tap()
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         Box(Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.3f }) { content() }

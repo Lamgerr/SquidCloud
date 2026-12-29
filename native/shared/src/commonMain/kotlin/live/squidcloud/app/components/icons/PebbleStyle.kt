@@ -8,8 +8,7 @@ import live.squidcloud.app.data.AppPrefs
 
 data class PebblePalette(val key: String, val label: String, val base: Color)
 
-/** The nine Pebble folder colours, shared by the folder art and the optional
- *  file-icon tint. `null` keeps the artwork's own multi-colour finish. */
+/** The nine Pebble folder colours. File artwork always keeps its own finish. */
 object PebbleIconStyle {
     val palettes = listOf(
         PebblePalette("slate", "Pebble Slate", Color(0xFFBCBFC0)),
@@ -38,9 +37,6 @@ object PebbleIconStyle {
 
     val folderColor: String
         get() = current?.key ?: "green"
-
-    val fileTint: Color?
-        get() = current?.base
 
     fun set(next: String) {
         key = next.takeIf { it == "natural" || palettes.any { p -> p.key == it } } ?: "green"

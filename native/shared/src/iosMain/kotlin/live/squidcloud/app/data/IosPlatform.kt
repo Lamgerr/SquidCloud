@@ -449,3 +449,12 @@ actual fun pbkdf2Sha256Platform(
     iterations: Int,
     dkLen: Int
 ): ByteArray = pbkdf2Sha256Kotlin(password, salt, iterations, dkLen)
+
+
+internal actual fun platformAesGcmEncrypt(
+    key: ByteArray, iv: ByteArray, plaintext: ByteArray, aad: ByteArray
+): ByteArray? = null
+
+internal actual fun platformAesGcmDecrypt(
+    key: ByteArray, iv: ByteArray, ciphertextAndTag: ByteArray, aad: ByteArray
+): ByteArray? = null

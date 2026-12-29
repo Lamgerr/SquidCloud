@@ -569,7 +569,10 @@ internal fun V6SheetCta(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(99.dp))
             .background(if (danger) V6Color.Coral else V6Color.Sage)
-            .clickable(interactionSource = interaction, indication = null, enabled = !loading) { onClick() },
+            .clickable(interactionSource = interaction, indication = null, enabled = !loading) {
+                live.squidcloud.app.data.SquidHaptics.tap()
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) {
         if (loading) {
