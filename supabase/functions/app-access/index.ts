@@ -1,5 +1,6 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { safeFetchJson } from "../_shared/ssrf.ts";
 
 // Session-time network gate for native clients. The web edge middleware only
 // protects page loads; the Android/iOS apps talk to Supabase directly, so they
@@ -41,31 +42,11 @@ function clientIp(req: Request): string {
   return "unknown";
 }
 
-async function fetchJson(url: string): Promise<any | null> {
-  const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), 4000);
-  try {
-    const res = await fetch(url, {
-      signal: controller.signal,
-      redirect: "error",
-      headers: { accept: "application/json" },
-    });
-    if (!res.ok) return null;
-    const text = await res.text();
-    if (text.length > 64 * 1024) return null;
-    return JSON.parse(text);
-  } catch {
-    return null;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
 async function ipIntel(ip: string): Promise<{ proxy: boolean; hosting: boolean; country: string | null }> {
   if (!ip || ip === "unknown" || PRIVATE.some((re) => re.test(ip))) {
     return { proxy: false, hosting: false, country: null };
   }
-  const d = await fetchJson(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code,connection,security`);
+  const d = await safeFetchJson<any>(`https://ipwho.is/${encodeURIComponent(ip)}?fields=success,country_code,connection,security`);
   if (!d || d.success === false) return { proxy: false, hosting: false, country: null };
   const org = String(d?.connection?.org ?? d?.connection?.isp ?? "").toLowerCase();
   const asn = String(d?.connection?.asn ?? "").toLowerCase();
