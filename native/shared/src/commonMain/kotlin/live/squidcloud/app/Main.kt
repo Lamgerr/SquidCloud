@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -161,9 +162,12 @@ fun SquidApp(
 ) {
     SquidTheme {
         val scope = rememberCoroutineScope()
-        val viewModel = remember(api) { AppViewModel(api, scope) }
+        val viewModel = remember(api) { AppViewModel(api) }
         val state by viewModel.state.collectAsState()
 
+        DisposableEffect(viewModel) {
+            onDispose { viewModel.close() }
+        }
         LaunchedEffect(Unit) { viewModel.restore() }
 
         // Native device registry: the phone appears in Account settings →

@@ -414,24 +414,31 @@ fun AuthScreen(
     BoxWithConstraints(modifier = modifier.fillMaxSize().background(AuthColor.Phone)) {
         val split = maxWidth >= 840.dp || (maxHeight < 500.dp && maxWidth > maxHeight * 1.4f)
         val short = maxHeight < 500.dp && !split
+        val mfaMode = pendingMfa != null
         val density = LocalDensity.current
         val rootMaxWidth = maxWidth
         val rootMaxHeight = maxHeight
 
         val artHeight by animateDpAsState(
-            targetValue = if (split) maxHeight else (formTopDp?.minus(12.dp) ?: (maxHeight * 0.5f)).coerceAtLeast(0.dp),
+            targetValue = when {
+                mfaMode -> 0.dp
+                split -> maxHeight
+                else -> (formTopDp?.minus(12.dp) ?: (maxHeight * 0.5f)).coerceAtLeast(0.dp)
+            },
             animationSpec = if (reduced) tween(1) else tween(900, easing = VarE),
             label = "art-height"
         )
 
-        // Isometric art, behind everything (panel is transparent over it).
-        AuthArt(
-            stepValue = facingValue(flow, step, key),
-            artHeight = artHeight,
-            split = split,
-            reduced = reduced,
-            modifier = Modifier.fillMaxSize()
-        )
+        // The TOTP challenge is a focused, centered screen: no artwork behind it.
+        if (!mfaMode) {
+            AuthArt(
+                stepValue = facingValue(flow, step, key),
+                artHeight = artHeight,
+                split = split,
+                reduced = reduced,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
 
         // Panel (form + foot), bottom-anchored like the reference.
         // The scroll viewport is exactly the screen; the inner column is
@@ -447,15 +454,18 @@ fun AuthScreen(
                     .fillMaxWidth()
                     .heightIn(min = rootMaxHeight)
                     .padding(
-                        if (split) PaddingValues(start = rootMaxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
-                        else PaddingValues(start = 28.dp, top = 90.dp, end = 28.dp, bottom = 32.dp)
+                        when {
+                            mfaMode -> PaddingValues(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 24.dp)
+                            split -> PaddingValues(start = rootMaxWidth / 2 + 28.dp, end = 28.dp, top = 90.dp, bottom = 32.dp)
+                            else -> PaddingValues(start = 28.dp, top = 90.dp, end = 28.dp, bottom = 32.dp)
+                        }
                     )
                     .imePadding(),
-                // Split panels center the form vertically (justify-content:safe
-                // center + form margin-top:0); portrait bottom-anchors it.
-                verticalArrangement = if (split) androidx.compose.foundation.layout.Arrangement.Center else androidx.compose.foundation.layout.Arrangement.Top
+                // MFA and split layouts are truly centered; the portrait auth
+                // flow stays bottom-anchored like the reference.
+                verticalArrangement = if (mfaMode || split) androidx.compose.foundation.layout.Arrangement.Center else androidx.compose.foundation.layout.Arrangement.Top
             ) {
-            if (!split) Spacer(Modifier.weight(1f))
+            if (!split && !mfaMode) Spacer(Modifier.weight(1f))
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1190,7 +1200,12 @@ private fun OAuthButton(
             imageVector = icon,
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = Modifier.size(24.dp)
+            modifier = Modifier.size(
+                when (provider) {
+                    "github" -> 22.dp
+                    else -> 23.dp
+                }
+            )
         )
     }
 }

@@ -28,6 +28,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -131,6 +132,8 @@ fun DeveloperApiScreen(
 
     var keyName by remember { mutableStateOf("") }
     var mintedSecret by remember { mutableStateOf("") }
+    var keyLimit by remember { mutableIntStateOf(24) }
+    var docQuery by remember { mutableStateOf("") }
 
     fun openPage(next: DevPage) {
         page = next
@@ -145,6 +148,7 @@ fun DeveloperApiScreen(
             launch { openAlpha.animateTo(1f, tween(if (reduced) 1 else 700, easing = CssEase)) }
         }
         if (next == DevPage.Keys) {
+            keyLimit = 24
             scope.launchIfActive {
                 keysLoading = true
                 runSuspendCatching { api.listApiKeys(session) }
@@ -317,24 +321,39 @@ fun DeveloperApiScreen(
                         Text(initial, style = authText(font, 18, bold = true), color = Color.Black)
                     }
                 }
-                Text(
-                    "DEVELOPER PLATFORM",
-                    style = authText(font, 10, bold = true).copy(letterSpacing = 2.2.sp),
-                    color = V6Color.Sage,
-                    modifier = Modifier.padding(top = 22.dp)
-                )
-                Text(
-                    "Ship with\nSquidCloud",
-                    style = authText(font, 38, bold = true).copy(lineHeight = 42.sp),
-                    color = V6Color.Ink,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-                Text(
-                    "Keys, usage and REST endpoints for your own tools.",
-                    style = authText(font, 14),
-                    color = V6Color.Mute,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 20.dp),
+                    verticalAlignment = Alignment.Bottom
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            "Developer API",
+                            style = authText(font, 34, bold = true).copy(lineHeight = 36.sp),
+                            color = V6Color.Ink
+                        )
+                        Text(
+                            "Build against the same encrypted backend as the app.",
+                            style = authText(font, 13),
+                            color = V6Color.Mute,
+                            modifier = Modifier.padding(top = 5.dp)
+                        )
+                    }
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(V6Color.Sage.copy(alpha = 0.12f))
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(V6Color.Sage))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (health.any { !it.online } && health.isNotEmpty()) "Degraded" else "Operational",
+                            style = authText(font, 10, bold = true),
+                            color = V6Color.Sage
+                        )
+                    }
+                }
                 BaseUrlCard(baseUrl, font, reduced) { copy(baseUrl, "Base URL copied") }
                 Row(
                     Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
@@ -534,7 +553,7 @@ fun DeveloperApiScreen(
                             Text("No keys yet.", style = authText(font, 15), color = V6Color.Mute)
                         } else {
                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                keys.forEach { key ->
+                                keys.take(keyLimit).forEach { key ->
                                     val prefix = key.keyPrefix.ifBlank { "sqc_live_" }
                                     V6Row(
                                         icon = KeyRoundIcon,
@@ -557,6 +576,23 @@ fun DeveloperApiScreen(
                                             )
                                         }
                                     )
+                                }
+                                if (keys.size > keyLimit) {
+                                    PressBox(
+                                        onClick = { keyLimit += 24 },
+                                        reduced = reduced,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(46.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(V6Color.Row)
+                                    ) {
+                                        Text(
+                                            "Show more · ${keys.size - keyLimit} remaining",
+                                            style = authText(font, 12, bold = true),
+                                            color = V6Color.Mute
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -682,7 +718,20 @@ fun DeveloperApiScreen(
                             reduced = reduced
                         ) { copy("curl -X POST $baseUrl/upload -F file=@report.pdf", "Copied") }
                         V6SectionLabel("Endpoints", font)
-                        DOC_ENDPOINTS.groupBy { it.group }.forEach { (group, endpoints) ->
+                        V6Field("Filter endpoints", docQuery, { docQuery = it }, font)
+                        val visibleEndpoints = DOC_ENDPOINTS.filter { endpoint ->
+                            docQuery.isBlank() || endpoint.path.contains(docQuery, true) ||
+                                endpoint.description.contains(docQuery, true)
+                        }
+                        if (visibleEndpoints.isEmpty()) {
+                            Text(
+                                "No endpoint matches \"$docQuery\".",
+                                style = authText(font, 13),
+                                color = V6Color.Mute,
+                                modifier = Modifier.padding(top = 12.dp)
+                            )
+                        }
+                        visibleEndpoints.groupBy { it.group }.forEach { (group, endpoints) ->
                             Text(
                                 group.uppercase(),
                                 style = authText(font, 10, bold = true).copy(letterSpacing = 1.8.sp),

@@ -1,6 +1,10 @@
 package live.squidcloud.app.nav
 
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -49,9 +53,19 @@ data class AppUiState(
  * over StateFlow so it needs no lifecycle library in common code.
  */
 class AppViewModel(
-    private val api: SquidApi,
-    private val scope: CoroutineScope
+    private val api: SquidApi
 ) {
+    // Auth/session work must outlive individual screens and sheet animations.
+    // A remembered composition scope throws `The coroutine scope left the
+    // composition` if a late refresh lands after that node is gone.
+    private val crashGuard = CoroutineExceptionHandler { _, e ->
+        println("SquidCloud coroutine: ${e.message ?: e::class.simpleName}")
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate + crashGuard)
+
+    fun close() {
+        scope.cancel()
+    }
     private val _state = MutableStateFlow(AppUiState())
     val state: StateFlow<AppUiState> = _state.asStateFlow()
 

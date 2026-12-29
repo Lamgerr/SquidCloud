@@ -317,6 +317,46 @@ actual fun localThumbnail(uri: String, maxPx: Int): ByteArray? {
     }.getOrNull()
 }
 
+actual suspend fun readUriChunk(uri: String, offset: Long, length: Int): ByteArray? = withContext(Dispatchers.IO) {
+    val ctx = AndroidHost.context ?: return@withContext null
+    runCatching {
+        ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+            var skipped = 0L
+            while (skipped < offset) {
+                val step = input.skip(offset - skipped)
+                if (step <= 0) {
+                    if (input.read() < 0) return@use null
+                    skipped++
+                } else skipped += step
+            }
+            val out = ByteArray(length)
+            var read = 0
+            while (read < length) {
+                val n = input.read(out, read, length - read)
+                if (n < 0) break
+                read += n
+            }
+            if (read == 0) null else out.copyOf(read)
+        }
+    }.getOrNull()
+}
+
+actual suspend fun sha256Uri(uri: String): String? = withContext(Dispatchers.IO) {
+    val ctx = AndroidHost.context ?: return@withContext null
+    runCatching {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+            val buffer = ByteArray(64 * 1024)
+            while (true) {
+                val n = input.read(buffer)
+                if (n < 0) break
+                digest.update(buffer, 0, n)
+            }
+        } ?: return@runCatching null
+        digest.digest().joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+    }.getOrNull()
+}
+
 actual fun localMediaFiles(): List<SharedFileInfo> {
     val ctx = AndroidHost.context ?: return emptyList()
     val result = mutableListOf<SharedFileInfo>()
@@ -536,7 +576,7 @@ actual suspend fun authenticateBiometric(): Boolean {
 }
 
 actual fun platformUserAgent(): String =
-    "SquidCloud/12.0.0 (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MODEL})"
+    "SquidCloud/12.0.0-alpha.2 (Android ${android.os.Build.VERSION.RELEASE}; ${android.os.Build.MODEL})"
 
 actual fun deviceInfo(): DeviceInfo {
     val ctx = AndroidHost.context

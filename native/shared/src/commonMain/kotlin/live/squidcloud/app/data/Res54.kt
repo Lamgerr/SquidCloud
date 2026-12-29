@@ -3,11 +3,16 @@ package live.squidcloud.app.data
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
+import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.put
 
 /**
  * Client-side reader for the web's RES54 pipeline (`src/lib/res54.ts`).
@@ -97,6 +102,342 @@ internal object Res54 {
         onProgress(1f)
         return merge(output)
     }
+
+    /** Same v4 writer as `src/lib/e2e-v4-upload.ts` + `uploadFileWithRes54`. */
+    suspend fun uploadBytes(
+        config: SquidConfig,
+        session: AuthSession,
+        name: String,
+        mime: String,
+        bytes: ByteArray,
+        parentFolder: String?,
+        workspaceId: String?,
+        onProgress: (Int) -> Unit
+    ): FileItem {
+        if (bytes.isEmpty()) throw SquidApiException("File is empty")
+        return upload(
+            config, session, name, mime, bytes.size.toLong(), parentFolder, workspaceId, onProgress,
+            read = { offset, length ->
+                val start = offset.toInt().coerceIn(0, bytes.size)
+                val end = (start + length).coerceAtMost(bytes.size)
+                if (end <= start) null else bytes.copyOfRange(start, end)
+            },
+            sha256 = { sha256Hex(bytes) }
+        )
+    }
+
+    suspend fun uploadUri(
+        config: SquidConfig,
+        session: AuthSession,
+        name: String,
+        mime: String,
+        sizeBytes: Long,
+        uri: String,
+        parentFolder: String?,
+        workspaceId: String?,
+        onProgress: (Int) -> Unit
+    ): FileItem {
+        if (sizeBytes <= 0) throw SquidApiException("File is empty")
+        return upload(
+            config, session, name, mime, sizeBytes, parentFolder, workspaceId, onProgress,
+            read = { offset, length -> readUriChunk(uri, offset, length) },
+            sha256 = { if (sizeBytes <= 64L * 1024 * 1024) sha256Uri(uri) else null }
+        )
+    }
+
+    private suspend fun upload(
+        config: SquidConfig,
+        session: AuthSession,
+        name: String,
+        mime: String,
+        originalSize: Long,
+        parentFolder: String?,
+        workspaceId: String?,
+        onProgress: (Int) -> Unit,
+        read: suspend (offset: Long, length: Int) -> ByteArray?,
+        sha256: suspend () -> String?
+    ): FileItem {
+        if (originalSize <= 0) throw SquidApiException("File is empty")
+        if (originalSize > MAX_UPLOAD_BYTES) {
+            throw SquidApiException("Files over ${MAX_UPLOAD_BYTES / (1024 * 1024)} MB need the web uploader")
+        }
+        val master = VaultSession.masterCopy()
+            ?: throw SquidApiException("Unlock your vault before uploading")
+        val fileId = uuidV4()
+        val salt = randomBytes(32)
+        val saltB64 = base64Encode(salt)
+        val plainChunk = 1024 * 1024
+        val totalChunks = ((originalSize + plainChunk - 1) / plainChunk).toInt()
+        if (totalChunks <= 0) throw SquidApiException("File is empty")
+        val fileKey = hkdfSha256(
+            master, salt,
+            "squidcloud/e2e-v4/file|${session.userId}|$fileId".encodeToByteArray(), 32
+        )
+        master.fill(0)
+        val header = ByteArray(43).also {
+            it[0] = 0x52; it[1] = 0x45; it[2] = 0x05
+            salt.copyInto(it, 3)
+            putU32le(it, 35, plainChunk)
+            putU32le(it, 39, totalChunks)
+        }
+        val sealedSize = 43L + originalSize + totalChunks.toLong() * 28L
+        val safeMime = mime.ifBlank { mimeTypeForName(name) }
+        val sha = runCatching { sha256() }.getOrNull()
+        val magicBytes = runCatching { read(0, 16) }.getOrNull()
+            ?.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+        onProgress(1)
+        val screening = screenUpload(config, session, name, originalSize, safeMime, magicBytes, sha)
+        onProgress(4)
+        val paths = (0 until totalChunks).map { index ->
+            val chunkId = "res54_${nowEpochMs().toString(36)}_${randomBytes(5).joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }}_$index"
+            if (workspaceId.isNullOrBlank()) "${session.userId}/$chunkId.bin"
+            else "${session.userId}/$workspaceId/$chunkId.bin"
+        }
+        val signed = signUploadUrls(config, session, paths, sealedSize, screening)
+        val byIndex = signed.associateBy { it.index }
+        if (byIndex.size != totalChunks) throw SquidApiException("Storage did not sign every upload chunk")
+
+        try {
+            for (index in 0 until totalChunks) {
+                val start = index.toLong() * plainChunk
+                val plainLen = minOf(plainChunk.toLong(), originalSize - start).toInt()
+                val plain = read(start, plainLen)
+                    ?: throw SquidApiException("Could not read $name")
+                if (plain.size != plainLen) throw SquidApiException("Could not read $name")
+                val aad = "e2e-v4|${session.userId}|$fileId|$saltB64|1|$index|$totalChunks".encodeToByteArray()
+                val iv = randomBytes(12)
+                val cipher = AesGcm.encrypt(fileKey, iv, plain, aad)
+                val frame = ByteArray(12 + cipher.size)
+                iv.copyInto(frame, 0)
+                cipher.copyInto(frame, 12)
+                val payload = if (index == 0) {
+                    ByteArray(header.size + frame.size).also {
+                        header.copyInto(it, 0)
+                        frame.copyInto(it, header.size)
+                    }
+                } else frame
+                val url = byIndex[index]?.uploadUrl
+                    ?: throw SquidApiException("Missing upload URL for chunk $index")
+                putChunk(url, payload, index)
+                onProgress(5 + ((index + 1) * 85 / totalChunks))
+            }
+        } finally {
+            fileKey.fill(0)
+        }
+
+        onProgress(92)
+        val metadata = buildJsonObject {
+            put("fileName", name)
+            put("fileType", safeMime)
+            put("fileSize", originalSize)
+            put("created", nowIsoUtc())
+            put("previewAvailable", true)
+            put("encryptionKey", V4_LABEL)
+            put("chunks", buildJsonArray {
+                for (index in 0 until totalChunks) {
+                    val info = byIndex[index] ?: continue
+                    add(buildJsonObject {
+                        put("index", index)
+                        put("path", info.path)
+                        put("repo", "b2")
+                        put("clusterId", info.clusterId)
+                        put("bucket", info.bucket)
+                    })
+                }
+            })
+            put("v4", buildJsonObject {
+                put("fileId", fileId)
+                put("saltB64", saltB64)
+                put("userId", session.userId)
+                put("originalSize", originalSize)
+                put("originalName", name)
+                put("originalType", safeMime)
+                put("version", 4)
+                put("chunkSize", plainChunk)
+                put("totalChunks", totalChunks)
+            })
+        }.toString()
+
+        val row = buildJsonObject {
+            put("name", name)
+            put("type", safeMime)
+            put("size", originalSize)
+            put("storage_path", "res54_distributed")
+            put("user_id", session.userId)
+            put("encrypted", true)
+            put("shared", false)
+            put("encryption_key", V4_LABEL)
+            put("swk_manifest_hash", screening.manifestHash)
+            put("swk_decision", screening.decision)
+            put("swk_scanned_at", nowIsoUtc())
+            put("tags", buildJsonArray { add(JsonPrimitive(metadata)) })
+            put("processor", "res54")
+            if (!workspaceId.isNullOrBlank()) put("workspace_id", workspaceId)
+            if (parentFolder.isNullOrBlank()) put("parent_folder", JsonNull) else put("parent_folder", parentFolder)
+        }.toString()
+        val created = http(
+            config, session,
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/rest/v1/files",
+                jsonHeaders(config, session) + ("Prefer" to "return=representation"),
+                row
+            )
+        )
+        val fileObj = json.parseToJsonElement(created.body).jsonArray.firstOrNull()?.jsonObject
+            ?: throw SquidApiException("File uploaded but its record could not be created")
+        onProgress(100)
+        return FileItem(
+            id = fileObj.str("id"),
+            name = fileObj.str("name").ifBlank { name },
+            type = fileObj.str("type").ifBlank { safeMime },
+            sizeBytes = fileObj.prim("size")?.contentOrNull?.toLongOrNull() ?: originalSize,
+            createdAt = fileObj.str("created_at"),
+            parentFolder = parentFolder?.takeIf { it.isNotBlank() },
+            encrypted = true,
+            isFolder = false
+        )
+    }
+
+    private data class SignedChunk(
+        val index: Int,
+        val path: String,
+        val uploadUrl: String,
+        val clusterId: String,
+        val bucket: String
+    )
+
+    private data class Screening(val token: String, val manifestHash: String, val decision: String)
+
+    private suspend fun screenUpload(
+        config: SquidConfig,
+        session: AuthSession,
+        name: String,
+        size: Long,
+        mime: String,
+        magicHex: String?,
+        sha: String?
+    ): Screening {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val slim = buildJsonObject {
+            put("v", "swk_manifest_v1")
+            put("n", name.take(255).lowercase())
+            put("s", size)
+            put("mt", mime.lowercase())
+            put("e", ext)
+            put("mg", magicHex?.lowercase().orEmpty())
+            put("h", sha?.lowercase().orEmpty())
+        }
+        val manifestHash = sha256Hex(slim.toString())
+        val manifest = buildJsonObject {
+            put("manifest_version", "swk_manifest_v1")
+            put("filename", name.take(255))
+            put("size_bytes", size)
+            put("declared_mime", mime)
+            put("extension", ext)
+            if (magicHex != null) put("magic_bytes", magicHex) else put("magic_bytes", JsonNull)
+            put("sniffed_mime", JsonNull)
+            put("width", JsonNull)
+            put("height", JsonNull)
+            put("duration_sec", JsonNull)
+            put("codec", JsonNull)
+            put("exif_software", JsonNull)
+            put("id3_artist", JsonNull)
+            put("id3_title", JsonNull)
+            if (sha != null) put("sha256_plaintext", sha) else put("sha256_plaintext", JsonNull)
+            put("phash", JsonNull)
+            put("audio_fingerprint", JsonNull)
+            put("archive_entries", JsonNull)
+            put("doc_author", JsonNull)
+            put("doc_producer", JsonNull)
+            put("macro_enabled", JsonNull)
+        }
+        val body = buildJsonObject {
+            put("action", "scan")
+            put("manifest", manifest)
+        }.toString()
+        val res = http(
+            config, session,
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/kza-swk",
+                jsonHeaders(config, session), body
+            )
+        )
+        val root = json.parseToJsonElement(res.body).jsonObject
+        val token = root.str("token")
+        val decision = root.str("decision")
+        if (token.isBlank() || decision == "reject") {
+            val reasons = (root["reasons"] as? JsonArray).orEmpty().mapNotNull {
+                (it as? JsonObject)?.str("message")?.takeIf { m -> m.isNotBlank() }
+            }
+            throw SquidApiException(reasons.firstOrNull() ?: "S-Hawk blocked this upload")
+        }
+        return Screening(token, manifestHash, decision.ifBlank { "allow" })
+    }
+
+    private suspend fun signUploadUrls(
+        config: SquidConfig,
+        session: AuthSession,
+        paths: List<String>,
+        totalSize: Long,
+        screening: Screening
+    ): List<SignedChunk> {
+        val body = buildJsonObject {
+            put("action", "get-upload-urls")
+            put("userId", session.userId)
+            put("totalSize", totalSize)
+            put("swkToken", screening.token)
+            put("swkManifestHash", screening.manifestHash)
+            put("chunks", buildJsonArray {
+                paths.forEachIndexed { index, path ->
+                    add(buildJsonObject { put("path", path); put("index", index) })
+                }
+            })
+        }.toString()
+        val res = http(
+            config, session,
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/squidcloud-cluster",
+                jsonHeaders(config, session), body
+            )
+        )
+        val urls = json.parseToJsonElement(res.body).jsonObject["urls"] as? JsonArray
+            ?: throw SquidApiException("Storage did not return upload URLs")
+        return urls.mapNotNull { el ->
+            val o = el as? JsonObject ?: return@mapNotNull null
+            val index = o.prim("index")?.contentOrNull?.toIntOrNull() ?: return@mapNotNull null
+            val url = o.str("uploadUrl").ifBlank { o.str("upload_url") }
+            if (url.isBlank()) return@mapNotNull null
+            SignedChunk(
+                index = index,
+                path = o.str("path").ifBlank { paths.getOrNull(index).orEmpty() },
+                uploadUrl = url,
+                clusterId = o.str("clusterId").ifBlank { o.str("cluster_id") },
+                bucket = o.str("bucket")
+            )
+        }.sortedBy { it.index }
+    }
+
+    private suspend fun putChunk(url: String, payload: ByteArray, index: Int) {
+        var last: SquidApiException? = null
+        repeat(3) { attempt ->
+            val res = HttpTransport.execute(
+                HttpRequest("PUT", url, mapOf("Content-Type" to "application/octet-stream"), bodyBytes = payload)
+            )
+            if (res.statusCode in 200..299) return
+            last = SquidApiException("Upload chunk $index failed (${res.statusCode})", res.statusCode)
+            if (attempt < 2) kotlinx.coroutines.delay(400L * (attempt + 1))
+        }
+        throw last ?: SquidApiException("Upload chunk $index failed")
+    }
+
+    private fun putU32le(bytes: ByteArray, offset: Int, value: Int) {
+        bytes[offset] = (value and 0xFF).toByte()
+        bytes[offset + 1] = ((value ushr 8) and 0xFF).toByte()
+        bytes[offset + 2] = ((value ushr 16) and 0xFF).toByte()
+        bytes[offset + 3] = ((value ushr 24) and 0xFF).toByte()
+    }
+
+    private const val MAX_UPLOAD_BYTES = 150L * 1024 * 1024
 
     private suspend fun resolveKey(
         config: SquidConfig,

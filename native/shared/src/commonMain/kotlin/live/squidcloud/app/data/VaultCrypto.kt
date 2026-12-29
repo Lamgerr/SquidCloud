@@ -18,7 +18,7 @@ package live.squidcloud.app.data
  * Vectors: FIPS-197 AES-256 key 000102…1f / pt 00112233…ff →
  * 8ea2b7ca516745bfeafc49904b496089. GCM zero case (128-bit): zero key/IV,
  * 16 zero plaintext bytes → cea7403d4d606b6e074ec5d3baf39d18 +
- * tag d0d4c4d79face6b8e0a292cba1a28a5e.
+ * tag d0d1c8a799996bf0265b98b5d48ab919.
  */
 internal object AesGcm {
     private fun gfMul(a: Int, b: Int): Int {
@@ -59,18 +59,19 @@ internal object AesGcm {
             for (j in 0 until 4) w[i][j] = key[4 * i + j].toInt() and 0xFF
         }
         var rcon = 1
+        fun S(value: Int): Int = sbox[value and 0xFF].toInt() and 0xFF
         for (i in nk until w.size) {
             var t = w[i - 1].copyOf()
             if (i % nk == 0) {
                 t = intArrayOf(
-                    sbox[t[1]].toInt() xor rcon,
-                    sbox[t[2]].toInt(),
-                    sbox[t[3]].toInt(),
-                    sbox[t[0]].toInt()
+                    S(t[1]) xor rcon,
+                    S(t[2]),
+                    S(t[3]),
+                    S(t[0])
                 )
                 rcon = gfMul(rcon, 2)
             } else if (nk > 6 && i % nk == 4) {
-                t = IntArray(4) { sbox[t[it]].toInt() }
+                t = IntArray(4) { S(t[it]) }
             }
             w[i] = IntArray(4) { w[i - nk][it] xor t[it] }
         }

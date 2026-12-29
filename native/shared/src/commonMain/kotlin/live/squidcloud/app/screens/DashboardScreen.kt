@@ -1,10 +1,6 @@
 package live.squidcloud.app.screens
 
 import live.squidcloud.app.screens.preview.PreviewModal
-import androidx.compose.animation.Crossfade
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -49,7 +45,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -68,7 +63,6 @@ import live.squidcloud.app.components.icons.ChevronRightIcon
 import live.squidcloud.app.components.icons.CircleCheckIcon
 import live.squidcloud.app.components.icons.DownloadIcon
 import live.squidcloud.app.components.icons.EyeIcon
-import live.squidcloud.app.components.icons.FolderIcon
 import live.squidcloud.app.components.icons.FolderInputIcon
 import live.squidcloud.app.components.icons.FolderPlusIcon
 import live.squidcloud.app.components.icons.HouseFillIcon
@@ -121,6 +115,8 @@ import live.squidcloud.app.data.shareText
 
 private enum class DashTab { Files, Shared, Requests, Trash }
 
+private const val PAGE_SIZE = 60
+
 private enum class SortOrder(val label: String) {
     Newest("Newest first"),
     Oldest("Oldest first"),
@@ -161,6 +157,9 @@ fun DashboardScreen(
     var selected by remember { mutableStateOf<Set<String>>(emptySet()) }
     var files by remember { mutableStateOf<List<FileItem>>(emptyList()) }
     var folders by remember { mutableStateOf<List<FolderItem>>(emptyList()) }
+    var filesHasMore by remember { mutableStateOf(false) }
+    var filesLoadingMore by remember { mutableStateOf(false) }
+    var filesOffset by remember { mutableStateOf(0) }
     var loading by remember { mutableStateOf(true) }
     var reloadTick by remember { mutableStateOf(0) }
     var storageBytes by remember { mutableStateOf(0L) }
@@ -179,7 +178,6 @@ fun DashboardScreen(
     var previewTarget by remember { mutableStateOf<FileItem?>(null) }
     var showUploadDone by remember { mutableStateOf(false) }
     var seenCompletion by remember { mutableStateOf(UploadManager.completedTick) }
-    var dockVisible by remember { mutableStateOf(true) }
     val scrollState = rememberScrollState()
 
     var folderNameInput by remember { mutableStateOf("") }
@@ -188,6 +186,38 @@ fun DashboardScreen(
     var workspaceNameInput by remember { mutableStateOf("") }
 
     val vaultUnlocked = if (vaultTick >= 0) VaultSession.isUnlocked else false
+
+    fun unlockVaultSheet(afterUnlock: () -> Unit = {}) {
+        vaultPwInput = ""
+        sheet.open(
+            V6SheetSpec(
+                title = "Unlock vault",
+                okText = "Unlock",
+                check = {
+                    when {
+                        vaultPwInput.isBlank() -> "Enter your password"
+                        vaultPwInput.length < 8 -> "Use at least 8 characters"
+                        else -> null
+                    }
+                },
+                apply = {
+                    val meta = api.getVaultMeta(session)
+                    if (meta == null) {
+                        api.createVault(session, vaultPwInput)
+                        vaultTick++
+                        toast.show("Vault created and unlocked")
+                    } else {
+                        val ok = api.unlockVaultWithPassword(session, vaultPwInput)
+                        if (!ok) throw SquidApiException("Incorrect vault password")
+                        vaultTick++
+                        toast.show("Vault unlocked")
+                    }
+                    afterUnlock()
+                },
+                content = { V6Field("Vault password", vaultPwInput, { vaultPwInput = it }, font, password = true) }
+            )
+        )
+    }
 
     LaunchedEffect(session) {
         runSuspendCatching { api.listWorkspaces(session) }
@@ -201,8 +231,16 @@ fun DashboardScreen(
     }
 
     LaunchedEffect(sharedQueue) {
-        if (sharedQueue.isNotEmpty()) {
-            val queued = sharedQueue
+        val queued = sharedQueue
+        if (queued.isNotEmpty()) {
+            if (!VaultSession.isUnlocked) {
+                unlockVaultSheet {
+                    UploadManager.enqueue(api, session, activeWorkspaceId, folderPath.ifBlank { null }, queued)
+                    sharedQueue = emptyList()
+                    toast.show("Uploading ${queued.size} shared file${if (queued.size == 1) "" else "s"}")
+                }
+                return@LaunchedEffect
+            }
             UploadManager.enqueue(api, session, activeWorkspaceId, folderPath.ifBlank { null }, queued)
             sharedQueue = emptyList()
             toast.show("Uploading ${queued.size} shared file${if (queued.size == 1) "" else "s"}")
@@ -227,17 +265,6 @@ fun DashboardScreen(
 
     LaunchedEffect(tab) {
         scrollState.scrollTo(0)
-        dockVisible = true
-    }
-
-    LaunchedEffect(scrollState) {
-        var last = 0
-        snapshotFlow { scrollState.value }.collect { y ->
-            if (y <= 8) dockVisible = true
-            else if (y > last + 8) dockVisible = false
-            else if (y < last - 8) dockVisible = true
-            last = y
-        }
     }
 
 
@@ -245,15 +272,26 @@ fun DashboardScreen(
         when (tab) {
             DashTab.Files -> {
                 loading = true
-                try {
-                    folders = api.listFolders(session, folderPath.ifBlank { null }, activeWorkspaceId)
-                    files = api.listFiles(session, folderPath.ifBlank { null }, activeWorkspaceId)
-                    runSuspendCatching { api.listShares(session) }.onSuccess { shares = it }
-                    runSuspendCatching { api.getStorageUsage(session) }.onSuccess { storageBytes = it.first }
-                } catch (e: Exception) {
-                    toast.show(e.message ?: "Failed to load files")
-                }
+                files = emptyList()
+                folders = emptyList()
+                filesOffset = 0
+                filesHasMore = false
+                // First paint is one small page. Shares/storage load afterwards
+                // so a slow aggregate query cannot hold the file list hostage.
+                runSuspendCatching {
+                    api.listFolders(session, folderPath.ifBlank { null }, activeWorkspaceId)
+                }.onSuccess { folders = it }
+                    .onFailure { toast.show(it.message ?: "Failed to load folders") }
+                runSuspendCatching {
+                    api.listFilesPage(session, folderPath.ifBlank { null }, activeWorkspaceId, PAGE_SIZE + 1, 0)
+                }.onSuccess { page ->
+                    files = page.take(PAGE_SIZE)
+                    filesHasMore = page.size > PAGE_SIZE
+                    filesOffset = files.size
+                }.onFailure { toast.show(it.message ?: "Failed to load files") }
                 loading = false
+                runSuspendCatching { api.listShares(session) }.onSuccess { shares = it }
+                runSuspendCatching { api.getStorageUsage(session) }.onSuccess { storageBytes = it.first }
             }
             DashTab.Shared -> {
                 sharesLoading = true
@@ -335,12 +373,37 @@ fun DashboardScreen(
         selected = emptySet()
     }
 
+    fun loadMoreFiles() {
+        if (filesLoadingMore || !filesHasMore) return
+        filesLoadingMore = true
+        scope.launchIfActive {
+            runSuspendCatching {
+                api.listFilesPage(
+                    session,
+                    folderPath.ifBlank { null },
+                    activeWorkspaceId,
+                    PAGE_SIZE + 1,
+                    filesOffset
+                )
+            }.onSuccess { page ->
+                files = files + page.take(PAGE_SIZE)
+                filesOffset += page.take(PAGE_SIZE).size
+                filesHasMore = page.size > PAGE_SIZE
+            }.onFailure { toast.show(it.message ?: "Could not load more files") }
+            filesLoadingMore = false
+        }
+    }
+
     fun toggleSelect(id: String) {
         selected = if (id in selected) selected - id else selected + id
     }
 
     fun startUpload() {
         sheet.close()
+        if (!VaultSession.isUnlocked) {
+            unlockVaultSheet { startUpload() }
+            return
+        }
         DocumentPicker.launch { picked ->
             if (picked.isNotEmpty()) {
                 UploadManager.enqueue(
@@ -553,38 +616,6 @@ fun DashboardScreen(
         )
     }
 
-    fun unlockVaultSheet(afterUnlock: () -> Unit = {}) {
-        vaultPwInput = ""
-        sheet.open(
-            V6SheetSpec(
-                title = "Unlock vault",
-                okText = "Unlock",
-                check = {
-                    when {
-                        vaultPwInput.isBlank() -> "Enter your password"
-                        vaultPwInput.length < 8 -> "Use at least 8 characters"
-                        else -> null
-                    }
-                },
-                apply = {
-                    val meta = api.getVaultMeta(session)
-                    if (meta == null) {
-                        api.createVault(session, vaultPwInput)
-                        vaultTick++
-                        toast.show("Vault created and unlocked")
-                    } else {
-                        val ok = api.unlockVaultWithPassword(session, vaultPwInput)
-                        if (!ok) throw SquidApiException("Incorrect vault password")
-                        vaultTick++
-                        toast.show("Vault unlocked")
-                    }
-                    afterUnlock()
-                },
-                content = { V6Field("Vault password", vaultPwInput, { vaultPwInput = it }, font, password = true) }
-            )
-        )
-    }
-
     fun toggleVault() {
         if (VaultSession.isUnlocked) {
             VaultSession.lock()
@@ -670,11 +701,11 @@ fun DashboardScreen(
                     content = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OptionRow(
-                                icon = FolderIcon,
+                                icon = PebbleFolderIcon,
                                 title = "My files",
                                 font = font,
                                 reduced = reduced,
-                                badgeColor = V6Color.Sage
+                                untinted = true
                             ) {
                                 sheet.close()
                                 scope.launchIfActive {
@@ -685,11 +716,11 @@ fun DashboardScreen(
                             }
                             allFolders.forEach { folder ->
                                 OptionRow(
-                                    icon = FolderIcon,
+                                    icon = PebbleFolderIcon,
                                     title = folder.name,
                                     font = font,
                                     reduced = reduced,
-                                    badgeColor = V6Color.Sage
+                                    untinted = true
                                 ) {
                                     sheet.close()
                                     scope.launchIfActive {
@@ -1104,7 +1135,7 @@ fun DashboardScreen(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = rootMaxHeight)
-                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 100.dp)
+                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 48.dp)
                         .imePadding()
                 ) {
                     Column(Modifier.fillMaxWidth().widthIn(max = 560.dp).align(Alignment.TopCenter)) {
@@ -1158,7 +1189,35 @@ fun DashboardScreen(
                                 )
                             }
                         }
-                        Spacer(Modifier.height(36.dp))
+                        Spacer(Modifier.height(18.dp))
+                        DashboardTabBar(
+                            tab = tab,
+                            font = font,
+                            reduced = reduced,
+                            onFiles = {
+                                tab = DashTab.Files
+                                selected = emptySet()
+                                findMode = false
+                                scope.launchIfActive { scrollState.animateScrollTo(0) }
+                            },
+                            onShared = {
+                                tab = DashTab.Shared
+                                selected = emptySet()
+                                findMode = false
+                            },
+                            onRequests = {
+                                tab = DashTab.Requests
+                                selected = emptySet()
+                                findMode = false
+                            },
+                            onTrash = {
+                                tab = DashTab.Trash
+                                selected = emptySet()
+                                findMode = false
+                            },
+                            onAdd = { addSheet() }
+                        )
+                        Spacer(Modifier.height(24.dp))
 
                         when (tab) {
                             DashTab.Files -> {
@@ -1304,12 +1363,23 @@ fun DashboardScreen(
                                 }
 
                                 if (UploadManager.tasks.isNotEmpty()) {
+                                    val activeTasks = UploadManager.tasks.filter {
+                                        it.state == UploadState.Queued || it.state == UploadState.Running
+                                    }
                                     Column(
                                         Modifier.fillMaxWidth().padding(bottom = 16.dp),
                                         verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        UploadManager.tasks.forEach { task ->
+                                        activeTasks.take(4).forEach { task ->
                                             UploadCard(task, font)
+                                        }
+                                        val hidden = activeTasks.size - 4
+                                        if (hidden > 0) {
+                                            Text(
+                                                "+$hidden more queued · the queue works in the background",
+                                                style = authText(font, 11),
+                                                color = V6Color.Mute
+                                            )
                                         }
                                     }
                                 }
@@ -1318,10 +1388,11 @@ fun DashboardScreen(
                                     Text("Loading vault index…", style = authText(font, 13), color = V6Color.Mute)
                                 } else if (visibleFolders.isEmpty() && visibleFiles.isEmpty()) {
                                     DashEmpty(
-                                        icon = FolderIcon,
+                                        icon = PebbleFolderIcon,
                                         text = if (q.isNotBlank()) "No matches"
                                         else "This folder is empty. Tap the + button to add files.",
-                                        font = font
+                                        font = font,
+                                        untinted = true
                                     )
                                 } else {
                                     if (visibleFolders.isNotEmpty()) {
@@ -1368,6 +1439,24 @@ fun DashboardScreen(
                                                     onMore = { openItemSheet(file) },
                                                     onToggle = { toggleSelect(file.id) }
                                                 )
+                                            }
+                                            if (filesHasMore && q.isBlank() && selected.isEmpty()) {
+                                                PressBox(
+                                                    onClick = { loadMoreFiles() },
+                                                    reduced = reduced,
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(top = 10.dp)
+                                                        .height(46.dp)
+                                                        .clip(RoundedCornerShape(99.dp))
+                                                        .background(V6Color.Row)
+                                                ) {
+                                                    Text(
+                                                        if (filesLoadingMore) "Loading…" else "Load more files",
+                                                        style = authText(font, 13, bold = true),
+                                                        color = V6Color.Mute
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1486,80 +1575,6 @@ fun DashboardScreen(
                 }
             }
 
-            // Floating five-button dock (Files / Shared / Add / Requests / Trash).
-            val dockOffset by animateDpAsState(
-                targetValue = if (dockVisible) 0.dp else 120.dp,
-                animationSpec = tween(320, easing = VarE),
-                label = "dock-offset"
-            )
-            val dockAlpha by animateFloatAsState(
-                targetValue = if (dockVisible) 1f else 0f,
-                animationSpec = tween(220, easing = VarE),
-                label = "dock-alpha"
-            )
-            val dockIndex = when (tab) {
-                DashTab.Files -> 0
-                DashTab.Shared -> 1
-                DashTab.Requests -> 3
-                DashTab.Trash -> 4
-                else -> -1
-            }
-            val pillX by animateDpAsState(
-                targetValue = if (dockIndex >= 0) 46.dp * dockIndex else 0.dp,
-                animationSpec = tween(360, easing = VarE),
-                label = "dock-pill"
-            )
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .offset(y = dockOffset)
-                    .graphicsLayer { alpha = dockAlpha }
-                    .padding(bottom = 14.dp)
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(99.dp))
-                        .background(Color(0xFF1B1D1B))
-                        .padding(5.dp)
-                ) {
-                    if (dockIndex >= 0) {
-                        Box(
-                            Modifier
-                                .offset(x = pillX)
-                                .size(46.dp, 44.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(V6Color.Sage)
-                        )
-                    }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                    DockButton(HouseIcon, tab == DashTab.Files, "Files", activeIcon = HouseFillIcon) {
-                        tab = DashTab.Files
-                        selected = emptySet()
-                        findMode = false
-                        scope.launchIfActive { scrollState.animateScrollTo(0) }
-                    }
-                    DockButton(UsersIcon, tab == DashTab.Shared, "Shared", activeIcon = UsersFillIcon) {
-                        tab = DashTab.Shared
-                        selected = emptySet()
-                        findMode = false
-                    }
-                    DockButton(PlusIcon, false, "Add") { addSheet() }
-                    DockButton(InboxIcon, tab == DashTab.Requests, "File requests", activeIcon = InboxFillIcon) {
-                        tab = DashTab.Requests
-                        selected = emptySet()
-                        findMode = false
-                    }
-                    DockButton(Trash2Icon, tab == DashTab.Trash, "Trash", activeIcon = Trash2FillIcon) {
-                        tab = DashTab.Trash
-                        selected = emptySet()
-                        findMode = false
-                    }
-                    }
-                }
-            }
         }
 
         V6SheetHost(controller = sheet, maxHeight = rootMaxHeight, font = font, reduced = reduced)
@@ -1752,6 +1767,7 @@ private fun OptionRow(
     font: FontFamily,
     reduced: Boolean,
     badgeColor: Color = V6Color.Ink,
+    untinted: Boolean = false,
     onClick: () -> Unit
 ) {
     PressBox(
@@ -1766,14 +1782,18 @@ private fun OptionRow(
                 .padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(badgeColor),
-                    contentAlignment = Alignment.Center
-                ) {
-                    V6Icon(icon, Color.Black, 22.dp)
+                if (untinted) {
+                    Image(imageVector = icon, contentDescription = null, modifier = Modifier.size(46.dp))
+                } else {
+                    Box(
+                        Modifier
+                            .size(46.dp)
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(badgeColor),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        V6Icon(icon, Color.Black, 22.dp)
+                    }
                 }
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
@@ -1799,56 +1819,85 @@ private fun OptionRow(
 }
 
 @Composable
-private fun DockButton(
-    icon: ImageVector,
-    active: Boolean,
-    label: String,
-    activeIcon: ImageVector = icon,
-    onClick: () -> Unit
+private fun DashboardTabBar(
+    tab: DashTab,
+    font: FontFamily,
+    reduced: Boolean,
+    onFiles: () -> Unit,
+    onShared: () -> Unit,
+    onRequests: () -> Unit,
+    onTrash: () -> Unit,
+    onAdd: () -> Unit
 ) {
-    val tint by animateColorAsState(
-        targetValue = if (active) V6Color.CtaInk else V6Color.Mute,
-        animationSpec = tween(220, easing = VarE),
-        label = "dock-tint"
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (active) 1.06f else 1f,
-        animationSpec = tween(260, easing = VarE),
-        label = "dock-scale"
-    )
-    PressBox(
-        onClick = onClick,
-        reduced = false,
-        modifier = Modifier
-            .size(46.dp, 44.dp)
+    Row(
+        Modifier
+            .fillMaxWidth()
             .clip(RoundedCornerShape(99.dp))
-            .semantics { contentDescription = label }
+            .background(V6Color.Row)
+            .padding(4.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-            contentAlignment = Alignment.Center
+        TabPill(HouseIcon, HouseFillIcon, "Files", tab == DashTab.Files, font, reduced, Modifier.weight(1f), onFiles)
+        TabPill(UsersIcon, UsersFillIcon, "Shared", tab == DashTab.Shared, font, reduced, Modifier.weight(1f), onShared)
+        TabPill(InboxIcon, InboxFillIcon, "Requests", tab == DashTab.Requests, font, reduced, Modifier.weight(1f), onRequests)
+        TabPill(Trash2Icon, Trash2FillIcon, "Trash", tab == DashTab.Trash, font, reduced, Modifier.weight(1f), onTrash)
+        PressBox(
+            onClick = onAdd,
+            reduced = reduced,
+            modifier = Modifier
+                .padding(start = 4.dp)
+                .size(42.dp)
+                .clip(RoundedCornerShape(50))
+                .background(V6Color.Sage)
+                .semantics { contentDescription = "Add" }
         ) {
-            Crossfade(
-                targetState = active,
-                animationSpec = tween(180, easing = VarE),
-                label = "dock-filled"
-            ) { isActive ->
-                V6Icon(if (isActive) activeIcon else icon, tint, 21.dp)
-            }
+            V6Icon(PlusIcon, V6Color.CtaInk, 20.dp)
         }
     }
 }
 
 @Composable
-private fun DashEmpty(icon: ImageVector, text: String, font: FontFamily) {
+private fun TabPill(
+    icon: ImageVector,
+    activeIcon: ImageVector,
+    label: String,
+    active: Boolean,
+    font: FontFamily,
+    reduced: Boolean,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    PressBox(
+        onClick = onClick,
+        reduced = reduced,
+        modifier = modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(if (active) V6Color.Sage else Color.Transparent)
+    ) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            V6Icon(if (active) activeIcon else icon, if (active) V6Color.CtaInk else V6Color.Mute, 17.dp)
+            Text(
+                label,
+                style = authText(font, 8, bold = active),
+                color = if (active) V6Color.CtaInk else V6Color.Mute,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun DashEmpty(icon: ImageVector, text: String, font: FontFamily, untinted: Boolean = false) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        V6Icon(icon, V6Color.Mute, 40.dp)
+        if (untinted) {
+            Image(imageVector = icon, contentDescription = null, modifier = Modifier.size(44.dp))
+        } else {
+            V6Icon(icon, V6Color.Mute, 40.dp)
+        }
         Spacer(Modifier.height(12.dp))
         Text(
             text,
@@ -1933,15 +1982,11 @@ private fun UploadCard(task: UploadTask, font: FontFamily) {
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Box(
-            Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(if (failed) V6Color.Coral else V6Color.Sage),
-            contentAlignment = Alignment.Center
-        ) {
-            V6Icon(UploadIcon, Color.Black, 18.dp)
-        }
+        Image(
+            imageVector = pebbleIconForName(task.name),
+            contentDescription = null,
+            modifier = Modifier.size(38.dp)
+        )
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -2003,10 +2048,10 @@ private fun AvatarRing(
     font: FontFamily,
     onClick: () -> Unit
 ) {
-    Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
         if (busy || done) {
             Canvas(Modifier.fillMaxSize()) {
-                val stroke = 2.6.dp.toPx()
+                val stroke = 2.4.dp.toPx()
                 val radius = size.minDimension / 2f - stroke / 2f
                 drawCircle(
                     color = Color.White.copy(alpha = 0.12f),
@@ -2028,7 +2073,7 @@ private fun AvatarRing(
         }
         Box(
             Modifier
-                .padding(3.dp)
+                .padding(2.dp)
                 .fillMaxSize()
                 .clip(RoundedCornerShape(percent = 50))
                 .background(V6Color.Ink)

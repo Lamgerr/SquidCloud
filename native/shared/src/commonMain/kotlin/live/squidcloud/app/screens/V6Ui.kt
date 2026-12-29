@@ -84,7 +84,17 @@ internal fun CoroutineScope.launchIfActive(block: suspend CoroutineScope.() -> U
     val job = coroutineContext[Job]
     if (job != null && !job.isActive) return
     try {
-        launch(block = block)
+        launch {
+            try {
+                block()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Throwable) {
+                // A screen action must not take the whole app down when its
+                // network call or animation fails after the UI has moved on.
+                println("SquidCloud coroutine: ${e.message ?: e::class.simpleName}")
+            }
+        }
     } catch (_: IllegalStateException) {
         // Scope was disposed between the check and the launch.
     }

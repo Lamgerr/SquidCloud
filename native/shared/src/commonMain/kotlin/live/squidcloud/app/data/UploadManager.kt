@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,7 +31,10 @@ data class UploadTask(
  * the composition and only exposes snapshot state.
  */
 object UploadManager {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val crashGuard = CoroutineExceptionHandler { _, e ->
+        println("SquidCloud coroutine: ${e.message ?: e::class.simpleName}")
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default + crashGuard)
     private var seq = 0L
 
     var tasks by mutableStateOf<List<UploadTask>>(emptyList())
@@ -59,7 +63,11 @@ object UploadManager {
         items: List<SharedFileInfo>
     ) {
         if (items.isEmpty()) return
-        val queued = items.map { item ->
+        val alreadyQueued = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
+            .mapTo(mutableSetOf()) { it.uri }
+        val fresh = items.filter { it.uri !in alreadyQueued }
+        if (fresh.isEmpty()) return
+        val queued = fresh.map { item ->
             UploadTask(
                 id = ++seq,
                 name = item.name,
@@ -69,18 +77,18 @@ object UploadManager {
                 uri = item.uri
             )
         }
-        tasks = tasks + queued
-        publishStatus()
+        tasks = (tasks + queued).takeLast(160)
+        keepUploadsAlive(true, "Preparing ${fresh.size} upload${if (fresh.size == 1) "" else "s"}", 0, fresh.first().name)
         scope.launch {
             queued.forEach { task ->
-                val item = items.firstOrNull { it.uri == task.uri && it.name == task.name }
+                val item = fresh.firstOrNull { it.uri == task.uri && it.name == task.name }
                 if (item == null) {
                     update(task.id) { it.copy(state = UploadState.Failed, error = "File is no longer available") }
                     return@forEach
                 }
-                if (item.sizeBytes > 160L * 1024 * 1024) {
+                if (item.sizeBytes > 150L * 1024 * 1024) {
                     update(task.id) {
-                        it.copy(state = UploadState.Failed, error = "Too large for on-device upload (max 160 MB)")
+                        it.copy(state = UploadState.Failed, error = "Too large for on-device upload (max 150 MB)")
                     }
                     return@forEach
                 }
@@ -88,18 +96,20 @@ object UploadManager {
                 lastNotifyBucket = -1
                 publishStatus()
                 try {
-                    val bytes = readUriBytes(item.uri)
-                        ?: throw IllegalStateException("Could not read ${item.name}")
-                    api.cloudUploadFile(
+                    api.cloudUploadUri(
                         session = session,
                         name = item.name,
                         mime = mimeTypeForName(item.name),
-                        bytes = bytes,
+                        sizeBytes = item.sizeBytes,
+                        uri = item.uri,
                         parentFolder = folderPath?.takeIf { it.isNotBlank() },
                         workspaceId = workspaceId,
                         onProgress = { p ->
-                            update(task.id) { it.copy(progress = p.coerceIn(2, 99)) }
-                            publishStatus()
+                            val next = p.coerceIn(2, 99)
+                            if (next >= task.progress + 2 || next == 99) {
+                                update(task.id) { it.copy(progress = next) }
+                                publishStatus()
+                            }
                         }
                     )
                     removeSharedFile(item.uri)
@@ -114,6 +124,7 @@ object UploadManager {
                         it.copy(state = UploadState.Failed, error = e.message ?: "Upload failed")
                     }
                 }
+                delay(80)
             }
             keepUploadsAlive(
                 active,

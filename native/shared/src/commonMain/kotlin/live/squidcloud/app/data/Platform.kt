@@ -207,8 +207,10 @@ fun deviceSecret(): String {
 }
 
 /** Lower-case hex SHA-256, used for bridge pairing codes. */
-fun sha256Hex(input: String): String {
-    val digest = sha256(input.encodeToByteArray())
+fun sha256Hex(input: String): String = sha256Hex(input.encodeToByteArray())
+
+fun sha256Hex(input: ByteArray): String {
+    val digest = sha256(input)
     val out = StringBuilder(digest.size * 2)
     for (b in digest) {
         val v = b.toInt() and 0xff
@@ -216,6 +218,15 @@ fun sha256Hex(input: String): String {
         out.append("0123456789abcdef"[v and 0x0f])
     }
     return out.toString()
+}
+
+/** RFC 4122 v4 UUID without a platform UUID dependency (commonMain). */
+fun uuidV4(): String {
+    val b = randomBytes(16)
+    b[6] = ((b[6].toInt() and 0x0F) or 0x40).toByte()
+    b[8] = ((b[8].toInt() and 0x3F) or 0x80).toByte()
+    val hex = b.joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+    return "${hex.substring(0, 8)}-${hex.substring(8, 12)}-${hex.substring(12, 16)}-${hex.substring(16, 20)}-${hex.substring(20)}"
 }
 
 /** base64url(SHA-256(input)) without padding (PKCE challenge, RFC 7636). */
@@ -306,6 +317,12 @@ data class SharedFileInfo(
 )
 
 expect fun pendingSharedFiles(): List<SharedFileInfo>
+
+/** Reads exactly [length] bytes at [offset] from a content URI without loading the whole file. */
+expect suspend fun readUriChunk(uri: String, offset: Long, length: Int): ByteArray?
+
+/** Streaming SHA-256 of a content URI, lowercase hex. Null when unreadable. */
+expect suspend fun sha256Uri(uri: String): String?
 
 @Composable
 expect fun PlatformImage(

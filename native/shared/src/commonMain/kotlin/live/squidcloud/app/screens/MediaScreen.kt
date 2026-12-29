@@ -40,6 +40,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import live.squidcloud.app.components.icons.ChevronLeftIcon
 import live.squidcloud.app.components.icons.CircleCheckIcon
 import live.squidcloud.app.components.icons.PlayIcon
@@ -50,22 +51,28 @@ import live.squidcloud.app.components.icons.pebbleIconForName
 import live.squidcloud.app.data.AppPrefs
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.FileItem
+import live.squidcloud.app.data.MediaBackup
 import live.squidcloud.app.data.SharedFileInfo
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.UploadManager
 import live.squidcloud.app.data.UploadState
+import live.squidcloud.app.data.VaultSession
 import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.data.localMediaFiles
+import live.squidcloud.app.data.nowEpochMs
 import live.squidcloud.app.data.localThumbnail
 import live.squidcloud.app.data.PlatformImage
 import live.squidcloud.app.data.requestMediaAccess
 import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.shareText
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 
 private val MediaFilters = listOf("all" to "All", "image" to "Photos", "video" to "Videos", "audio" to "Audio", "doc" to "Docs")
+private const val TILE_PAGE = 60
+private const val THUMB_LIMIT = 36
 
 private fun mediaKind(name: String): String {
     val ext = name.substringAfterLast('.', "").lowercase()
@@ -74,6 +81,40 @@ private fun mediaKind(name: String): String {
         "mp4", "mov", "webm", "mkv", "3gp", "avi" -> "video"
         "m4a", "aac", "mp3", "wav", "ogg", "flac" -> "audio"
         else -> "doc"
+    }
+}
+
+private fun relativeSince(ms: Long): String {
+    if (ms <= 0) return "Not yet"
+    val seconds = ((nowEpochMs() - ms) / 1000).coerceAtLeast(0)
+    return when {
+        seconds < 60 -> "Just now"
+        seconds < 3600 -> "${seconds / 60}m ago"
+        seconds < 86_400 -> "${seconds / 3600}h ago"
+        else -> "${seconds / 86_400}d ago"
+    }
+}
+
+@Composable
+private fun BackupStat(label: String, value: String, font: FontFamily, modifier: Modifier = Modifier) {
+    Column(
+        modifier
+            .clip(RoundedCornerShape(18.dp))
+            .background(V6Color.Row)
+            .padding(horizontal = 13.dp, vertical = 12.dp)
+    ) {
+        Text(
+            label.uppercase(),
+            style = authText(font, 9, bold = true).copy(letterSpacing = 1.2.sp),
+            color = V6Color.Mute
+        )
+        Text(
+            value,
+            style = authText(font, 16, bold = true).copy(fontFamily = FontFamily.Monospace),
+            color = V6Color.Ink,
+            maxLines = 1,
+            modifier = Modifier.padding(top = 4.dp)
+        )
     }
 }
 
@@ -99,44 +140,62 @@ fun MediaScreen(
     var local by remember { mutableStateOf<List<SharedFileInfo>>(emptyList()) }
     val localThumbs = remember { mutableStateMapOf<String, ByteArray>() }
     var loading by remember { mutableStateOf(true) }
+    var scanning by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf("all") }
+    var tileLimit by remember { mutableIntStateOf(TILE_PAGE) }
     var autoBackup by remember { mutableStateOf(AppPrefs.getBool("media_auto_backup")) }
+    var lastBackupMs by remember {
+        mutableStateOf(AppPrefs.getString("media_last_backup")?.toLongOrNull() ?: 0L)
+    }
     val toastState = remember { V6ToastState() }
     val sheet = remember { V6SheetController(scope, toastState, reduced) }
     var vaultPw by remember { mutableStateOf("") }
     var reloadTick by remember { mutableIntStateOf(0) }
     var awaitingBackup by remember { mutableStateOf(false) }
-    var backupStartTick by remember { mutableStateOf(0) }
+    var backupStartTick by remember { mutableIntStateOf(0) }
     var previewFile by remember { mutableStateOf<FileItem?>(null) }
 
     fun showToast(message: String) {
         toastState.show(message)
     }
 
-    fun backupNow() {
-        if (loading) {
-            showToast("Still loading your backup")
+    val cloudKeys = remember(cloud) {
+        cloud.mapTo(mutableSetOf()) { "${it.name}\u0000${it.sizeBytes}" }
+    }
+    val pending = remember(local, cloudKeys) {
+        local.filter { item ->
+            item.sizeBytes in 1..MediaBackup.MAX_FILE_BYTES &&
+                "${item.name}\u0000${item.sizeBytes}" !in cloudKeys
+        }
+    }
+    val filtered = remember(cloud, filter) {
+        cloud.filter { filter == "all" || mediaKind(it.name) == filter }
+    }
+    val filteredPending = remember(pending, filter) {
+        pending.filter { filter == "all" || mediaKind(it.name) == filter }
+    }
+    val totalBytes = remember(cloud) { cloud.sumOf { it.sizeBytes } }
+
+    fun startBatch(items: List<SharedFileInfo>) {
+        if (!VaultSession.isUnlocked) {
+            showToast("Unlock your vault to back up")
             return
         }
-        val pending = local.filter { l -> cloud.none { it.name == l.name && it.sizeBytes == l.sizeBytes } }
-        if (pending.isEmpty()) {
+        if (items.isEmpty()) {
             showToast("Everything is backed up")
             return
         }
+        val batch = items.take(MediaBackup.BATCH_SIZE)
         awaitingBackup = true
         backupStartTick = UploadManager.completedTick
         scope.launchIfActive {
             try {
-                val folders = api.listAllFolders(session, workspaceId)
-                val existing = folders.firstOrNull {
-                    it.name.equals("Media Backup", true) || it.path.equals("Media Backup", true)
-                }
-                val path = existing?.path?.ifBlank { existing.name }
-                    ?: api.createFolder(session, "Media Backup", null, workspaceId).let {
-                        it.path.ifBlank { it.name }
-                    }
-                UploadManager.enqueue(api, session, workspaceId, path, pending)
-                showToast("Backing up ${pending.size} item${if (pending.size == 1) "" else "s"}")
+                val path = MediaBackup.folderPath(api, session, workspaceId)
+                UploadManager.enqueue(api, session, workspaceId, path, batch)
+                showToast(
+                    if (batch.size < items.size) "Backing up ${batch.size} of ${items.size}"
+                    else "Backing up ${batch.size} item${if (batch.size == 1) "" else "s"}"
+                )
             } catch (e: Exception) {
                 awaitingBackup = false
                 showToast(e.message ?: "Could not start backup")
@@ -144,22 +203,78 @@ fun MediaScreen(
         }
     }
 
-    fun scanLocal(autoStart: Boolean = false) {
-        requestMediaAccess { granted ->
-            if (granted) {
-                scope.launchIfActive {
-                    local = withContext(Dispatchers.Default) { localMediaFiles() }
-                    val initial = local.take(80)
-                    withContext(Dispatchers.IO) {
-                        for (item in initial) {
-                            if (localThumbs.containsKey(item.uri)) continue
-                            localThumbnail(item.uri)?.let { localThumbs[item.uri] = it }
-                        }
+    fun withVault(action: () -> Unit) {
+        if (VaultSession.isUnlocked) {
+            action()
+            return
+        }
+        vaultPw = ""
+        sheet.open(
+            V6SheetSpec(
+                title = "Unlock vault",
+                okText = "Unlock",
+                check = {
+                    when {
+                        vaultPw.isBlank() -> "Enter your password"
+                        vaultPw.length < 8 -> "Use at least 8 characters"
+                        else -> null
                     }
-                    if (autoStart) backupNow()
+                },
+                apply = {
+                    val meta = api.getVaultMeta(session)
+                    if (meta == null) api.createVault(session, vaultPw)
+                    else if (!api.unlockVaultWithPassword(session, vaultPw)) {
+                        throw live.squidcloud.app.data.SquidApiException("Incorrect vault password")
+                    }
+                    action()
+                },
+                content = { V6Field("Vault password", vaultPw, { vaultPw = it }, font, password = true) }
+            )
+        )
+    }
+
+    fun backupNow() {
+        if (loading) {
+            showToast("Still opening your backup")
+            return
+        }
+        withVault { startBatch(pending) }
+    }
+
+    fun loadThumbnails(items: List<SharedFileInfo>) {
+        val images = items.filter { mediaKind(it.name) == "image" }.take(THUMB_LIMIT)
+        if (images.isEmpty()) return
+        scope.launchIfActive {
+            val decoded = withContext(Dispatchers.IO) {
+                images.mapNotNull { item ->
+                    if (localThumbs.containsKey(item.uri)) null
+                    else localThumbnail(item.uri, 512)?.let { item.uri to it }
                 }
-            } else {
+            }
+            decoded.forEach { (uri, bytes) -> localThumbs[uri] = bytes }
+        }
+    }
+
+    fun scanLocal(autoStart: Boolean = false) {
+        if (scanning) return
+        requestMediaAccess { granted ->
+            if (!granted) {
                 showToast("Allow photo access to back up this device")
+                return@requestMediaAccess
+            }
+            scope.launchIfActive {
+                scanning = true
+                val found = withContext(Dispatchers.Default) { localMediaFiles() }
+                local = found
+                scanning = false
+                val missing = found.filter { item ->
+                    item.sizeBytes in 1..MediaBackup.MAX_FILE_BYTES &&
+                        "${item.name}\u0000${item.sizeBytes}" !in cloudKeys
+                }
+                // Start the upload before thumbnail work: a 400-photo library
+                // used to spend its first 30 seconds decoding thumbnails.
+                if (autoStart) withVault { startBatch(missing) }
+                loadThumbnails(found)
             }
         }
     }
@@ -197,54 +312,56 @@ fun MediaScreen(
 
     fun download(file: FileItem) {
         scope.launchIfActive {
-            try {
-                val bytes = api.cloudDownloadFile(session, file.id)
-                val saved = saveToDownloads(file.name, file.type, bytes)
-                showToast(if (saved != null) "Saved to Downloads" else "Could not save the file")
-            } catch (e: Exception) {
-                showToast(e.message ?: "Download failed")
-            }
+            runSuspendCatching { api.cloudDownloadFile(session, file.id) }
+                .onSuccess { bytes ->
+                    val saved = saveToDownloads(file.name, file.type, bytes)
+                    showToast(if (saved != null) "Saved to Downloads" else "Could not save the file")
+                }
+                .onFailure { showToast(it.message ?: "Download failed") }
         }
     }
 
     fun share(file: FileItem) {
         scope.launchIfActive {
-            try {
-                val shareId = api.createFileShare(session, file.id)
-                val url = "$publicAppUrl/s/$shareId"
-                copyToClipboard(url)
-                shareText(url, file.name)
-                showToast("Share link ready")
-            } catch (e: Exception) {
-                showToast(e.message ?: "Could not create a link")
-            }
+            runSuspendCatching { api.createFileShare(session, file.id) }
+                .onSuccess { shareId ->
+                    val url = "$publicAppUrl/s/$shareId"
+                    copyToClipboard(url)
+                    shareText(url, file.name)
+                    showToast("Share link ready")
+                }
+                .onFailure { showToast(it.message ?: "Could not create a link") }
         }
     }
 
     LaunchedEffect(session, workspaceId, reloadTick) {
         loading = true
-        runSuspendCatching { api.listAllFiles(session, workspaceId) }
-            .onSuccess { all -> cloud = all.filter { !it.isFolder } }
-            .onFailure { showToast(it.message ?: "Could not load media") }
+        runSuspendCatching { MediaBackup.cloudFiles(api, session, workspaceId) }
+            .onSuccess { cloud = it }
+            .onFailure { showToast(it.message ?: "Could not load backup") }
         loading = false
     }
-    LaunchedEffect(autoBackup, loading) {
-        if (autoBackup && !loading && local.isEmpty()) scanLocal(autoStart = true)
+    LaunchedEffect(autoBackup) {
+        if (autoBackup && local.isEmpty() && !scanning) scanLocal(autoStart = true)
     }
-    LaunchedEffect(UploadManager.completedTick, UploadManager.active) {
+    LaunchedEffect(UploadManager.completedTick, UploadManager.active, autoBackup) {
         if (awaitingBackup && !UploadManager.active && UploadManager.completedTick > backupStartTick) {
             awaitingBackup = false
+            lastBackupMs = nowEpochMs()
+            AppPrefs.setString("media_last_backup", lastBackupMs.toString())
             reloadTick++
-            showToast("Backup complete")
+            showToast("Backup batch complete")
+            if (autoBackup) {
+                delay(900)
+                val more = runSuspendCatching { MediaBackup.pendingItems(api, session, workspaceId) }
+                    .getOrDefault(emptyList())
+                if (more.isNotEmpty() && VaultSession.isUnlocked) startBatch(more)
+            }
         }
     }
 
     val busy = UploadManager.active
     val progress = UploadManager.progress
-    val pending = local.filter { l -> cloud.none { it.name == l.name && it.sizeBytes == l.sizeBytes } }
-    val totalBytes = cloud.sumOf { it.sizeBytes }
-    val filtered = cloud.filter { filter == "all" || mediaKind(it.name) == filter }
-
     Box(modifier.fillMaxSize().background(V6Color.Bg)) {
         Column(
             Modifier
@@ -253,15 +370,17 @@ fun MediaScreen(
                 .padding(start = 20.dp, end = 20.dp, top = 22.dp, bottom = 28.dp)
         ) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                V6RoundButton(onClick = onBack, reduced = reduced, description = "Back", size = 46.dp) {
-                    V6Icon(ChevronLeftIcon, V6Color.Ink, 22.dp)
+                V6RoundButton(onClick = onBack, reduced = reduced, description = "Back", size = 44.dp) {
+                    V6Icon(ChevronLeftIcon, V6Color.Ink, 20.dp)
                 }
                 Spacer(Modifier.weight(1f))
                 AutoBackupToggle(on = autoBackup, font = font) {
                     autoBackup = it
                     AppPrefs.setBool("media_auto_backup", it)
-                    showToast(if (it) "Auto backup on" else "Auto backup off")
-                    if (it) scanLocal(autoStart = true)
+                    showToast(
+                        if (it) "Auto backup on · batches of ${MediaBackup.BATCH_SIZE}"
+                        else "Auto backup off"
+                    )
                 }
             }
             Text(
@@ -271,7 +390,7 @@ fun MediaScreen(
                 modifier = Modifier.padding(top = 18.dp)
             )
             Text(
-                "Photos, videos and files, encrypted before they leave this phone.",
+                "Your photo library, encrypted on this phone before upload.",
                 style = authText(font, 14),
                 color = V6Color.Mute,
                 modifier = Modifier.padding(top = 6.dp)
@@ -309,7 +428,8 @@ fun MediaScreen(
                     Column(Modifier.weight(1f)) {
                         Text(
                             when {
-                                busy -> "Backing up…"
+                                busy -> "Backing up your library"
+                                scanning -> "Scanning this device…"
                                 pending.isNotEmpty() -> "${pending.size} item${if (pending.size == 1) "" else "s"} ready to back up"
                                 else -> "All backed up"
                             },
@@ -323,8 +443,9 @@ fun MediaScreen(
                         }
                         Text(
                             when {
-                                busy -> "$progress% · ${runningName ?: "uploading in the background"}"
-                                pending.isNotEmpty() -> "$remainingCount queued · encrypted before upload"
+                                busy -> "$progress% · ${remainingCount.coerceAtLeast(1)} queued · ${runningName ?: "uploading"}"
+                                scanning -> "Reading media metadata"
+                                pending.isNotEmpty() -> "${cloud.size} in backup · ${formatBytes(totalBytes)}"
                                 else -> "${cloud.size} items · ${formatBytes(totalBytes)} secured"
                             },
                             style = authText(font, 12),
@@ -361,9 +482,17 @@ fun MediaScreen(
                     Text("End-to-end encrypted", style = authText(font, 11), color = V6Color.Mute)
                     Spacer(Modifier.weight(1f))
                     Text(
-                        if (cloud.isEmpty()) "No backup yet" else "Last backup · just now",
+                        "Last backup · ${relativeSince(lastBackupMs)}",
                         style = authText(font, 11),
                         color = V6Color.Mute
+                    )
+                }
+                if (!autoBackup && pending.isNotEmpty() && !busy) {
+                    Text(
+                        "Auto backup is off. Turn it on to keep topping up in small background batches.",
+                        style = authText(font, 11),
+                        color = V6Color.Mute,
+                        modifier = Modifier.padding(top = 10.dp)
                     )
                 }
                 if (pending.isNotEmpty() && !busy) {
@@ -381,12 +510,22 @@ fun MediaScreen(
                         V6Icon(UploadIcon, V6Color.CtaInk, 17.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            "Back up ${pending.size} item${if (pending.size == 1) "" else "s"}",
+                            if (pending.size > MediaBackup.BATCH_SIZE) "Back up next ${MediaBackup.BATCH_SIZE}"
+                            else "Back up ${pending.size} item${if (pending.size == 1) "" else "s"}",
                             style = authText(font, 14, bold = true),
                             color = V6Color.CtaInk
                         )
                     }
                 }
+            }
+
+            Row(
+                Modifier.fillMaxWidth().padding(top = 16.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                BackupStat("In vault", cloud.size.toString(), font, Modifier.weight(1f))
+                BackupStat("To back up", if (scanning) "…" else pending.size.toString(), font, Modifier.weight(1f))
+                BackupStat("Secure size", formatBytes(totalBytes), font, Modifier.weight(1f))
             }
 
             Row(
@@ -407,7 +546,7 @@ fun MediaScreen(
                                 if (selected) V6Color.Sage else V6Color.LineBtn.copy(alpha = 0.7f),
                                 RoundedCornerShape(99.dp)
                             )
-                            .clickable { filter = key }
+                            .clickable { filter = key; tileLimit = TILE_PAGE }
                             .padding(horizontal = 15.dp, vertical = 9.dp)
                     ) {
                         Text(
@@ -428,7 +567,7 @@ fun MediaScreen(
                     Spacer(Modifier.height(12.dp))
                     Text("Loading media…", style = authText(font, 13), color = V6Color.Mute)
                 }
-            } else if (filtered.isEmpty() && (filter != "all" || pending.isEmpty())) {
+            } else if (filtered.isEmpty() && filteredPending.isEmpty()) {
                 Column(
                     Modifier.fillMaxWidth().padding(top = 48.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -436,14 +575,14 @@ fun MediaScreen(
                     V6Icon(pebbleIconForName("photo.jpg"), V6Color.Mute, 46.dp)
                     Spacer(Modifier.height(12.dp))
                     Text(
-                        if (filter == "all") "No media backed up yet" else "No media in this view",
+                        if (filter == "all") "No backup yet" else "No ${filter} items yet",
                         style = authText(font, 14),
                         color = V6Color.Mute,
                         textAlign = TextAlign.Center
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        "Back up this device to see photos and videos here.",
+                        "Turn on auto backup or tap Back up now. Only the Media Backup folder appears here.",
                         style = authText(font, 12),
                         color = V6Color.Mute.copy(alpha = 0.7f),
                         textAlign = TextAlign.Center
@@ -455,11 +594,14 @@ fun MediaScreen(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     val tiles = mutableListOf<Pair<FileItem?, SharedFileInfo?>>()
-                    tiles += filtered.map { it to null }
-                    tiles += pending
-                        .filter { filter == "all" || mediaKind(it.name) == filter }
-                        .map { null to it }
-                    tiles.chunked(3).forEachIndexed { rowIndex, row ->
+                    if (filteredPending.isNotEmpty()) {
+                        tiles += filteredPending.map { null to it }
+                        tiles += filtered.map { it to null }
+                    } else {
+                        tiles += filtered.map { it to null }
+                    }
+                    val visibleTiles = tiles.take(tileLimit)
+                    visibleTiles.chunked(3).forEachIndexed { rowIndex, row ->
                         Row(
                             Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -486,6 +628,24 @@ fun MediaScreen(
                                 )
                             }
                             repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
+                        }
+                    }
+                    if (tiles.size > visibleTiles.size) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp)
+                                .height(48.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(V6Color.Row)
+                                .clickable { tileLimit += TILE_PAGE },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "Show more · ${tiles.size - visibleTiles.size} remaining",
+                                style = authText(font, 13, bold = true),
+                                color = V6Color.Mute
+                            )
                         }
                     }
                 }

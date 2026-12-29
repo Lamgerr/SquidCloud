@@ -274,7 +274,7 @@ actual suspend fun authenticateBiometric(): Boolean =
         }
     }
 
-actual fun platformUserAgent(): String = "SquidCloud/12.0.0 (iPhone; iOS)"
+actual fun platformUserAgent(): String = "SquidCloud/12.0.0-alpha.2 (iPhone; iOS)"
 
 actual fun deviceInfo(): DeviceInfo {
     val defaults = NSUserDefaults.standardUserDefaults
@@ -377,6 +377,10 @@ actual object PhotoPicker {
 }
 
 actual fun pendingSharedFiles(): List<SharedFileInfo> = emptyList()
+
+actual suspend fun readUriChunk(uri: String, offset: Long, length: Int): ByteArray? = null
+
+actual suspend fun sha256Uri(uri: String): String? = null
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable

@@ -52,8 +52,10 @@ import kotlinx.coroutines.launch
 import live.squidcloud.app.data.MfaFactor
 import live.squidcloud.app.data.clipboardText
 import live.squidcloud.app.data.nowEpochSec
+import live.squidcloud.app.components.icons.ShieldCheckIcon
 import live.squidcloud.app.screens.AuthColor
 import live.squidcloud.app.screens.SpokeSpinner
+import live.squidcloud.app.screens.V6Icon
 import live.squidcloud.app.screens.VarE
 import live.squidcloud.app.screens.authText
 
@@ -98,18 +100,6 @@ fun TotpChallenge(
             delay(250)
         }
     }
-    LaunchedEffect(sessionKey) {
-        repeat(8) {
-            val raw = clipboardText()?.trim().orEmpty()
-            val compact = raw.replace(" ", "").replace("-", "")
-            if (compact.length == 6 && compact.all { it.isDigit() }) {
-                code = compact
-                onVerify(compact)
-                return@LaunchedEffect
-            }
-            delay(700)
-        }
-    }
     LaunchedEffect(errorTick) {
         if (errorTick > 0) {
             code = ""
@@ -132,6 +122,7 @@ fun TotpChallenge(
     }
 
     fun onCodeChange(value: String) {
+        if (verifying) return
         val cleaned = value.filter { it.isDigit() }.take(6)
         code = cleaned
         if (cleaned.length == 6) onVerify(cleaned)
@@ -144,6 +135,17 @@ fun TotpChallenge(
     )
 
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(
+            Modifier
+                .size(58.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(AuthColor.Sage.copy(alpha = 0.10f))
+                .border(1.dp, AuthColor.Sage.copy(alpha = 0.35f), RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center
+        ) {
+            V6Icon(ShieldCheckIcon, AuthColor.Sage, 26.dp)
+        }
+        Spacer(Modifier.height(18.dp))
         Text(
             "Two-factor authentication",
             style = authText(font, 28, bold = true).copy(lineHeight = 32.sp),
@@ -159,61 +161,55 @@ fun TotpChallenge(
             modifier = Modifier.padding(horizontal = 24.dp)
         )
 
-        Spacer(Modifier.height(30.dp))
+        Spacer(Modifier.height(26.dp))
         Box(
             Modifier
                 .fillMaxWidth()
-                .height(64.dp)
                 .graphicsLayer { translationX = shakeAnim.value * density.density }
-                .clip(RoundedCornerShape(16.dp))
-                .background(
-                    if (error != null) AuthColor.Coral.copy(alpha = 0.08f)
-                    else Color.White.copy(alpha = 0.025f)
-                )
-                .border(
-                    1.dp,
-                    when {
-                        error != null -> AuthColor.Coral
-                        code.isNotEmpty() -> AuthColor.Sage.copy(alpha = 0.7f)
-                        else -> AuthColor.LineBtn.copy(alpha = 0.7f)
-                    },
-                    RoundedCornerShape(16.dp)
-                )
         ) {
-            Row(Modifier.fillMaxSize()) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 repeat(6) { index ->
                     val filled = index < code.length
-                    val active = index == code.length && !verifying
+                    val active = index == code.length && !verifying && code.length < 6
                     Box(
                         Modifier
                             .weight(1f)
-                            .fillMaxHeight()
+                            .height(58.dp)
+                            .clip(RoundedCornerShape(15.dp))
                             .background(
-                                if (active) AuthColor.Sage.copy(alpha = 0.08f) else Color.Transparent
+                                when {
+                                    error != null -> AuthColor.Coral.copy(alpha = 0.08f)
+                                    active -> AuthColor.Sage.copy(alpha = 0.08f)
+                                    else -> Color.White.copy(alpha = 0.025f)
+                                }
+                            )
+                            .border(
+                                1.dp,
+                                when {
+                                    error != null -> AuthColor.Coral
+                                    filled || active -> AuthColor.Sage.copy(alpha = 0.7f)
+                                    else -> AuthColor.LineBtn.copy(alpha = 0.7f)
+                                },
+                                RoundedCornerShape(15.dp)
                             ),
                         contentAlignment = Alignment.Center
                     ) {
                         when {
                             filled -> Text(
                                 code[index].toString(),
-                                style = authText(font, 26, bold = true).copy(lineHeight = 26.sp),
+                                style = authText(font, 24, bold = true).copy(lineHeight = 24.sp),
                                 color = AuthColor.Ink
                             )
                             active -> Box(
                                 Modifier
                                     .width(2.dp)
-                                    .height(26.dp)
+                                    .height(24.dp)
                                     .background(AuthColor.Sage)
                             )
                         }
-                    }
-                    if (index < 5) {
-                        Box(
-                            Modifier
-                                .width(1.dp)
-                                .fillMaxHeight()
-                                .background(AuthColor.LineBtn.copy(alpha = 0.55f))
-                        )
                     }
                 }
             }
@@ -226,11 +222,11 @@ fun TotpChallenge(
                     keyboardType = KeyboardType.NumberPassword,
                     imeAction = ImeAction.Done
                 ),
-                keyboardActions = KeyboardActions(onDone = { if (code.length == 6) onVerify(code) }),
+                keyboardActions = KeyboardActions(onDone = { if (code.length == 6 && !verifying) onVerify(code) }),
                 singleLine = true,
                 enabled = !verifying,
                 modifier = Modifier
-                    .fillMaxSize()
+                    .matchParentSize()
                     .focusRequester(focusRequester)
             )
         }
@@ -241,15 +237,30 @@ fun TotpChallenge(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "New code in ${secondsLeft}s",
+                "Code refreshes in ${secondsLeft}s",
                 style = authText(font, 12),
                 color = AuthColor.Mute,
                 modifier = Modifier.weight(1f)
             )
+            Text(
+                "Paste",
+                style = authText(font, 12, bold = true),
+                color = AuthColor.Sage,
+                modifier = Modifier
+                    .clickable(enabled = !verifying) {
+                        val compact = clipboardText().orEmpty()
+                            .filter { it.isDigit() }
+                            .take(6)
+                        if (compact.isNotEmpty()) {
+                            code = compact
+                            if (compact.length == 6) onVerify(compact)
+                        }
+                    }
+                    .padding(horizontal = 8.dp, vertical = 4.dp)
+            )
             if (verifying) {
-                SpokeSpinner(color = AuthColor.Sage, reduced = reduced, size = 18.dp)
-                Spacer(Modifier.width(8.dp))
-                Text("Verifying", style = authText(font, 12), color = AuthColor.Sage)
+                Spacer(Modifier.width(4.dp))
+                SpokeSpinner(color = AuthColor.Sage, reduced = reduced, size = 16.dp)
             }
         }
         Spacer(Modifier.height(8.dp))
