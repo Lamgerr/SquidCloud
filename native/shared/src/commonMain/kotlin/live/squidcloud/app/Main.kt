@@ -45,6 +45,9 @@ import live.squidcloud.app.components.PixelMark
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.AppUpdater
+import live.squidcloud.app.data.AppRelease
+import live.squidcloud.app.data.AppVersion
+import live.squidcloud.app.data.compareVersions
 import live.squidcloud.app.data.ExternalFileStore
 import live.squidcloud.app.data.authFontFamily
 import live.squidcloud.app.data.prefersReducedMotion
@@ -62,6 +65,8 @@ import live.squidcloud.app.screens.AppLockScreen
 import live.squidcloud.app.screens.DashboardScreen
 import live.squidcloud.app.screens.DeveloperApiScreen
 import live.squidcloud.app.screens.OnboardingScreen
+import live.squidcloud.app.screens.PublicShareScreen
+import live.squidcloud.app.screens.UpdateDialog
 import live.squidcloud.app.screens.SupportScreen
 import live.squidcloud.app.screens.preview.ExternalPreviewScreen
 import live.squidcloud.app.screens.launchIfActive
@@ -78,7 +83,8 @@ data class AuthDeepLink(
     val tabSignup: Boolean = false,
     val accessToken: String? = null,
     val refreshToken: String? = null,
-    val passkeyRegistered: Boolean = false
+    val passkeyRegistered: Boolean = false,
+    val shareId: String? = null
 )
 
 /** Percent-decodes a query/fragment component (%XX and '+'). */
@@ -140,7 +146,7 @@ fun parseSquidDeepLink(raw: String): AuthDeepLink? {
     val isAppScheme = scheme == "live.squidcloud.app"
     val isWeb = (scheme == "https" || scheme == "http") && host == "squidcloud.vercel.app"
     if (!isAppScheme && !isWeb) return null
-    if (isWeb && !(path.startsWith("/oauth") || path.startsWith("/dashboard") || path.startsWith("/auth"))) return null
+    if (isWeb && !(path.startsWith("/oauth") || path.startsWith("/dashboard") || path.startsWith("/auth") || path.startsWith("/s/"))) return null
 
     val code = p("code")
     val error = p("error")
@@ -148,7 +154,15 @@ fun parseSquidDeepLink(raw: String): AuthDeepLink? {
     val next = p("next")
     val tabSignup = p("tab") == "signup"
     val passkeyRegistered = p("passkey_registered") == "1"
-    if (code == null && error == null && accessToken == null && next == null && !tabSignup && !passkeyRegistered) return null
+    val shareId = when {
+        path.startsWith("/s/") -> path.removePrefix("/s/").substringBefore("/").takeIf { it.isNotBlank() }
+        isAppScheme && host == "s" -> path.removePrefix("/").substringBefore("/").takeIf { it.isNotBlank() }
+        p("share") != null -> p("share")?.takeIf { it.isNotBlank() }
+        else -> null
+    }
+    if (code == null && error == null && accessToken == null && next == null &&
+        !tabSignup && !passkeyRegistered && shareId == null
+    ) return null
 
     return AuthDeepLink(
         code = code.orEmpty(),
@@ -158,7 +172,8 @@ fun parseSquidDeepLink(raw: String): AuthDeepLink? {
         tabSignup = tabSignup,
         accessToken = accessToken,
         refreshToken = p("refresh_token"),
-        passkeyRegistered = passkeyRegistered
+        passkeyRegistered = passkeyRegistered,
+        shareId = shareId
     )
 }
 
@@ -185,6 +200,7 @@ fun SquidApp(
         val scope = rememberCoroutineScope()
         val viewModel = remember(api) { AppViewModel(api) }
         val state by viewModel.state.collectAsState()
+        var updateRelease by remember { mutableStateOf<AppRelease?>(null) }
 
         DisposableEffect(viewModel) {
             onDispose { viewModel.close() }
@@ -192,7 +208,14 @@ fun SquidApp(
         LaunchedEffect(Unit) { viewModel.restore() }
         LaunchedEffect(Unit) {
             while (true) {
-                runCatching { AppUpdater.latest()?.let { AppUpdater.notifyAvailable(it) } }
+                runCatching {
+                    AppUpdater.latest()?.let { release ->
+                        AppUpdater.notifyAvailable(release)
+                        if (compareVersions(release.version, AppVersion.name) > 0 && updateRelease == null) {
+                            updateRelease = release
+                        }
+                    }
+                }
                 kotlinx.coroutines.delay(6 * 60 * 60 * 1000L)
             }
         }
@@ -226,12 +249,20 @@ fun SquidApp(
         var recoverySession by remember { mutableStateOf<AuthSession?>(null) }
         var startSignUp by remember { mutableStateOf(false) }
         var passkeySignal by remember { mutableStateOf(0) }
+        var publicShareId by remember { mutableStateOf<String?>(null) }
 
         // OAuth / recovery return: PKCE-exchange the code (the flow the old
         // bridge ran for the webview, now native). Recovery sessions stay
         // in-memory until the reset completes in AuthScreen.
         LaunchedEffect(deepLink) {
             val link = deepLink ?: return@LaunchedEffect
+            // Public /s/:shareId links are not auth links; show the share
+            // page over the gate so a signed-out recipient can open it.
+            link.shareId?.let {
+                publicShareId = it
+                onDeepLinkHandled()
+                return@LaunchedEffect
+            }
             // Web auth redirects: ?next= (stored pre-OAuth) and ?tab=signup.
             link.next?.let { viewModel.queueTab(tabForNext(it)) }
             if (link.tabSignup) startSignUp = true
@@ -288,7 +319,16 @@ fun SquidApp(
         }
 
         Box(Modifier.fillMaxSize().background(SquidColor.Canvas).safeDrawingPadding()) {
-            if (access.blocked) {
+            if (publicShareId != null) {
+                PublicShareScreen(
+                    api = api,
+                    shareId = publicShareId!!,
+                    publicAppUrl = publicAppUrl,
+                    font = viewerFont,
+                    reduced = viewerReduced,
+                    onClose = { publicShareId = null }
+                )
+            } else if (access.blocked) {
                 AccessBlockedScreen(
                     access = access,
                     checking = false,
@@ -401,6 +441,15 @@ fun SquidApp(
                     font = viewerFont,
                     reduced = viewerReduced,
                     onClose = { ExternalFileStore.close() }
+                )
+            }
+
+            updateRelease?.let { release ->
+                UpdateDialog(
+                    release = release,
+                    font = viewerFont,
+                    reduced = viewerReduced,
+                    onDismiss = { updateRelease = null }
                 )
             }
         }

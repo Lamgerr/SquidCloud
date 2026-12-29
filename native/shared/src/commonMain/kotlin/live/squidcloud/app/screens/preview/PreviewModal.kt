@@ -79,8 +79,11 @@ import live.squidcloud.app.data.deleteLocalFile
 import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.VaultSession
+import live.squidcloud.app.data.base64Encode
 import live.squidcloud.app.data.setImmersiveMode
 import live.squidcloud.app.data.shareText
+import live.squidcloud.app.screens.ShareSheet
+import live.squidcloud.app.screens.ShareTarget
 import live.squidcloud.app.data.extractOfficeText
 import live.squidcloud.app.screens.SpokeSpinner
 import live.squidcloud.app.screens.V6Color
@@ -143,6 +146,7 @@ fun PreviewModal(
     DisposableEffect(Unit) { onDispose { setImmersiveMode(false) } }
     var pagerEnabled by remember { mutableStateOf(true) }
     var infoFile by remember { mutableStateOf<FileItem?>(null) }
+    var shareTarget by remember { mutableStateOf<ShareTarget?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
     var chromeVisible by remember { mutableStateOf(true) }
     var chromePulse by remember { mutableIntStateOf(0) }
@@ -197,22 +201,12 @@ fun PreviewModal(
 
     fun share(file: FileItem) {
         if (busy != null) return
-        scope.launchIfActive {
-            busy = "share"
-            try {
-                val shareId = api.createFileShare(session, file.id)
-                val url = "$publicAppUrl/s/$shareId"
-                copyToClipboard(url)
-                shareText(url, file.name)
-                onToast("Share link copied")
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                onToast(e.message ?: "Could not create a link")
-            } finally {
-                busy = null
-            }
-        }
+        shareTarget = ShareTarget(
+            id = file.id,
+            name = file.name,
+            type = file.type,
+            sizeBytes = file.sizeBytes
+        )
     }
 
     Box(
@@ -282,6 +276,23 @@ fun PreviewModal(
                 font = font,
                 reduced = reduced,
                 onDismiss = { infoFile = null }
+            )
+        }
+
+        shareTarget?.let { target ->
+            ShareSheet(
+                api = api,
+                session = session,
+                target = target,
+                publicAppUrl = publicAppUrl,
+                font = font,
+                reduced = reduced,
+                onDismiss = { shareTarget = null },
+                onCreated = {
+                    chromeVisible = true
+                    chromePulse++
+                    onToast("Share link ready")
+                }
             )
         }
     }
@@ -912,14 +923,14 @@ internal fun TextStage(
                 ),
                 cursorBrush = SolidColor(V6Color.Sage)
             )
-            markdown && editable -> MarkdownPreview(
+            markdown -> MarkdownPreview(
                 markdown = text,
                 font = font,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(top = 78.dp, bottom = 96.dp)
             )
-            html && editable -> HtmlPreview(
+            html -> HtmlPreview(
                 html = text,
                 modifier = Modifier
                     .fillMaxSize()
@@ -1035,83 +1046,73 @@ private fun SegmentPill(label: String, selected: Boolean, onClick: () -> Unit) {
 
 @Composable
 private fun MarkdownPreview(markdown: String, font: FontFamily, modifier: Modifier = Modifier) {
-    var inCode = false
-    val code = StringBuilder()
-    Column(
-        modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)
-    ) {
-        for (raw in markdown.lines()) {
-            val line = raw.trimEnd()
-            if (line.trimStart().startsWith("```")) {
-                if (inCode) {
-                    Text(
-                        code.toString().trim(),
-                        style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
-                        color = Color(0xFFE8E8E1),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF141513))
-                            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
-                            .padding(12.dp)
-                    )
-                    code.clear()
-                }
-                inCode = !inCode
-                continue
-            }
-            if (inCode) {
-                if (code.isNotEmpty()) code.append('\n')
-                code.append(line)
-                continue
-            }
-            val trimmed = line.trimStart()
-            when {
-                line.isBlank() -> Spacer(Modifier.height(3.dp))
-                trimmed.startsWith("# ") || trimmed.startsWith("## ") || trimmed.startsWith("### ") -> {
-                    val level = trimmed.takeWhile { it == '#' }.length
-                    Text(
-                        inlineMarkdown(trimmed.drop(level).trim()),
-                        style = authText(font, when (level) { 1 -> 24; 2 -> 20; else -> 16 }, bold = true),
-                        color = Color.White,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
-                }
-                trimmed.startsWith("- ") || trimmed.startsWith("* ") -> Row(
-                    Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Text("•", style = authText(font, 14, bold = true), color = V6Color.Sage)
-                    Text(inlineMarkdown(trimmed.drop(2)), style = authText(font, 14), color = Color(0xFFCFD0C8))
-                }
-                trimmed.startsWith("> ") -> Text(
-                    inlineMarkdown(trimmed.drop(2)),
-                    style = authText(font, 14),
-                    color = Color(0xFFA8AA9F),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 4.dp)
-                        .border(0.dp, Color.Transparent)
-                        .padding(start = 12.dp)
-                )
-                else -> Text(
-                    inlineMarkdown(trimmed),
-                    style = authText(font, 14),
-                    color = Color(0xFFCFD0C8)
-                )
-            }
-        }
-        Spacer(Modifier.height(20.dp))
-    }
+    val document = remember(markdown) { markdownDocument(markdown) }
+    HtmlPreview(html = document, modifier = modifier)
 }
 
-private fun inlineMarkdown(line: String): String {
-    var out = line
-    out = Regex("\\[([^]]+)]\\(([^)]+)\\)").replace(out) { "${it.groupValues[1]} (${it.groupValues[2]})" }
-    out = Regex("\\*\\*([^*]+)\\*\\*").replace(out, "$1")
-    out = Regex("\\*([^*]+)\\*").replace(out, "$1")
-    out = Regex("`([^`]+)`").replace(out, "$1")
-    return out
+/**
+ * GitHub-flavoured Markdown with KaTeX math. marked handles tables, task
+ * lists, footnotes and GFM line breaks; KaTeX auto-render handles $…$ and
+ * $$…$$. The Markdown is base64-packed so </script> inside a fenced block
+ * cannot terminate the host script.
+ */
+private fun markdownDocument(markdown: String): String {
+    val packed = base64Encode(markdown.encodeToByteArray())
+    return """<!doctype html>
+<html><head>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/github-markdown-css@5.7.0/github-markdown-dark.min.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.css">
+<style>
+html,body{margin:0;background:#0B0C0A;color:#E3E3DD}
+body{padding:22px 18px 104px}
+.markdown-body{box-sizing:border-box;min-width:0;max-width:100%;background:transparent;color:#E3E3DD;
+  font:15px/1.65 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif}
+.markdown-body h1,.markdown-body h2{border-bottom-color:#2A2D28}
+.markdown-body a{color:#9CC5A1}
+.markdown-body code,.markdown-body pre{background:#141513}
+.markdown-body pre{border:1px solid #23251F;border-radius:12px}
+.markdown-body blockquote{color:#A8AA9F;border-left-color:#3B4038}
+.markdown-body table tr{background:transparent;border-color:#2A2D28}
+.markdown-body table tr:nth-child(2n){background:#141513}
+.markdown-body th,.markdown-body td{border-color:#2A2D28}
+.markdown-body img{background:transparent}
+.katex-display{overflow-x:auto;overflow-y:hidden;padding:4px 0}
+</style>
+</head><body>
+<article id="content" class="markdown-body"></article>
+<script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/katex.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/katex@0.16.11/dist/contrib/auto-render.min.js"></script>
+<script>
+(function () {
+  var content = document.getElementById('content');
+  var b64 = "$packed";
+  var raw = new Uint8Array(Array.prototype.map.call(atob(b64), function (c) { return c.charCodeAt(0); }));
+  var md = new TextDecoder('utf-8').decode(raw);
+  try {
+    if (window.marked) {
+      content.innerHTML = marked.parse(md, { gfm: true, breaks: false, headerIds: false, mangle: false });
+    } else {
+      content.textContent = md;
+    }
+  } catch (e) {
+    content.textContent = md;
+  }
+  if (window.renderMathInElement) {
+    renderMathInElement(content, {
+      delimiters: [
+        { left: '$$', right: '$$', display: true },
+        { left: '\\[', right: '\\]', display: true },
+        { left: '$', right: '$', display: false },
+        { left: '\\(', right: '\\)', display: false }
+      ],
+      throwOnError: false
+    });
+  }
+})();
+</script>
+</body></html>"""
 }
 
 @Composable

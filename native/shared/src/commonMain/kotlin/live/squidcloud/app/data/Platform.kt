@@ -96,6 +96,9 @@ expect fun nowEpochMs(): Long
 /** Current UTC time as ISO-8601 (web: new Date().toISOString()). */
 expect fun nowIsoUtc(): String
 
+/** ISO-8601 for an epoch-millisecond value (share expiry presets). */
+expect fun isoFromEpochMs(ms: Long): String
+
 /** Cryptographically random bytes (PKCE verifier). */
 expect fun randomBytes(count: Int): ByteArray
 

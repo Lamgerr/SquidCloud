@@ -45,6 +45,7 @@
                 <data android:scheme="https" android:host="squidcloud.vercel.app" android:pathPrefix="/oauth/" />
                 <data android:scheme="https" android:host="squidcloud.vercel.app" android:pathPrefix="/dashboard" />
                 <data android:scheme="https" android:host="squidcloud.vercel.app" android:pathPrefix="/auth" />
+                <data android:scheme="https" android:host="squidcloud.vercel.app" android:pathPrefix="/s/" />
             </intent-filter>
 
             <!-- App scheme used by password-recovery links -->

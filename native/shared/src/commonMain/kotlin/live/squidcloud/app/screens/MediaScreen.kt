@@ -157,6 +157,7 @@ fun MediaScreen(
     var awaitingBackup by remember { mutableStateOf(false) }
     var backupStartTick by remember { mutableIntStateOf(0) }
     var previewFile by remember { mutableStateOf<FileItem?>(null) }
+    var shareTarget by remember { mutableStateOf<ShareTarget?>(null) }
 
     fun showToast(message: String) {
         toastState.show(message)
@@ -321,16 +322,12 @@ fun MediaScreen(
     }
 
     fun share(file: FileItem) {
-        scope.launchIfActive {
-            runSuspendCatching { api.createFileShare(session, file.id) }
-                .onSuccess { shareId ->
-                    val url = "$publicAppUrl/s/$shareId"
-                    copyToClipboard(url)
-                    shareText(url, file.name)
-                    showToast("Share link ready")
-                }
-                .onFailure { showToast(it.message ?: "Could not create a link") }
-        }
+        shareTarget = ShareTarget(
+            id = file.id,
+            name = file.name,
+            type = file.type,
+            sizeBytes = file.sizeBytes
+        )
     }
 
     LaunchedEffect(session, workspaceId, reloadTick) {
@@ -692,6 +689,18 @@ fun MediaScreen(
                 reduced = reduced,
                 onClose = { previewFile = null },
                 onToast = { showToast(it) }
+            )
+        }
+        shareTarget?.let { target ->
+            ShareSheet(
+                api = api,
+                session = session,
+                target = target,
+                publicAppUrl = publicAppUrl,
+                font = font,
+                reduced = reduced,
+                onDismiss = { shareTarget = null },
+                onCreated = { showToast("Share link ready") }
             )
         }
         V6ToastHost(state = toastState, reduced = reduced, font = font)

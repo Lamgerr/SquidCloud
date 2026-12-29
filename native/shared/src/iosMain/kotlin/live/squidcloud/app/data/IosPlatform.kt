@@ -332,12 +332,16 @@ actual fun readStorageFile(path: String, maxBytes: Long): ByteArray? = null
 @OptIn(ExperimentalForeignApi::class)
 actual fun nowEpochMs(): Long = (NSDate.timeIntervalSince1970 * 1000).toLong()
 
-actual fun nowIsoUtc(): String {
+actual fun nowIsoUtc(): String = isoFromEpochMs(nowEpochMs())
+
+actual fun isoFromEpochMs(ms: Long): String {
     val formatter = platform.Foundation.NSDateFormatter()
     formatter.dateFormat = "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
     formatter.timeZone = platform.Foundation.NSTimeZone.timeZoneWithAbbreviation("UTC")
     formatter.locale = platform.Foundation.NSLocale.localeWithLocaleIdentifier("en_US_POSIX")
-    return formatter.stringFromDate(NSDate())
+    return formatter.stringFromDate(
+        platform.Foundation.NSDate.dateWithTimeIntervalSince1970(ms / 1000.0)
+    )
 }
 
 actual fun randomBytes(count: Int): ByteArray {

@@ -75,8 +75,43 @@ interface SquidApi {
     suspend fun getPublication(session: AuthSession, resourceId: String): SitePublication?
     suspend fun revokeFileShare(session: AuthSession, fileId: String)
     suspend fun deleteShare(session: AuthSession, shareId: String)
-    suspend fun createFileShare(session: AuthSession, fileId: String): String
-    suspend fun createFolderShare(session: AuthSession, folderId: String): String
+    suspend fun createFileShare(
+        session: AuthSession,
+        fileId: String,
+        options: ShareOptions = ShareOptions()
+    ): ShareResult
+    suspend fun createFolderShare(
+        session: AuthSession,
+        folderId: String,
+        options: ShareOptions = ShareOptions()
+    ): ShareResult
+
+    // Public share page (web: src/pages/SharePage.tsx + api/internal/vault)
+    suspend fun checkShareAccess(
+        shareId: String,
+        password: String? = null,
+        country: String? = null,
+        deviceFingerprint: String? = null
+    ): PublicShareAccess
+    suspend fun getSharedFileInfo(
+        shareId: String,
+        password: String? = null,
+        country: String? = null,
+        deviceFingerprint: String? = null
+    ): PublicShareFile
+    suspend fun getFolderShareContents(
+        shareId: String,
+        password: String? = null,
+        country: String? = null,
+        deviceFingerprint: String? = null
+    ): List<PublicShareFolderFile>
+    suspend fun logShareView(shareId: String, country: String? = null)
+    suspend fun logShareDownload(
+        shareId: String,
+        password: String? = null,
+        country: String? = null,
+        deviceFingerprint: String? = null
+    ): PublicShareAccess
     suspend fun listFileRequests(session: AuthSession): List<FileRequest>
     suspend fun createFileRequest(session: AuthSession, title: String): FileRequest
     suspend fun toggleFileRequest(session: AuthSession, id: String, active: Boolean)
@@ -199,7 +234,11 @@ interface SquidApi {
     ): FileItem
 
     /** Downloads and decrypts a file through the client RES54 path. */
-    suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray
+    suspend fun cloudDownloadFile(
+        session: AuthSession,
+        fileId: String,
+        onProgress: (Int) -> Unit = {}
+    ): ByteArray
 
     /** Fetches only the chunks a preview needs (v4 frames or v2 chunks). */
     suspend fun previewFile(
@@ -2054,11 +2093,15 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         )
     }
 
-    override suspend fun createFileShare(session: AuthSession, fileId: String): String {
+    override suspend fun createFileShare(
+        session: AuthSession,
+        fileId: String,
+        options: ShareOptions
+    ): ShareResult {
         val body = buildJsonObject {
             put("file_id_param", fileId)
-            put("shared_encryption_key_param", JsonNull)
-            put("share_secret_hash_param", JsonNull)
+            put("shared_encryption_key_param", options.sharedEncryptionKey?.let(::JsonPrimitive) ?: JsonNull)
+            put("share_secret_hash_param", options.shareSecretHash?.let(::JsonPrimitive) ?: JsonNull)
         }.toString()
         val res = call(
             HttpRequest(
@@ -2070,6 +2113,7 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         val obj = (root as? JsonArray)?.firstOrNull()?.jsonObject ?: root.jsonObject
         val shareId = obj.strOrNull("share_id")
             ?: throw SquidApiException("The server did not return a share link.")
+        applyShareOptions(session, shareId, options)
         runCatching {
             val patch = buildJsonObject { put("shared", true) }.toString()
             call(
@@ -2079,14 +2123,18 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
                 )
             )
         }
-        return shareId
+        return ShareResult(shareId)
     }
 
-    override suspend fun createFolderShare(session: AuthSession, folderId: String): String {
+    override suspend fun createFolderShare(
+        session: AuthSession,
+        folderId: String,
+        options: ShareOptions
+    ): ShareResult {
         val body = buildJsonObject {
             put("folder_id_param", folderId)
-            put("shared_encryption_key_param", JsonNull)
-            put("share_secret_hash_param", JsonNull)
+            put("shared_encryption_key_param", options.sharedEncryptionKey?.let(::JsonPrimitive) ?: JsonNull)
+            put("share_secret_hash_param", options.shareSecretHash?.let(::JsonPrimitive) ?: JsonNull)
         }.toString()
         val res = call(
             HttpRequest(
@@ -2096,8 +2144,184 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         )
         val root = json.parseToJsonElement(res.body)
         val obj = (root as? JsonArray)?.firstOrNull()?.jsonObject ?: root.jsonObject
-        return obj.strOrNull("share_id")
+        val shareId = obj.strOrNull("share_id")
             ?: throw SquidApiException("The server did not return a share link.")
+        applyShareOptions(session, shareId, options)
+        return ShareResult(shareId)
+    }
+
+    private suspend fun applyShareOptions(session: AuthSession, shareId: String, options: ShareOptions) {
+        val patch = buildJsonObject {
+            put("share_type", JsonPrimitive(options.shareType))
+            put("allowed_users", buildJsonArray { options.allowedUsers.forEach { add(JsonPrimitive(it)) } })
+            options.expiresAt?.let { put("expires_at", JsonPrimitive(it)) }
+            options.accessCode?.takeIf { it.isNotBlank() }?.let { put("access_code", JsonPrimitive(it)) }
+            options.downloadLimit?.takeIf { it > 0 }?.let {
+                put("download_limit", JsonPrimitive(it))
+                put("max_downloads", JsonPrimitive(it))
+            }
+            options.maxViews?.takeIf { it > 0 }?.let { put("max_views", JsonPrimitive(it)) }
+            put("view_only", JsonPrimitive(options.viewOnly))
+            put("require_email", JsonPrimitive(options.requireEmail))
+            put("burn_after_reading", JsonPrimitive(options.burnAfterReading))
+            put("watermark_email", JsonPrimitive(options.watermarkEmail))
+            if (options.allowedCountries.isNotEmpty()) {
+                put("allowed_countries", buildJsonArray { options.allowedCountries.forEach { add(JsonPrimitive(it)) } })
+            }
+            if (options.blockedCountries.isNotEmpty()) {
+                put("blocked_countries", buildJsonArray { options.blockedCountries.forEach { add(JsonPrimitive(it)) } })
+            }
+            options.deviceFingerprint?.takeIf { it.isNotBlank() }?.let { put("device_fingerprint", JsonPrimitive(it)) }
+        }.toString()
+        call(
+            HttpRequest(
+                "PATCH",
+                "${config.supabaseUrl}/rest/v1/shares?share_id=eq.${encode(shareId)}&user_id=eq.${session.userId}",
+                headers(session, jsonBody = true) + mapOf("Prefer" to "return=minimal"),
+                patch
+            )
+        )
+    }
+
+    override suspend fun checkShareAccess(
+        shareId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): PublicShareAccess {
+        val body = buildJsonObject {
+            put("action", "check")
+            put("shareId", shareId)
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+            country?.takeIf { it.isNotBlank() }?.let { put("country", it) }
+            deviceFingerprint?.takeIf { it.isNotBlank() }?.let { put("deviceFingerprint", it) }
+        }.toString()
+        val res = HttpTransport.execute(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/share-access",
+                headers(jsonBody = true) + mapOf("Authorization" to "Bearer ${config.anonKey}"),
+                body
+            )
+        )
+        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: throw SquidApiException("Share access failed (${res.statusCode})", res.statusCode)
+        return PublicShareAccess(
+            allowed = obj.boolOrFalse("allowed"),
+            reason = obj.strOrNull("reason"),
+            burnAfterReading = obj.boolOrFalse("burn_after_reading"),
+            watermarkEmail = obj.boolOrFalse("watermark_email"),
+            viewOnly = obj.boolOrFalse("view_only"),
+            sharedEncryptionKey = obj.strOrNull("shared_encryption_key")
+        )
+    }
+
+    override suspend fun getSharedFileInfo(
+        shareId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): PublicShareFile {
+        val body = buildJsonObject {
+            put("op", "share-meta")
+            put("shareId", shareId)
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+            country?.takeIf { it.isNotBlank() }?.let { put("country", it) }
+            deviceFingerprint?.takeIf { it.isNotBlank() }?.let { put("deviceFingerprint", it) }
+        }.toString()
+        val res = HttpTransport.execute(
+            HttpRequest(
+                "POST", "${config.publicAppUrl.trimEnd('/')}/api/internal/vault",
+                mapOf("Content-Type" to "application/json"), body
+            )
+        )
+        val root = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: throw SquidApiException("Share metadata failed (${res.statusCode})", res.statusCode)
+        if (root.boolOrFalse("allowed").not()) {
+            throw SquidApiException(root.strOrNull("reason") ?: "Access denied", res.statusCode)
+        }
+        val info = root["info"]?.jsonObject
+            ?: throw SquidApiException("Share metadata was empty", res.statusCode)
+        return info.toPublicShareFile()
+    }
+
+    override suspend fun getFolderShareContents(
+        shareId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): List<PublicShareFolderFile> {
+        val body = buildJsonObject {
+            put("op", "folder-share-meta")
+            put("shareId", shareId)
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+            country?.takeIf { it.isNotBlank() }?.let { put("country", it) }
+            deviceFingerprint?.takeIf { it.isNotBlank() }?.let { put("deviceFingerprint", it) }
+        }.toString()
+        val res = HttpTransport.execute(
+            HttpRequest(
+                "POST", "${config.publicAppUrl.trimEnd('/')}/api/internal/vault",
+                mapOf("Content-Type" to "application/json"), body
+            )
+        )
+        val root = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: throw SquidApiException("Folder share failed (${res.statusCode})", res.statusCode)
+        if (root.boolOrFalse("allowed").not()) {
+            throw SquidApiException(root.strOrNull("reason") ?: "Access denied", res.statusCode)
+        }
+        return (root["files"] as? JsonArray)?.mapNotNull { el ->
+            runCatching { el.jsonObject.toPublicShareFolderFile() }.getOrNull()
+        }.orEmpty()
+    }
+
+    override suspend fun logShareView(shareId: String, country: String?) {
+        runCatching {
+            val body = buildJsonObject {
+                put("action", "view")
+                put("shareId", shareId)
+                country?.takeIf { it.isNotBlank() }?.let { put("country", it) }
+            }.toString()
+            HttpTransport.execute(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/functions/v1/share-access",
+                    headers(jsonBody = true) + mapOf("Authorization" to "Bearer ${config.anonKey}"),
+                    body
+                )
+            )
+        }
+    }
+
+    override suspend fun logShareDownload(
+        shareId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): PublicShareAccess {
+        val body = buildJsonObject {
+            put("action", "download")
+            put("shareId", shareId)
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+            country?.takeIf { it.isNotBlank() }?.let { put("country", it) }
+            deviceFingerprint?.takeIf { it.isNotBlank() }?.let { put("deviceFingerprint", it) }
+        }.toString()
+        val res = HttpTransport.execute(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/share-access",
+                headers(jsonBody = true) + mapOf("Authorization" to "Bearer ${config.anonKey}"),
+                body
+            )
+        )
+        val obj = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: throw SquidApiException("Download check failed (${res.statusCode})", res.statusCode)
+        if (res.statusCode !in 200..299) {
+            throw SquidApiException(obj.strOrNull("error") ?: "Download denied", res.statusCode)
+        }
+        return PublicShareAccess(
+            allowed = true,
+            burnAfterReading = obj.boolOrFalse("burn_after_reading"),
+            watermarkEmail = obj.boolOrFalse("watermark_email"),
+            viewOnly = obj.boolOrFalse("view_only"),
+            sharedEncryptionKey = obj.strOrNull("shared_encryption_key")
+        )
     }
 
     override suspend fun listFileRequests(session: AuthSession): List<FileRequest> {
@@ -2390,10 +2614,19 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         }
     }
 
-    override suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray {
+    override suspend fun cloudDownloadFile(
+        session: AuthSession,
+        fileId: String,
+        onProgress: (Int) -> Unit
+    ): ByteArray {
         val file = fileById(session, fileId)
             ?: throw SquidApiException("File not found")
-        return Res54.download(config, session, file, maxChunks = null)
+        onProgress(2)
+        val bytes = Res54.download(config, session, file, maxChunks = null) { p ->
+            onProgress((p * 100).toInt().coerceIn(2, 99))
+        }
+        onProgress(100)
+        return bytes
     }
 
     override suspend fun previewFile(
@@ -2628,6 +2861,43 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         expiresAt = strOrNull("expires_at"),
         isActive = prim("is_active")?.contentOrNull?.toBooleanStrictOrNull() ?: true,
         createdAt = str("created_at")
+    )
+
+    private fun JsonObject.toPublicShareFile(): PublicShareFile = PublicShareFile(
+        fileId = str("file_id"),
+        fileName = str("file_name"),
+        fileType = str("file_type"),
+        fileSize = prim("file_size")?.contentOrNull?.toLongOrNull() ?: 0L,
+        fileCreatedAt = str("file_created_at"),
+        fileUpdatedAt = str("file_updated_at"),
+        isEncrypted = boolOrFalse("is_encrypted"),
+        storagePath = str("storage_path"),
+        ownerId = str("owner_id"),
+        shareCreatedAt = strOrNull("share_created_at"),
+        shareExpiresAt = strOrNull("share_expires_at"),
+        shareDownloadLimit = prim("share_download_limit")?.contentOrNull?.toIntOrNull(),
+        shareDownloadCount = prim("share_download_count")?.contentOrNull?.toIntOrNull() ?: 0,
+        shareViewOnly = boolOrFalse("share_view_only"),
+        shareRequireEmail = boolOrFalse("share_require_email"),
+        sharedEncryptionKey = strOrNull("shared_encryption_key"),
+        isFolderShare = boolOrFalse("is_folder_share"),
+        folderId = strOrNull("folder_id"),
+        folderName = strOrNull("folder_name"),
+        isByok = boolOrFalse("is_byok"),
+        fileTags = (this["file_tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
+        fileEncryptionKey = strOrNull("file_encryption_key")
+    )
+
+    private fun JsonObject.toPublicShareFolderFile(): PublicShareFolderFile = PublicShareFolderFile(
+        fileId = str("file_id"),
+        fileName = str("file_name"),
+        fileType = str("file_type"),
+        fileSize = prim("file_size")?.contentOrNull?.toLongOrNull() ?: 0L,
+        fileCreatedAt = str("file_created_at"),
+        fileUpdatedAt = str("file_updated_at"),
+        isEncrypted = boolOrFalse("is_encrypted"),
+        storagePath = str("storage_path"),
+        sharedEncryptionKey = strOrNull("shared_encryption_key")
     )
 }
 
@@ -3034,7 +3304,14 @@ class FakeSquidApi(
         return file.copy(sizeBytes = bytes.size.toLong())
     }
 
-    override suspend fun cloudDownloadFile(session: AuthSession, fileId: String): ByteArray = ByteArray(0)
+    override suspend fun cloudDownloadFile(
+        session: AuthSession,
+        fileId: String,
+        onProgress: (Int) -> Unit
+    ): ByteArray {
+        onProgress(100)
+        return ByteArray(0)
+    }
 
     override suspend fun previewFile(
         session: AuthSession,
@@ -3089,9 +3366,55 @@ class FakeSquidApi(
 
     override suspend fun deleteShare(session: AuthSession, shareId: String) = Unit
 
-    override suspend fun createFileShare(session: AuthSession, fileId: String): String = "fakeShare_$fileId"
+    override suspend fun createFileShare(
+        session: AuthSession,
+        fileId: String,
+        options: ShareOptions
+    ): ShareResult = ShareResult("fakeShare_$fileId")
 
-    override suspend fun createFolderShare(session: AuthSession, folderId: String): String = "fakeFolderShare_$folderId"
+    override suspend fun checkShareAccess(
+        shareId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): PublicShareAccess = PublicShareAccess(allowed = true)
+
+    override suspend fun getSharedFileInfo(
+        shareId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): PublicShareFile = PublicShareFile(
+        fileId = "f3",
+        fileName = "harbor-light.png",
+        fileType = "image/png",
+        fileSize = 2_400_000,
+        fileCreatedAt = "2026-12-24T07:03:00Z",
+        isEncrypted = true,
+        shareCreatedAt = "2026-12-24T07:05:00Z"
+    )
+
+    override suspend fun getFolderShareContents(
+        shareId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): List<PublicShareFolderFile> = emptyList()
+
+    override suspend fun logShareView(shareId: String, country: String?) = Unit
+
+    override suspend fun logShareDownload(
+        shareId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): PublicShareAccess = PublicShareAccess(allowed = true)
+
+    override suspend fun createFolderShare(
+        session: AuthSession,
+        folderId: String,
+        options: ShareOptions
+    ): ShareResult = ShareResult("fakeFolderShare_$folderId")
 
     override suspend fun listFileRequests(session: AuthSession): List<FileRequest> = listOf(
         FileRequest("fr1", "Client uploads", description = "", slug = "client-uploads-3f2a1b7c",

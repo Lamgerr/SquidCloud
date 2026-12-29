@@ -4,11 +4,12 @@
     "details": [
       {
         "appIDs": ["REPLACE_TEAM_ID.live.squidcloud.app"],
-        "paths": ["/oauth/*", "/dashboard*", "/auth*"],
+        "paths": ["/oauth/*", "/dashboard*", "/auth*", "/s/*"],
         "components": [
           { "#": "/oauth/*" },
           { "#": "/dashboard*" },
-          { "#": "/auth*" }
+          { "#": "/auth*" },
+          { "#": "/s/*" }
         ]
       }
     ]

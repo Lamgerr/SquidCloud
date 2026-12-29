@@ -770,10 +770,12 @@ actual fun readStorageFile(path: String, maxBytes: Long): ByteArray? {
 
 actual fun nowEpochMs(): Long = System.currentTimeMillis()
 
-actual fun nowIsoUtc(): String {
+actual fun nowIsoUtc(): String = isoFromEpochMs(System.currentTimeMillis())
+
+actual fun isoFromEpochMs(ms: Long): String {
     val fmt = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", java.util.Locale.US)
     fmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
-    return fmt.format(java.util.Date())
+    return fmt.format(java.util.Date(ms))
 }
 
 actual fun randomBytes(count: Int): ByteArray =

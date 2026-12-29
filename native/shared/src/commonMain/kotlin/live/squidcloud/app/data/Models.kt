@@ -148,6 +148,78 @@ data class FolderItem(
     val path: String = ""
 )
 
+/** Options collected by the native share sheet (web: EnhancedShareDialog). */
+data class ShareOptions(
+    val shareType: String = "public",
+    val allowedUsers: List<String> = emptyList(),
+    val expiresAt: String? = null,
+    val accessCode: String? = null,
+    val downloadLimit: Int? = null,
+    val viewOnly: Boolean = false,
+    val requireEmail: Boolean = false,
+    val maxViews: Int? = null,
+    val burnAfterReading: Boolean = false,
+    val allowedCountries: List<String> = emptyList(),
+    val blockedCountries: List<String> = emptyList(),
+    val deviceFingerprint: String? = null,
+    val watermarkEmail: Boolean = false,
+    val sharedEncryptionKey: String? = null,
+    val shareSecretHash: String? = null
+)
+
+data class ShareResult(
+    val shareId: String,
+    val shareSecret: String? = null
+)
+
+/** Access decision from the public `share-access` edge function. */
+data class PublicShareAccess(
+    val allowed: Boolean,
+    val reason: String? = null,
+    val burnAfterReading: Boolean = false,
+    val watermarkEmail: Boolean = false,
+    val viewOnly: Boolean = false,
+    val sharedEncryptionKey: String? = null
+)
+
+/** Metadata released to a public share page after the guard passes. */
+data class PublicShareFile(
+    val fileId: String = "",
+    val fileName: String = "",
+    val fileType: String = "",
+    val fileSize: Long = 0,
+    val fileCreatedAt: String = "",
+    val fileUpdatedAt: String = "",
+    val isEncrypted: Boolean = false,
+    val storagePath: String = "",
+    val ownerId: String = "",
+    val shareCreatedAt: String? = null,
+    val shareExpiresAt: String? = null,
+    val shareDownloadLimit: Int? = null,
+    val shareDownloadCount: Int = 0,
+    val shareViewOnly: Boolean = false,
+    val shareRequireEmail: Boolean = false,
+    val sharedEncryptionKey: String? = null,
+    val isFolderShare: Boolean = false,
+    val folderId: String? = null,
+    val folderName: String? = null,
+    val isByok: Boolean = false,
+    val fileTags: List<String> = emptyList(),
+    val fileEncryptionKey: String? = null
+)
+
+data class PublicShareFolderFile(
+    val fileId: String,
+    val fileName: String,
+    val fileType: String = "",
+    val fileSize: Long = 0,
+    val fileCreatedAt: String = "",
+    val fileUpdatedAt: String = "",
+    val isEncrypted: Boolean = false,
+    val storagePath: String = "",
+    val sharedEncryptionKey: String? = null
+)
+
 /** One public share link (web: SharedView rows from the `shares` table). */
 data class ShareLink(
     val id: String,

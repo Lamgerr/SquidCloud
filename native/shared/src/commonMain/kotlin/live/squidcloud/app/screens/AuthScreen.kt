@@ -1207,13 +1207,11 @@ private fun OAuthButton(
             imageVector = icon,
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = Modifier.size(
-                when (provider) {
-                    "github" -> 22.dp
-                    "discord" -> 26.dp
-                    else -> 23.dp
-                }
-            )
+            modifier = if (provider == "discord") {
+                Modifier.width(26.dp).height(20.dp)
+            } else {
+                Modifier.size(if (provider == "github") 22.dp else 23.dp)
+            }
         )
     }
 }

@@ -147,7 +147,7 @@ object UploadManager {
                     throw e
                 } catch (e: Exception) {
                     update(task.id) {
-                        it.copy(state = UploadState.Failed, error = e.message ?: "Upload failed")
+                        it.copy(state = UploadState.Failed, error = friendlyTransferError(e))
                     }
                 }
                 delay(80)

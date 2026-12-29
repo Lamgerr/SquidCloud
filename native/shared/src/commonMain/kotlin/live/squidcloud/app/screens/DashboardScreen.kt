@@ -100,6 +100,9 @@ import live.squidcloud.app.components.icons.UsersIcon
 import live.squidcloud.app.components.icons.XIcon
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.DocumentPicker
+import live.squidcloud.app.data.DownloadManager
+import live.squidcloud.app.data.DownloadState
+import live.squidcloud.app.data.DownloadTask
 import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.FileRequest
 import live.squidcloud.app.data.FolderItem
@@ -190,6 +193,7 @@ fun DashboardScreen(
 
     var mediaOpen by remember { mutableStateOf(false) }
     var previewTarget by remember { mutableStateOf<FileItem?>(null) }
+    var shareTarget by remember { mutableStateOf<ShareTarget?>(null) }
     var showUploadDone by remember { mutableStateOf(false) }
     var showUploadFailed by remember { mutableStateOf(false) }
     var seenCompletion by remember { mutableStateOf(UploadManager.completedTick) }
@@ -462,29 +466,19 @@ fun DashboardScreen(
     }
 
     fun downloadFile(file: FileItem) {
-        scope.launchIfActive {
-            runSuspendCatching { api.cloudDownloadFile(session, file.id) }
-                .onSuccess { bytes ->
-                    val mime = file.type.ifBlank { live.squidcloud.app.data.mimeTypeForName(file.name) }
-                    val saved = saveToDownloads(file.name, mime, bytes)
-                    toast.show(if (saved != null) "Saved to Downloads" else "Could not save the file")
-                }
-                .onFailure { toast.show(it.message ?: "Download failed") }
+        DownloadManager.start(api, session, file) { ok, message ->
+            toast.show(if (ok) "Saved to Downloads" else (message ?: "Download failed"))
         }
     }
 
     fun shareFile(file: FileItem) {
-        scope.launchIfActive {
-            runSuspendCatching { api.createFileShare(session, file.id) }
-                .onSuccess { shareId ->
-                    val url = "$publicAppUrl/s/$shareId"
-                    copyToClipboard(url)
-                    shareText(url, file.name)
-                    toast.show("Link ready to share")
-                    reloadTick++
-                }
-                .onFailure { toast.show(it.message ?: "Could not create link") }
-        }
+        shareTarget = ShareTarget(
+            id = file.id,
+            name = file.name,
+            isFolder = file.isFolder,
+            type = file.type,
+            sizeBytes = file.sizeBytes
+        )
     }
 
     fun iconColourSheet() {
@@ -1104,11 +1098,11 @@ fun DashboardScreen(
                             reduced = reduced
                         ) {
                             sheet.close()
-                            scope.launchIfActive {
-                                runSuspendCatching { api.createFolderShare(session, folder.id) }
-                                    .onSuccess { shareId -> copyLink("$publicAppUrl/s/$shareId", "Link copied") }
-                                    .onFailure { toast.show(it.message ?: "Could not create link") }
-                            }
+                            shareTarget = ShareTarget(
+                                id = folder.id,
+                                name = folder.name,
+                                isFolder = true
+                            )
                         }
                         OptionRow(
                             icon = InfoIcon,
@@ -1454,9 +1448,10 @@ fun DashboardScreen(
                                     }
                                 }
 
-                                if (UploadManager.tasks.isNotEmpty()) {
+                                if (UploadManager.tasks.isNotEmpty() || DownloadManager.tasks.isNotEmpty()) {
                                     val activeTasks = UploadManager.tasks.filter {
-                                        !it.backup && (it.state == UploadState.Queued || it.state == UploadState.Running)
+                                        !it.backup && (it.state == UploadState.Queued ||
+                                            it.state == UploadState.Running || it.state == UploadState.Failed)
                                     }
                                     Column(
                                         Modifier.fillMaxWidth().padding(bottom = 16.dp),
@@ -1465,10 +1460,27 @@ fun DashboardScreen(
                                         activeTasks.take(4).forEach { task ->
                                             UploadCard(task, font)
                                         }
-                                        val hidden = activeTasks.size - 4
+                                        DownloadManager.tasks.take(4).forEach { task ->
+                                            DownloadCard(task, font) {
+                                                DownloadManager.start(
+                                                    api, session,
+                                                    FileItem(
+                                                        id = task.fileId,
+                                                        name = task.name,
+                                                        type = task.mime,
+                                                        sizeBytes = task.sizeBytes,
+                                                        createdAt = ""
+                                                    )
+                                                ) { ok, message ->
+                                                    toast.show(if (ok) "Saved to Downloads" else (message ?: "Download failed"))
+                                                }
+                                            }
+                                        }
+                                        val hidden = (activeTasks.size - 4).coerceAtLeast(0) +
+                                            (DownloadManager.tasks.size - 4).coerceAtLeast(0)
                                         if (hidden > 0) {
                                             Text(
-                                                "+$hidden more queued · the queue works in the background",
+                                                "+$hidden more transfers · they keep running in the background",
                                                 style = authText(font, 11),
                                                 color = V6Color.Mute
                                             )
@@ -1753,6 +1765,22 @@ fun DashboardScreen(
                 reduced = reduced,
                 onClose = { previewTarget = null },
                 onToast = { toast.show(it) }
+            )
+        }
+
+        shareTarget?.let { target ->
+            ShareSheet(
+                api = api,
+                session = session,
+                target = target,
+                publicAppUrl = publicAppUrl,
+                font = font,
+                reduced = reduced,
+                onDismiss = { shareTarget = null },
+                onCreated = {
+                    reloadTick++
+                    toast.show("Share link ready")
+                }
             )
         }
 
@@ -2131,6 +2159,74 @@ private fun UploadCard(task: UploadTask, font: FontFamily) {
             style = authText(font, 12, bold = true),
             color = if (failed) V6Color.Coral else V6Color.Mute
         )
+    }
+}
+
+@Composable
+private fun DownloadCard(task: DownloadTask, font: FontFamily, onRetry: () -> Unit) {
+    val failed = task.state == DownloadState.Failed
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(V6Color.Row)
+            .padding(12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PebbleFileIcon(task.name, 38.dp)
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(task.name, style = authText(font, 13, bold = true), color = V6Color.Ink, maxLines = 1)
+            Text(
+                when (task.state) {
+                    DownloadState.Running -> "Downloading · ${formatBytes(task.sizeBytes)}"
+                    DownloadState.Done -> "Saved to Downloads"
+                    DownloadState.Failed -> task.error ?: "Download failed"
+                },
+                style = authText(font, 11),
+                color = if (failed) V6Color.Coral else V6Color.Mute,
+                maxLines = 2,
+                modifier = Modifier.padding(top = 2.dp)
+            )
+            if (task.state == DownloadState.Running) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 7.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color.White.copy(alpha = 0.07f))
+                ) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth(task.progress.coerceIn(0, 100) / 100f)
+                            .height(4.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(V6Color.Sage)
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(10.dp))
+        if (failed) {
+            PressBox(
+                onClick = onRetry, reduced = false,
+                modifier = Modifier
+                    .height(32.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(V6Color.Coral.copy(alpha = 0.12f))
+                    .padding(horizontal = 10.dp)
+            ) { Text("Retry", style = authText(font, 10, bold = true), color = V6Color.Coral) }
+        } else {
+            Text(
+                when (task.state) {
+                    DownloadState.Done -> "Done"
+                    else -> "${task.progress}%"
+                },
+                style = authText(font, 12, bold = true),
+                color = V6Color.Mute
+            )
+        }
     }
 }
 
