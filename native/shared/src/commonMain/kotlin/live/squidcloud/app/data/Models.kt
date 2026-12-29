@@ -88,7 +88,10 @@ data class FileItem(
     val tags: List<String> = emptyList(),
     val userId: String = "",
     val isPublic: Boolean = false,
-    val workspaceId: String? = null
+    val workspaceId: String? = null,
+    val processor: String = "",
+    val storageProviderId: String? = null,
+    val externalObjectKey: String? = null
 )
 
 /** Stable, user-visible facts about the phone that owns this install. */

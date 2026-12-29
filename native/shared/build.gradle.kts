@@ -29,6 +29,7 @@ kotlin {
     sourceSets {
         commonMain.dependencies {
             implementation(compose.runtime)
+            implementation(compose.components.resources)
             implementation(compose.foundation)
             implementation(compose.animation)
             implementation(compose.ui)
@@ -46,6 +47,11 @@ kotlin {
             implementation(libs.androidx.media3.ui)
         }
     }
+}
+
+compose.resources {
+    publicResClass = true
+    packageOfResClass = "live.squidcloud.app.resources"
 }
 
 android {

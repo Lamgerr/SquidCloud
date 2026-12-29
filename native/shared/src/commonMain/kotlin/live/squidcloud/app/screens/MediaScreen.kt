@@ -47,11 +47,13 @@ import live.squidcloud.app.components.icons.PlayIcon
 import live.squidcloud.app.components.icons.ShieldCheckIcon
 import live.squidcloud.app.components.icons.UploadIcon
 import live.squidcloud.app.components.Text
-import live.squidcloud.app.components.icons.pebbleIconForName
+import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.data.AppPrefs
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.FileItem
+import live.squidcloud.app.data.HapticKind
 import live.squidcloud.app.data.MediaBackup
+import live.squidcloud.app.data.performHaptic
 import live.squidcloud.app.data.SharedFileInfo
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.UploadManager
@@ -185,17 +187,13 @@ fun MediaScreen(
             showToast("Everything is backed up")
             return
         }
-        val batch = items.take(MediaBackup.BATCH_SIZE)
         awaitingBackup = true
         backupStartTick = UploadManager.completedTick
         scope.launchIfActive {
             try {
                 val path = MediaBackup.folderPath(api, session, workspaceId)
-                UploadManager.enqueue(api, session, workspaceId, path, batch)
-                showToast(
-                    if (batch.size < items.size) "Backing up ${batch.size} of ${items.size}"
-                    else "Backing up ${batch.size} item${if (batch.size == 1) "" else "s"}"
-                )
+                UploadManager.enqueue(api, session, workspaceId, path, items, backup = true)
+                showToast("Backing up ${items.size} item${if (items.size == 1) "" else "s"}")
             } catch (e: Exception) {
                 awaitingBackup = false
                 showToast(e.message ?: "Could not start backup")
@@ -350,7 +348,8 @@ fun MediaScreen(
             lastBackupMs = nowEpochMs()
             AppPrefs.setString("media_last_backup", lastBackupMs.toString())
             reloadTick++
-            showToast("Backup batch complete")
+            performHaptic(HapticKind.Success)
+            showToast("Backup complete")
             if (autoBackup) {
                 delay(900)
                 val more = runSuspendCatching { MediaBackup.pendingItems(api, session, workspaceId) }
@@ -378,7 +377,7 @@ fun MediaScreen(
                     autoBackup = it
                     AppPrefs.setBool("media_auto_backup", it)
                     showToast(
-                        if (it) "Auto backup on · batches of ${MediaBackup.BATCH_SIZE}"
+                        if (it) "Auto backup on · continuous"
                         else "Auto backup off"
                     )
                 }
@@ -510,8 +509,7 @@ fun MediaScreen(
                         V6Icon(UploadIcon, V6Color.CtaInk, 17.dp)
                         Spacer(Modifier.width(8.dp))
                         Text(
-                            if (pending.size > MediaBackup.BATCH_SIZE) "Back up next ${MediaBackup.BATCH_SIZE}"
-                            else "Back up ${pending.size} item${if (pending.size == 1) "" else "s"}",
+                            "Back up ${pending.size} item${if (pending.size == 1) "" else "s"}",
                             style = authText(font, 14, bold = true),
                             color = V6Color.CtaInk
                         )
@@ -572,7 +570,7 @@ fun MediaScreen(
                     Modifier.fillMaxWidth().padding(top = 48.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    V6Icon(pebbleIconForName("photo.jpg"), V6Color.Mute, 46.dp)
+                    PebbleFileIcon("photo.jpg", 46.dp)
                     Spacer(Modifier.height(12.dp))
                     Text(
                         if (filter == "all") "No backup yet" else "No ${filter} items yet",
@@ -761,7 +759,7 @@ private fun MediaTile(
                         .clip(RoundedCornerShape(12.dp))
                 )
             } else {
-                V6Icon(pebbleIconForName(name), V6Color.Ink, 38.dp)
+                PebbleFileIcon(name, 38.dp)
             }
             if (kind == "video") {
                 Box(

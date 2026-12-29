@@ -99,7 +99,9 @@ import live.squidcloud.app.components.icons.GitHubIcon
 import live.squidcloud.app.components.icons.GoogleIcon
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.MfaFactor
+import live.squidcloud.app.data.HapticKind
 import live.squidcloud.app.data.PasskeyOutcome
+import live.squidcloud.app.data.performHaptic
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.authFontFamily
 import live.squidcloud.app.data.prefersReducedMotion
@@ -149,7 +151,6 @@ fun AuthScreen(
     modifier: Modifier = Modifier,
     startSignUp: Boolean = false,
     onPasskey: () -> Unit = {},
-    onPasskeyBrowser: (String?) -> Unit = {},
     onSignOut: () -> Unit = {},
     startInReset: Boolean = false,
     recoverySession: AuthSession? = null,
@@ -559,12 +560,15 @@ fun AuthScreen(
                                                 toast(outcome.message!!)
                                             }
                                             else -> {
-                                                // No local prompt (old OS / no provider)
-                                                // or the server refused the native
-                                                // assertion: fall back to the TS
-                                                // site's own passkey flow, whose
-                                                // browser origin always matches.
-                                                onPasskeyBrowser(email)
+                                                passkeyLoading = false
+                                                toast(
+                                                    outcome.message?.takeIf { it.isNotBlank() }
+                                                        ?: if (!outcome.available) {
+                                                            "Set up a passkey in Account → Security first."
+                                                        } else {
+                                                            "Passkey sign-in failed. Try again or use your password."
+                                                        }
+                                                )
                                             }
                                         }
                                     }
@@ -1203,6 +1207,7 @@ private fun OAuthButton(
             modifier = Modifier.size(
                 when (provider) {
                     "github" -> 22.dp
+                    "discord" -> 26.dp
                     else -> 23.dp
                 }
             )
@@ -1548,7 +1553,10 @@ internal fun PressBox(
     Box(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clickable(interactionSource = interaction, indication = null, enabled = enabled) { onClick() },
+            .clickable(interactionSource = interaction, indication = null, enabled = enabled) {
+                performHaptic(HapticKind.Tap)
+                onClick()
+            },
         contentAlignment = Alignment.Center
     ) { content() }
 }

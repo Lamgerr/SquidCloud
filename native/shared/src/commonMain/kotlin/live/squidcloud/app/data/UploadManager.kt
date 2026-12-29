@@ -21,7 +21,8 @@ data class UploadTask(
     val progress: Int,
     val state: UploadState,
     val uri: String = "",
-    val error: String? = null
+    val error: String? = null,
+    val backup: Boolean = false
 )
 
 /**
@@ -55,12 +56,26 @@ object UploadManager {
             return running.sumOf { it.progress } / running.size
         }
 
+    val backupActive: Boolean
+        get() = tasks.any { it.backup && (it.state == UploadState.Queued || it.state == UploadState.Running) }
+
+    val backupProgress: Int
+        get() {
+            val running = tasks.filter { it.backup && (it.state == UploadState.Queued || it.state == UploadState.Running) }
+            if (running.isEmpty()) return if (tasks.any { it.backup }) 100 else 0
+            return running.sumOf { it.progress } / running.size
+        }
+
+    val backupFailed: Boolean
+        get() = tasks.any { it.backup && it.state == UploadState.Failed }
+
     fun enqueue(
         api: SquidApi,
         session: AuthSession,
         workspaceId: String?,
         folderPath: String?,
-        items: List<SharedFileInfo>
+        items: List<SharedFileInfo>,
+        backup: Boolean = false
     ) {
         if (items.isEmpty()) return
         val alreadyQueued = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
@@ -74,10 +89,11 @@ object UploadManager {
                 sizeBytes = item.sizeBytes,
                 progress = 0,
                 state = UploadState.Queued,
-                uri = item.uri
+                uri = item.uri,
+                backup = backup
             )
         }
-        tasks = (tasks + queued).takeLast(160)
+        tasks = (tasks + queued).takeLast(400)
         keepUploadsAlive(true, "Preparing ${fresh.size} upload${if (fresh.size == 1) "" else "s"}", 0, fresh.first().name)
         scope.launch {
             queued.forEach { task ->

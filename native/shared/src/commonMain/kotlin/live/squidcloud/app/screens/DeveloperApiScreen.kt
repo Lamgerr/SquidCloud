@@ -306,115 +306,85 @@ fun DeveloperApiScreen(
                     V6RoundButton(onClick = onBack, reduced = reduced, description = "Back", size = 44.dp) {
                         V6Icon(ChevronLeftIcon, V6Color.Ink, 20.dp)
                     }
-                    Box(
-                        Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(percent = 50))
-                            .background(V6Color.Ink)
-                            .clickable { onOpenAccount() },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        val initial = remember(session.email, session.fullName) {
-                            (session.fullName.ifBlank { null } ?: session.email)
-                                .firstOrNull()?.uppercase() ?: "A"
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            Modifier
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(V6Color.Sage.copy(alpha = 0.12f))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(V6Color.Sage))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                if (health.any { !it.online } && health.isNotEmpty()) "DEGRADED" else "LIVE",
+                                style = authText(font, 10, bold = true).copy(letterSpacing = 1.2.sp),
+                                color = V6Color.Sage
+                            )
                         }
-                        Text(initial, style = authText(font, 18, bold = true), color = Color.Black)
+                        Spacer(Modifier.width(10.dp))
+                        Box(
+                            Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(percent = 50))
+                                .background(V6Color.Ink)
+                                .clickable { onOpenAccount() },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val initial = remember(session.email, session.fullName) {
+                                (session.fullName.ifBlank { null } ?: session.email)
+                                    .firstOrNull()?.uppercase() ?: "A"
+                            }
+                            Text(initial, style = authText(font, 18, bold = true), color = Color.Black)
+                        }
                     }
                 }
+                Text(
+                    "DEVELOPER PLATFORM",
+                    style = authText(font, 10, bold = true).copy(letterSpacing = 2.0.sp),
+                    color = V6Color.Mute,
+                    modifier = Modifier.padding(top = 26.dp)
+                )
+                Text(
+                    "Ship on SquidCloud",
+                    style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
+                    color = V6Color.Ink,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                Text(
+                    "Encrypted storage, API keys and live usage in one place.",
+                    style = authText(font, 14),
+                    color = V6Color.Mute,
+                    modifier = Modifier.padding(top = 7.dp)
+                )
+
+                DevHeroCard(
+                    baseUrl = baseUrl,
+                    requests = if (usageLoading) "…" else formatCount(usage.requestsMonth),
+                    keys = if (keysLoading) "…" else keys.size.toString(),
+                    credits = if (usageLoading) "…" else (usage.creditsRemaining?.let { formatCount(it) } ?: "∞"),
+                    font = font,
+                    reduced = reduced,
+                    onCopy = { copy(baseUrl, "Base URL copied") }
+                )
+
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 20.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            "Developer API",
-                            style = authText(font, 34, bold = true).copy(lineHeight = 36.sp),
-                            color = V6Color.Ink
-                        )
-                        Text(
-                            "Build against the same encrypted backend as the app.",
-                            style = authText(font, 13),
-                            color = V6Color.Mute,
-                            modifier = Modifier.padding(top = 5.dp)
-                        )
-                    }
-                    Row(
-                        Modifier
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(V6Color.Sage.copy(alpha = 0.12f))
-                            .padding(horizontal = 10.dp, vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(V6Color.Sage))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            if (health.any { !it.online } && health.isNotEmpty()) "Degraded" else "Operational",
-                            style = authText(font, 10, bold = true),
-                            color = V6Color.Sage
-                        )
-                    }
-                }
-                BaseUrlCard(baseUrl, font, reduced) { copy(baseUrl, "Base URL copied") }
-                Row(
-                    Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    DevStatCard(
-                        label = "Requests",
-                        value = if (usageLoading) "…" else formatCount(usage.requestsMonth),
-                        sub = "This month",
-                        icon = ActivityIcon,
-                        font = font,
-                        modifier = Modifier.weight(1f),
-                        onClick = { openPage(DevPage.Status) }
-                    )
-                    DevStatCard(
-                        label = "Keys",
-                        value = when {
-                            keysLoading -> "…"
-                            else -> keys.size.toString()
-                        },
-                        sub = "Active",
-                        icon = KeyRoundIcon,
-                        font = font,
-                        modifier = Modifier.weight(1f),
-                        onClick = { openPage(DevPage.Keys) }
-                    )
-                    DevStatCard(
-                        label = "Credits",
-                        value = if (usageLoading) "…" else (usage.creditsRemaining?.let { formatCount(it) } ?: "∞"),
-                        sub = "Balance",
-                        icon = HardDriveIcon,
-                        font = font,
-                        modifier = Modifier.weight(1f),
-                        onClick = { openPage(DevPage.Status) }
-                    )
-                }
-                Row(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(V6Color.Row)
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    Modifier.fillMaxWidth().padding(top = 16.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "Today",
-                        style = authText(font, 12),
+                        "TODAY",
+                        style = authText(font, 10, bold = true).copy(letterSpacing = 1.8.sp),
                         color = V6Color.Mute
                     )
+                    Spacer(Modifier.weight(1f))
                     Text(
                         if (usageLoading) "…" else "${formatCount(usage.requestsToday)} requests",
                         style = authText(font, 12, bold = true).copy(fontFamily = FontFamily.Monospace),
                         color = V6Color.Ink
                     )
-                    Text(
-                        if (usage.last7Days.isNotEmpty()) "7-day window" else "Live",
-                        style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
-                        color = V6Color.Mute
-                    )
                 }
+
                 // 7-day requests chart (api_request_logs).
                 Column(
                     Modifier
@@ -430,7 +400,7 @@ fun DeveloperApiScreen(
                         verticalAlignment = Alignment.Bottom
                     ) {
                         Column {
-                            Text("Requests", style = authText(font, 14, bold = true), color = V6Color.Ink)
+                            Text("Traffic", style = authText(font, 14, bold = true), color = V6Color.Ink)
                             Text("Last 7 days", style = authText(font, 11), color = V6Color.Mute)
                         }
                         Text(
@@ -784,6 +754,91 @@ fun DeveloperApiScreen(
 
         V6SheetHost(controller = sheet, maxHeight = rootMaxHeight, font = font, reduced = reduced)
         V6ToastHost(state = toast, reduced = reduced, font = font)
+    }
+}
+
+@Composable
+private fun DevHeroCard(
+    baseUrl: String,
+    requests: String,
+    keys: String,
+    credits: String,
+    font: FontFamily,
+    reduced: Boolean,
+    onCopy: () -> Unit
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 20.dp)
+            .clip(RoundedCornerShape(28.dp))
+            .background(Color(0xFF141614))
+            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(28.dp))
+            .padding(18.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                "BASE URL",
+                style = authText(font, 10, bold = true).copy(letterSpacing = 1.8.sp),
+                color = V6Color.Mute,
+                modifier = Modifier.weight(1f)
+            )
+            PressBox(
+                onClick = onCopy,
+                reduced = reduced,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(horizontal = 12.dp, vertical = 7.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    V6Icon(CopyIcon, V6Color.Sage, 13.dp)
+                    Spacer(Modifier.width(6.dp))
+                    Text("Copy", style = authText(font, 11, bold = true), color = V6Color.Sage)
+                }
+            }
+        }
+        Text(
+            baseUrl,
+            style = authText(font, 12).copy(fontFamily = FontFamily.Monospace),
+            color = V6Color.Ink,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(top = 8.dp)
+        )
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(vertical = 16.dp)
+                .height(1.dp)
+                .background(Color.White.copy(alpha = 0.07f))
+        )
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            DevMetric("Requests", requests, "This month", font, Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(38.dp).background(Color.White.copy(alpha = 0.07f)))
+            DevMetric("Keys", keys, "Active", font, Modifier.weight(1f))
+            Box(Modifier.width(1.dp).height(38.dp).background(Color.White.copy(alpha = 0.07f)))
+            DevMetric("Credits", credits, "Balance", font, Modifier.weight(1f))
+        }
+    }
+}
+
+@Composable
+private fun DevMetric(
+    label: String,
+    value: String,
+    sub: String,
+    font: FontFamily,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier.padding(horizontal = 12.dp)) {
+        Text(
+            value,
+            style = authText(font, 24, bold = true).copy(fontFamily = FontFamily.Monospace, lineHeight = 28.sp),
+            color = V6Color.Ink
+        )
+        Text(label, style = authText(font, 11, bold = true), color = V6Color.Sage)
+        Text(sub, style = authText(font, 10), color = V6Color.Mute)
     }
 }
 

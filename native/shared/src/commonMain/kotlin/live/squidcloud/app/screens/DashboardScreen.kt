@@ -1,6 +1,14 @@
 package live.squidcloud.app.screens
 
 import live.squidcloud.app.screens.preview.PreviewModal
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -43,6 +51,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -75,7 +84,8 @@ import live.squidcloud.app.components.icons.LinkIcon
 import live.squidcloud.app.components.icons.LockKeyholeIcon
 import live.squidcloud.app.components.icons.LockKeyholeOpenIcon
 import live.squidcloud.app.components.icons.MoreVerticalIcon
-import live.squidcloud.app.components.icons.PebbleFolderIcon
+import live.squidcloud.app.components.icons.PebbleFileIcon
+import live.squidcloud.app.components.icons.PebbleFolderGlyph
 import live.squidcloud.app.components.icons.PlusIcon
 import live.squidcloud.app.components.icons.SearchIcon
 import live.squidcloud.app.components.icons.Share2Icon
@@ -86,7 +96,6 @@ import live.squidcloud.app.components.icons.UploadIcon
 import live.squidcloud.app.components.icons.UsersFillIcon
 import live.squidcloud.app.components.icons.UsersIcon
 import live.squidcloud.app.components.icons.XIcon
-import live.squidcloud.app.components.icons.pebbleIconForName
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.DocumentPicker
 import live.squidcloud.app.data.FileItem
@@ -101,7 +110,9 @@ import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.SquidApiException
 import live.squidcloud.app.data.UploadManager
 import live.squidcloud.app.data.UploadState
+import live.squidcloud.app.data.HapticKind
 import live.squidcloud.app.data.UploadTask
+import live.squidcloud.app.data.performHaptic
 import live.squidcloud.app.data.VaultSession
 import live.squidcloud.app.data.Workspace
 import live.squidcloud.app.data.authFontFamily
@@ -177,7 +188,10 @@ fun DashboardScreen(
     var mediaOpen by remember { mutableStateOf(false) }
     var previewTarget by remember { mutableStateOf<FileItem?>(null) }
     var showUploadDone by remember { mutableStateOf(false) }
+    var showUploadFailed by remember { mutableStateOf(false) }
     var seenCompletion by remember { mutableStateOf(UploadManager.completedTick) }
+    var seenFailure by remember { mutableStateOf(UploadManager.tasks.count { it.state == UploadState.Failed }) }
+    var dockVisible by remember { mutableStateOf(true) }
     val scrollState = rememberScrollState()
 
     var folderNameInput by remember { mutableStateOf("") }
@@ -258,13 +272,38 @@ fun DashboardScreen(
     LaunchedEffect(UploadManager.lastCompletedAt) {
         if (UploadManager.lastCompletedAt > 0) {
             showUploadDone = true
+            performHaptic(HapticKind.Success)
             delay(2_600)
             showUploadDone = false
         }
     }
 
+    LaunchedEffect(UploadManager.tasks) {
+        val failures = UploadManager.tasks.count { it.state == UploadState.Failed }
+        if (failures > seenFailure) {
+            seenFailure = failures
+            showUploadFailed = true
+            performHaptic(HapticKind.Error)
+            delay(3_200)
+            showUploadFailed = false
+        } else if (failures == 0) {
+            seenFailure = 0
+        }
+    }
+
     LaunchedEffect(tab) {
         scrollState.scrollTo(0)
+        dockVisible = true
+    }
+
+    LaunchedEffect(scrollState) {
+        var last = 0
+        snapshotFlow { scrollState.value }.collect { y ->
+            if (y <= 8) dockVisible = true
+            else if (y > last + 8) dockVisible = false
+            else if (y < last - 8) dockVisible = true
+            last = y
+        }
     }
 
 
@@ -701,7 +740,7 @@ fun DashboardScreen(
                     content = {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             OptionRow(
-                                icon = PebbleFolderIcon,
+                                glyph = { PebbleFolderGlyph(46.dp) },
                                 title = "My files",
                                 font = font,
                                 reduced = reduced,
@@ -716,7 +755,7 @@ fun DashboardScreen(
                             }
                             allFolders.forEach { folder ->
                                 OptionRow(
-                                    icon = PebbleFolderIcon,
+                                    glyph = { PebbleFolderGlyph(46.dp) },
                                     title = folder.name,
                                     font = font,
                                     reduced = reduced,
@@ -1135,7 +1174,7 @@ fun DashboardScreen(
                     Modifier
                         .fillMaxWidth()
                         .heightIn(min = rootMaxHeight)
-                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 48.dp)
+                        .padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 116.dp)
                         .imePadding()
                 ) {
                     Column(Modifier.fillMaxWidth().widthIn(max = 560.dp).align(Alignment.TopCenter)) {
@@ -1181,47 +1220,22 @@ fun DashboardScreen(
                                 }
                                 AvatarRing(
                                     initial = userInitial,
-                                    busy = UploadManager.active,
+                                    busy = UploadManager.backupActive,
                                     done = showUploadDone,
-                                    progress = UploadManager.progress,
+                                    failed = showUploadFailed || UploadManager.backupFailed,
+                                    queued = UploadManager.tasks.any { it.backup && it.state == UploadState.Queued },
+                                    progress = UploadManager.backupProgress,
                                     font = font,
                                     onClick = { profileSheet() }
                                 )
                             }
                         }
                         Spacer(Modifier.height(18.dp))
-                        DashboardTabBar(
-                            tab = tab,
-                            font = font,
-                            reduced = reduced,
-                            onFiles = {
-                                tab = DashTab.Files
-                                selected = emptySet()
-                                findMode = false
-                                scope.launchIfActive { scrollState.animateScrollTo(0) }
-                            },
-                            onShared = {
-                                tab = DashTab.Shared
-                                selected = emptySet()
-                                findMode = false
-                            },
-                            onRequests = {
-                                tab = DashTab.Requests
-                                selected = emptySet()
-                                findMode = false
-                            },
-                            onTrash = {
-                                tab = DashTab.Trash
-                                selected = emptySet()
-                                findMode = false
-                            },
-                            onAdd = { addSheet() }
-                        )
-                        Spacer(Modifier.height(24.dp))
+                        Spacer(Modifier.height(26.dp))
 
                         when (tab) {
                             DashTab.Files -> {
-                                if (UploadManager.active) {
+                                if (UploadManager.backupActive) {
                                     BackupStatusCard(font = font, reduced = reduced) { mediaOpen = true }
                                     Spacer(Modifier.height(18.dp))
                                 }
@@ -1364,7 +1378,7 @@ fun DashboardScreen(
 
                                 if (UploadManager.tasks.isNotEmpty()) {
                                     val activeTasks = UploadManager.tasks.filter {
-                                        it.state == UploadState.Queued || it.state == UploadState.Running
+                                        !it.backup && (it.state == UploadState.Queued || it.state == UploadState.Running)
                                     }
                                     Column(
                                         Modifier.fillMaxWidth().padding(bottom = 16.dp),
@@ -1388,7 +1402,7 @@ fun DashboardScreen(
                                     Text("Loading vault index…", style = authText(font, 13), color = V6Color.Mute)
                                 } else if (visibleFolders.isEmpty() && visibleFiles.isEmpty()) {
                                     DashEmpty(
-                                        icon = PebbleFolderIcon,
+                                        glyph = { PebbleFolderGlyph(44.dp) },
                                         text = if (q.isNotBlank()) "No matches"
                                         else "This folder is empty. Tap the + button to add files.",
                                         font = font,
@@ -1556,7 +1570,7 @@ fun DashboardScreen(
                                         trash.forEach { file ->
                                             val days = trashDaysLeft(file.deletedAt)
                                             PebblePillRow(
-                                                icon = pebbleIconForName(file.name),
+                                                glyph = { PebbleFileIcon(file.name, 46.dp) },
                                                 title = file.name,
                                                 sub = listOfNotNull(
                                                     formatBytes(file.sizeBytes).takeIf { file.sizeBytes > 0 },
@@ -1575,6 +1589,77 @@ fun DashboardScreen(
                 }
             }
 
+            // Floating five-button dock (Files / Shared / Add / Requests / Trash).
+            val dockOffset by animateDpAsState(
+                targetValue = if (dockVisible) 0.dp else 120.dp,
+                animationSpec = tween(320, easing = VarE),
+                label = "dock-offset"
+            )
+            val dockAlpha by animateFloatAsState(
+                targetValue = if (dockVisible) 1f else 0f,
+                animationSpec = tween(220, easing = VarE),
+                label = "dock-alpha"
+            )
+            val dockIndex = when (tab) {
+                DashTab.Files -> 0
+                DashTab.Shared -> 1
+                DashTab.Requests -> 3
+                DashTab.Trash -> 4
+            }
+            val pillX by animateDpAsState(
+                targetValue = 46.dp * dockIndex,
+                animationSpec = tween(360, easing = VarE),
+                label = "dock-pill"
+            )
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .offset(y = dockOffset)
+                    .graphicsLayer { alpha = dockAlpha }
+                    .padding(bottom = 14.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Box(
+                    Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color(0xFF1B1D1B))
+                        .padding(5.dp)
+                ) {
+                    Box(
+                        Modifier
+                            .offset(x = pillX)
+                            .size(46.dp, 44.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(V6Color.Sage)
+                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        DockButton(HouseIcon, tab == DashTab.Files, "Files", activeIcon = HouseFillIcon) {
+                            tab = DashTab.Files
+                            selected = emptySet()
+                            findMode = false
+                            scope.launchIfActive { scrollState.animateScrollTo(0) }
+                        }
+                        DockButton(UsersIcon, tab == DashTab.Shared, "Shared", activeIcon = UsersFillIcon) {
+                            tab = DashTab.Shared
+                            selected = emptySet()
+                            findMode = false
+                        }
+                        DockButton(PlusIcon, false, "Add") { addSheet() }
+                        DockButton(InboxIcon, tab == DashTab.Requests, "File requests", activeIcon = InboxFillIcon) {
+                            tab = DashTab.Requests
+                            selected = emptySet()
+                            findMode = false
+                        }
+                        DockButton(Trash2Icon, tab == DashTab.Trash, "Trash", activeIcon = Trash2FillIcon) {
+                            tab = DashTab.Trash
+                            selected = emptySet()
+                            findMode = false
+                        }
+                    }
+                }
+            }
         }
 
         V6SheetHost(controller = sheet, maxHeight = rootMaxHeight, font = font, reduced = reduced)
@@ -1628,11 +1713,7 @@ private fun FolderCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.Top
             ) {
-                Image(
-                    imageVector = PebbleFolderIcon,
-                    contentDescription = null,
-                    modifier = Modifier.size(44.dp)
-                )
+                PebbleFolderGlyph(44.dp)
                 if (selectionMode) {
                     PressBox(
                         onClick = onToggle, reduced = reduced,
@@ -1683,11 +1764,7 @@ private fun FileRow(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Image(
-                imageVector = pebbleIconForName(file.name),
-                contentDescription = null,
-                modifier = Modifier.size(46.dp)
-            )
+            PebbleFileIcon(file.name, 46.dp)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(
@@ -1727,7 +1804,7 @@ private fun FileRow(
 
 @Composable
 private fun PebblePillRow(
-    icon: ImageVector,
+    glyph: @Composable () -> Unit,
     title: String,
     sub: String,
     font: FontFamily,
@@ -1747,7 +1824,7 @@ private fun PebblePillRow(
                 .padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Image(imageVector = icon, contentDescription = null, modifier = Modifier.size(46.dp))
+                glyph()
                 Spacer(Modifier.width(14.dp))
                 Column(Modifier.weight(1f)) {
                     Text(title, style = authText(font, 16, bold = true), color = V6Color.Ink, maxLines = 1)
@@ -1761,7 +1838,8 @@ private fun PebblePillRow(
 
 @Composable
 private fun OptionRow(
-    icon: ImageVector,
+    glyph: (@Composable () -> Unit)? = null,
+    icon: ImageVector? = null,
     title: String,
     sub: String = "",
     font: FontFamily,
@@ -1782,8 +1860,10 @@ private fun OptionRow(
                 .padding(start = 10.dp, end = 18.dp, top = 10.dp, bottom = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (untinted) {
-                    Image(imageVector = icon, contentDescription = null, modifier = Modifier.size(46.dp))
+                if (glyph != null) {
+                    glyph()
+                } else if (untinted) {
+                    Image(imageVector = icon!!, contentDescription = null, modifier = Modifier.size(46.dp))
                 } else {
                     Box(
                         Modifier
@@ -1792,7 +1872,7 @@ private fun OptionRow(
                             .background(badgeColor),
                         contentAlignment = Alignment.Center
                     ) {
-                        V6Icon(icon, Color.Black, 22.dp)
+                        V6Icon(icon!!, Color.Black, 22.dp)
                     }
                 }
                 Spacer(Modifier.width(14.dp))
@@ -1888,15 +1968,67 @@ private fun TabPill(
 }
 
 @Composable
-private fun DashEmpty(icon: ImageVector, text: String, font: FontFamily, untinted: Boolean = false) {
+private fun DockButton(
+    icon: ImageVector,
+    active: Boolean,
+    label: String,
+    activeIcon: ImageVector = icon,
+    onClick: () -> Unit
+) {
+    val tint by animateColorAsState(
+        targetValue = if (active) V6Color.CtaInk else V6Color.Mute,
+        animationSpec = tween(220, easing = VarE),
+        label = "dock-tint"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.06f else 1f,
+        animationSpec = tween(260, easing = VarE),
+        label = "dock-scale"
+    )
+    PressBox(
+        onClick = onClick,
+        reduced = false,
+        modifier = Modifier
+            .size(46.dp, 44.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .semantics { contentDescription = label }
+    ) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            Crossfade(
+                targetState = active,
+                animationSpec = tween(180, easing = VarE),
+                label = "dock-filled"
+            ) { isActive ->
+                V6Icon(if (isActive) activeIcon else icon, tint, 21.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashEmpty(
+    icon: ImageVector? = null,
+    glyph: (@Composable () -> Unit)? = null,
+    text: String,
+    font: FontFamily,
+    untinted: Boolean = false
+) {
     Column(
         Modifier.fillMaxWidth().padding(vertical = 48.dp, horizontal = 20.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        if (untinted) {
-            Image(imageVector = icon, contentDescription = null, modifier = Modifier.size(44.dp))
+        if (glyph != null) {
+            glyph()
+        } else if (untinted) {
+            Image(imageVector = icon!!, contentDescription = null, modifier = Modifier.size(44.dp))
         } else {
-            V6Icon(icon, V6Color.Mute, 40.dp)
+            V6Icon(icon!!, V6Color.Mute, 40.dp)
         }
         Spacer(Modifier.height(12.dp))
         Text(
@@ -1982,11 +2114,7 @@ private fun UploadCard(task: UploadTask, font: FontFamily) {
             .padding(12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Image(
-            imageVector = pebbleIconForName(task.name),
-            contentDescription = null,
-            modifier = Modifier.size(38.dp)
-        )
+        PebbleFileIcon(task.name, 38.dp)
         Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
@@ -2044,54 +2172,115 @@ private fun AvatarRing(
     initial: String,
     busy: Boolean,
     done: Boolean,
+    failed: Boolean,
+    queued: Boolean,
     progress: Int,
     font: FontFamily,
     onClick: () -> Unit
 ) {
-    Box(Modifier.size(44.dp), contentAlignment = Alignment.Center) {
-        if (busy || done) {
+    val p by animateFloatAsState(
+        targetValue = progress.coerceIn(0, 100) / 100f,
+        animationSpec = tween(500, easing = VarE),
+        label = "avatar-progress"
+    )
+    val pulse by rememberInfiniteTransition(label = "avatar-pulse").animateFloat(
+        initialValue = 0.45f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(900, easing = VarE), RepeatMode.Reverse),
+        label = "avatar-pulse-alpha"
+    )
+    val badgeScale by animateFloatAsState(
+        targetValue = if (done || failed) 1f else 0f,
+        animationSpec = tween(320, easing = VarE),
+        label = "avatar-badge"
+    )
+    val ring = when {
+        failed -> V6Color.Coral
+        done -> V6Color.Sage
+        else -> V6Color.Sage
+    }
+    Box(Modifier.size(46.dp), contentAlignment = Alignment.Center) {
+        if (busy || done || failed || queued) {
             Canvas(Modifier.fillMaxSize()) {
-                val stroke = 2.4.dp.toPx()
+                val stroke = 2.6.dp.toPx()
                 val radius = size.minDimension / 2f - stroke / 2f
+                val arcSize = Size(size.width - stroke, size.height - stroke)
                 drawCircle(
-                    color = Color.White.copy(alpha = 0.12f),
+                    color = Color.White.copy(alpha = 0.10f),
                     radius = radius,
                     style = Stroke(stroke)
                 )
-                if (busy) {
-                    drawArc(
-                        color = V6Color.Sage,
+                when {
+                    failed -> drawArc(
+                        color = ring.copy(alpha = pulse),
                         startAngle = -90f,
-                        sweepAngle = 360f * progress.coerceIn(0, 100) / 100f,
+                        sweepAngle = 360f,
                         useCenter = false,
                         style = Stroke(stroke, cap = StrokeCap.Round),
                         topLeft = Offset(stroke / 2f, stroke / 2f),
-                        size = Size(size.width - stroke, size.height - stroke)
+                        size = arcSize
                     )
+                    busy -> drawArc(
+                        color = ring.copy(alpha = pulse),
+                        startAngle = -90f,
+                        sweepAngle = 360f * p,
+                        useCenter = false,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                        topLeft = Offset(stroke / 2f, stroke / 2f),
+                        size = arcSize
+                    )
+                    done -> drawArc(
+                        color = ring,
+                        startAngle = -90f,
+                        sweepAngle = 360f,
+                        useCenter = false,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                        topLeft = Offset(stroke / 2f, stroke / 2f),
+                        size = arcSize
+                    )
+                    else -> repeat(4) { i ->
+                        drawArc(
+                            color = ring.copy(alpha = 0.35f),
+                            startAngle = -90f + i * 90f,
+                            sweepAngle = 46f,
+                            useCenter = false,
+                            style = Stroke(stroke, cap = StrokeCap.Round),
+                            topLeft = Offset(stroke / 2f, stroke / 2f),
+                            size = arcSize
+                        )
+                    }
                 }
             }
         }
         Box(
             Modifier
-                .padding(2.dp)
+                .padding(3.dp)
                 .fillMaxSize()
                 .clip(RoundedCornerShape(percent = 50))
                 .background(V6Color.Ink)
                 .clickable { onClick() },
             contentAlignment = Alignment.Center
         ) {
-            Text(initial, style = authText(font, 18, bold = true), color = Color.Black)
+            Text(initial, style = authText(font, 17, bold = true), color = Color.Black)
         }
-        if (done) {
+        if (badgeScale > 0.01f) {
             Box(
                 Modifier
                     .align(Alignment.BottomEnd)
-                    .size(16.dp)
+                    .size(17.dp)
+                    .graphicsLayer {
+                        scaleX = badgeScale
+                        scaleY = badgeScale
+                    }
                     .clip(RoundedCornerShape(percent = 50))
-                    .background(V6Color.Sage),
+                    .background(if (failed) V6Color.Coral else V6Color.Sage),
                 contentAlignment = Alignment.Center
             ) {
-                V6Icon(CircleCheckIcon, Color.Black, 10.dp)
+                if (failed) {
+                    Text("!", style = authText(font, 10, bold = true), color = Color.Black)
+                } else {
+                    V6Icon(CircleCheckIcon, Color.Black, 10.dp)
+                }
             }
         }
     }
@@ -2103,13 +2292,13 @@ private fun BackupStatusCard(
     reduced: Boolean,
     onOpen: () -> Unit
 ) {
-    val tasks = UploadManager.tasks
+    val tasks = UploadManager.tasks.filter { it.backup }
     val running = tasks.firstOrNull { it.state == UploadState.Running }
         ?: tasks.firstOrNull { it.state == UploadState.Queued }
     val remaining = tasks.count { it.state == UploadState.Queued || it.state == UploadState.Running }
     val done = tasks.count { it.state == UploadState.Done }
     val total = (done + remaining).coerceAtLeast(1)
-    val pct = UploadManager.progress.coerceIn(0, 100)
+    val pct = UploadManager.backupProgress.coerceIn(0, 100)
 
     PressBox(
         onClick = onOpen,

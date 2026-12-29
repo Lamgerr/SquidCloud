@@ -1,72 +1,107 @@
 package live.squidcloud.app.components.icons
 
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.size
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.graphics.vector.PathParser
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.unit.Dp
+import live.squidcloud.app.resources.Res
+import live.squidcloud.app.resources.pebble_file_app
+import live.squidcloud.app.resources.pebble_file_archive
+import live.squidcloud.app.resources.pebble_file_audio
+import live.squidcloud.app.resources.pebble_file_calendar
+import live.squidcloud.app.resources.pebble_file_code
+import live.squidcloud.app.resources.pebble_file_csv
+import live.squidcloud.app.resources.pebble_file_database
+import live.squidcloud.app.resources.pebble_file_design
+import live.squidcloud.app.resources.pebble_file_doc
+import live.squidcloud.app.resources.pebble_file_email
+import live.squidcloud.app.resources.pebble_file_file
+import live.squidcloud.app.resources.pebble_file_font
+import live.squidcloud.app.resources.pebble_file_image
+import live.squidcloud.app.resources.pebble_file_json
+import live.squidcloud.app.resources.pebble_file_key
+import live.squidcloud.app.resources.pebble_file_link
+import live.squidcloud.app.resources.pebble_file_map
+import live.squidcloud.app.resources.pebble_file_markdown
+import live.squidcloud.app.resources.pebble_file_model
+import live.squidcloud.app.resources.pebble_file_pdf
+import live.squidcloud.app.resources.pebble_file_sheet
+import live.squidcloud.app.resources.pebble_file_slides
+import live.squidcloud.app.resources.pebble_file_text
+import live.squidcloud.app.resources.pebble_file_video
+import live.squidcloud.app.resources.pebble_folder_blue
+import live.squidcloud.app.resources.pebble_folder_green
+import live.squidcloud.app.resources.pebble_folder_orange
+import live.squidcloud.app.resources.pebble_folder_pink
+import live.squidcloud.app.resources.pebble_folder_purple
+import live.squidcloud.app.resources.pebble_folder_red
+import live.squidcloud.app.resources.pebble_folder_slate
+import live.squidcloud.app.resources.pebble_folder_teal
+import live.squidcloud.app.resources.pebble_folder_yellow
+import org.jetbrains.compose.resources.DrawableResource
+import org.jetbrains.compose.resources.painterResource
 
-/**
- * Pebble file-kind glyphs from mobile references/sqc-dashboard.html (the
- * same artwork the web dashboard pulls from public/icons/pebble/). Tinted
- * per kind; drawn in a 48x48 viewport so they read at 44dp like the web.
- */
-private fun pebbleDoc(name: String, color: Long, glyph: String): ImageVector =
-    ImageVector.Builder(
-        name = name, defaultWidth = 48.dp, defaultHeight = 48.dp,
-        viewportWidth = 48.0f, viewportHeight = 48.0f
-    ).apply {
-        addPath(
-            PathParser().parsePathString("M13 3h15q3 0 5 2l8 9q2 2 2 5v17q0 9-10 9H15Q5 45 5 35V13Q5 3 13 3z").toNodes(),
-            fill = SolidColor(Color(color))
-        )
-        addPath(
-            PathParser().parsePathString("M29 4q1 0 4 2l8 9q2 2 2 3h-9q-5 0-5-5z").toNodes(),
-            fill = SolidColor(Color.White.copy(alpha = 0.45f))
-        )
-        addPath(
-            PathParser().parsePathString(glyph).toNodes(),
-            stroke = SolidColor(Color(0xFF14201A)),
-            strokeLineWidth = 2.6f,
-            strokeLineCap = StrokeCap.Round,
-            strokeLineJoin = StrokeJoin.Round
-        )
-    }.build()
-
-val PebbleImageIcon: ImageVector = pebbleDoc("PebbleImageIcon", 0xFF93D3C3, "M14 36l7-9 5 6 3-3 5 6zM30 23h.1")
-val PebbleVideoIcon: ImageVector = pebbleDoc("PebbleVideoIcon", 0xFFC3B5E3, "M19 23v13l11-6.5z")
-val PebbleAudioIcon: ImageVector = pebbleDoc("PebbleAudioIcon", 0xFFE6C98F, "M20 34V23l10-2v11M20 34a3 3 0 1 1-.1 0M30 32a3 3 0 1 1-.1 0")
-val PebblePdfIcon: ImageVector = pebbleDoc("PebblePdfIcon", 0xFFEA9183, "M15 25h18M15 31h18M15 37h11")
-val PebbleZipIcon: ImageVector = pebbleDoc("PebbleZipIcon", 0xFFE8B27A, "M22 22h4M22 27h4M22 32h4M21 37h6")
-val PebbleCodeIcon: ImageVector = pebbleDoc("PebbleCodeIcon", 0xFF9FC2E0, "M19 25l-6 6 6 6M29 25l6 6-6 6")
-val PebbleOtherIcon: ImageVector = pebbleDoc("PebbleOtherIcon", 0xFFC9CECB, "M15 27h18M15 34h12")
-
-val PebbleFolderIcon: ImageVector = ImageVector.Builder(
-    name = "PebbleFolderIcon", defaultWidth = 48.dp, defaultHeight = 48.dp,
-    viewportWidth = 48.0f, viewportHeight = 48.0f
-).apply {
-    addPath(
-        PathParser().parsePathString("M4 14Q4 6 12 6h7q3 0 5 3l2 3h10q8 0 8 8v10H4z").toNodes(),
-        fill = SolidColor(Color(0xFF789D7F))
-    )
-    addPath(
-        PathParser().parsePathString("M4 23q0-7 8-7h24q8 0 8 7v10q0 9-10 9H14Q4 42 4 33z").toNodes(),
-        fill = SolidColor(Color(0xFFA6CBAC))
-    )
-}.build()
-
-/** Resolve a file name to its Pebble glyph, mirroring the mockup `kind()` helper. */
-fun pebbleIconForName(name: String): ImageVector {
+/** Real Pebble artwork (GPL-3.0, mirrored from public/icons/pebble). */
+fun pebbleDrawableForName(name: String): DrawableResource {
     val ext = name.substringAfterLast('.', "").lowercase()
     return when (ext) {
-        "png", "jpg", "jpeg", "gif", "webp", "heic", "svg" -> PebbleImageIcon
-        "mp4", "mov", "mkv", "webm" -> PebbleVideoIcon
-        "mp3", "wav", "m4a", "flac" -> PebbleAudioIcon
-        "pdf" -> PebblePdfIcon
-        "zip", "rar", "7z", "tar", "gz" -> PebbleZipIcon
-        "js", "ts", "tsx", "json", "py", "kt", "html", "css" -> PebbleCodeIcon
-        else -> PebbleOtherIcon
+        "png", "jpg", "jpeg", "gif", "webp", "heic", "svg", "avif", "tif", "tiff" -> Res.drawable.pebble_file_image
+        "mp4", "mov", "mkv", "webm", "avi", "m4v" -> Res.drawable.pebble_file_video
+        "mp3", "wav", "m4a", "flac", "aac", "ogg", "opus" -> Res.drawable.pebble_file_audio
+        "pdf" -> Res.drawable.pebble_file_pdf
+        "zip", "rar", "7z", "tar", "gz", "bz2", "xz" -> Res.drawable.pebble_file_archive
+        "js", "ts", "tsx", "jsx", "py", "kt", "kts", "java", "html", "css", "scss", "sh", "yml", "yaml", "toml" -> Res.drawable.pebble_file_code
+        "json" -> Res.drawable.pebble_file_json
+        "xml" -> Res.drawable.pebble_file_code
+        "doc", "docx", "rtf", "odt", "pages" -> Res.drawable.pebble_file_doc
+        "xls", "xlsx", "ods", "numbers" -> Res.drawable.pebble_file_sheet
+        "csv", "tsv" -> Res.drawable.pebble_file_csv
+        "ppt", "pptx", "odp", "keynote" -> Res.drawable.pebble_file_slides
+        "md", "markdown" -> Res.drawable.pebble_file_markdown
+        "txt", "log" -> Res.drawable.pebble_file_text
+        "sql", "db", "sqlite", "sqlite3", "mdb" -> Res.drawable.pebble_file_database
+        "psd", "ai", "sketch", "fig", "xd", "blend" -> Res.drawable.pebble_file_design
+        "obj", "fbx", "stl", "gltf", "glb" -> Res.drawable.pebble_file_model
+        "ttf", "otf", "woff", "woff2" -> Res.drawable.pebble_file_font
+        "pem", "key", "cer", "crt", "p12", "pfx" -> Res.drawable.pebble_file_key
+        "eml", "msg" -> Res.drawable.pebble_file_email
+        "gpx", "kml", "geojson" -> Res.drawable.pebble_file_map
+        "ics" -> Res.drawable.pebble_file_calendar
+        "apk", "ipa", "exe", "dmg", "msi", "deb", "rpm" -> Res.drawable.pebble_file_app
+        "url", "webloc", "link" -> Res.drawable.pebble_file_link
+        else -> Res.drawable.pebble_file_file
     }
+}
+
+@Composable
+fun PebbleFileIcon(name: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
+    Image(
+        painter = painterResource(pebbleDrawableForName(name)),
+        contentDescription = null,
+        modifier = modifier.size(size),
+        colorFilter = tint?.let { ColorFilter.tint(it) }
+    )
+}
+
+@Composable
+fun PebbleFolderGlyph(size: Dp, modifier: Modifier = Modifier, color: String = "green") {
+    val res = when (color) {
+        "blue" -> Res.drawable.pebble_folder_blue
+        "orange" -> Res.drawable.pebble_folder_orange
+        "pink" -> Res.drawable.pebble_folder_pink
+        "purple" -> Res.drawable.pebble_folder_purple
+        "red" -> Res.drawable.pebble_folder_red
+        "slate" -> Res.drawable.pebble_folder_slate
+        "teal" -> Res.drawable.pebble_folder_teal
+        "yellow" -> Res.drawable.pebble_folder_yellow
+        else -> Res.drawable.pebble_folder_green
+    }
+    Image(
+        painter = painterResource(res),
+        contentDescription = null,
+        modifier = modifier.size(size)
+    )
 }

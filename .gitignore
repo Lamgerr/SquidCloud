@@ -44,3 +44,6 @@ native/iosApp/Pods/
 native/iosApp/*.xcworkspace/xcuserdata/
 native/local.properties
 packages/squid-core/dist/
+
+# Native release APKs are local/CI artifacts
+native/releases/

@@ -43,12 +43,12 @@ actual object HttpTransport {
             connectTimeout = 20_000
             readTimeout = 30_000
             request.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-            if (request.bodyBytes != null) {
+            val bodyBytes = request.bodyBytes ?: request.body?.toByteArray(Charsets.UTF_8)
+            if (bodyBytes != null) {
+                // B2's pre-signed PUT rejects chunked transfer encoding with 400.
+                setFixedLengthStreamingMode(bodyBytes.size)
                 doOutput = true
-                outputStream.use { it.write(request.bodyBytes) }
-            } else if (request.body != null) {
-                doOutput = true
-                outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
+                outputStream.use { it.write(bodyBytes) }
             }
         }
         try {
@@ -73,12 +73,11 @@ actual object HttpTransport {
         connectTimeout = 20_000
         readTimeout = 60_000
         request.headers.forEach { (k, v) -> setRequestProperty(k, v) }
-        if (request.bodyBytes != null) {
+        val bodyBytes = request.bodyBytes ?: request.body?.toByteArray(Charsets.UTF_8)
+        if (bodyBytes != null) {
+            setFixedLengthStreamingMode(bodyBytes.size)
             doOutput = true
-            outputStream.use { it.write(request.bodyBytes) }
-        } else if (request.body != null) {
-            doOutput = true
-            outputStream.use { it.write(request.body.toByteArray(Charsets.UTF_8)) }
+            outputStream.use { it.write(bodyBytes) }
         }
     }
     try {
@@ -734,6 +733,20 @@ actual fun sha256Base64Url(input: String): String =
     base64UrlEncode(sha256(input.toByteArray(Charsets.UTF_8)))
 
 actual fun isPasskeyAvailable(): Boolean = true
+
+actual fun performHaptic(kind: HapticKind) {
+    val view = AndroidHost.activity?.window?.decorView ?: return
+    val feedback = when (kind) {
+        HapticKind.Tap -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
+        HapticKind.Success ->
+            if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.CONFIRM
+            else android.view.HapticFeedbackConstants.LONG_PRESS
+        HapticKind.Error ->
+            if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT
+            else android.view.HapticFeedbackConstants.LONG_PRESS
+    }
+    runCatching { view.performHapticFeedback(feedback) }
+}
 
 actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult {
     val ctx = AndroidHost.activity ?: AndroidHost.context ?: return CredentialPromptResult.Unavailable

@@ -44,6 +44,7 @@ import live.squidcloud.app.screens.DashboardScreen
 import live.squidcloud.app.screens.DeveloperApiScreen
 import live.squidcloud.app.screens.OnboardingScreen
 import live.squidcloud.app.screens.SupportScreen
+import live.squidcloud.app.screens.launchIfActive
 import live.squidcloud.app.theme.SquidColor
 import live.squidcloud.app.theme.SquidTheme
 import live.squidcloud.app.theme.SquidType
@@ -217,7 +218,7 @@ fun SquidApp(
             // Exchange in the composition scope, NOT this effect: clearing
             // the deep link changes the effect key and would cancel the
             // in-flight exchange mid-flight (scope left the composition).
-            scope.launch {
+            scope.launchIfActive {
                 try {
                     if (link.accessToken != null) {
                         val session = api.exchangeImplicitTokens(link.accessToken, link.refreshToken.orEmpty())
@@ -272,16 +273,13 @@ fun SquidApp(
                     startSignUp = startSignUp,
                     onSignedIn = { session -> viewModel.onSignedIn(session) },
                     onOAuth = { provider ->
-                        scope.launch {
+                        scope.launchIfActive {
                             try {
                                 openUrl(api.startOAuth(provider))
                             } catch (e: Exception) {
                                 viewModel.setError(e.message ?: "Could not open sign-in.")
                             }
                         }
-                    },
-                    onPasskeyBrowser = { email ->
-                        openUrl(passkeyUrl(publicAppUrl, "login", email))
                     },
                     startInReset = recoverySession != null,
                     recoverySession = recoverySession,
@@ -307,7 +305,7 @@ fun SquidApp(
                     val session = state.session
                     if (session != null && bioRequired && !bioUnlocked) {
                         BiometricGate(onUnlock = {
-                            scope.launch {
+                            scope.launchIfActive {
                                 if (authenticateBiometric()) {
                                     bioUnlocked = true
                                     runCatching { api.touchBiometricAuth(session) }
@@ -330,8 +328,7 @@ fun SquidApp(
                                         profile = state.profile,
                                         onSelectTab = { viewModel.selectTab(it) },
                                         onSignOut = { viewModel.signOut() },
-                                        publicAppUrl = publicAppUrl,
-                                        passkeyRegisteredSignal = passkeySignal
+                                        publicAppUrl = publicAppUrl
                                     )
                                     MainTab.DEVELOPER -> DeveloperApiScreen(
                                         api = api,

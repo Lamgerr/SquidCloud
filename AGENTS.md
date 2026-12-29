@@ -559,6 +559,8 @@ does), and do not chase this by editing the Tailwind config.
 - Uploads: `data/UploadManager.kt` is the one queue (snapshot state, foreground keep-alive). It reads a whole URI into memory, capped at 160 MB; larger files need a streaming upload API.
 - Media backup: `screens/MediaScreen.kt` (profile -> Backup), shared preview overlay in `screens/FilePreview.kt`. Both use the server-side `cloudDownloadFile` (BFF decrypts).
 - `components/icons/AppIcons.kt` is hand-maintained; grep for a name before adding one (`CopyIcon`, `EyeIcon`, `ImageIcon`, `SlidersIcon` already exist).
+- File/folder marks are the real Pebble artwork, not hand-drawn vectors. `components/icons/PebbleIcons.kt` maps extensions to PNGs in `shared/src/commonMain/composeResources/drawable/pebble_*.png`, rasterised from `public/icons/pebble/**` (GPL-3.0). Use `PebbleFileIcon(name, size)` / `PebbleFolderGlyph(size)`; never recreate the glyphs with `ImageVector` paths.
+- Every coroutine that can outlive its composition must go through `launchIfActive`, including `Main.kt` deep-link/OAuth/biometric launches. A plain `rememberCoroutineScope().launch` still throws "The coroutine scope left the composition".
 - Passkeys register natively through Credential Manager. The backend verifies the Android origin against the release keystore fingerprint in `public/.well-known/assetlinks.json` + `ANDROID_APP_CERT_SHA256_FINGERPRINTS`; a locally built debug APK uses the debug key and will fail verification.
 - `PlatformImage` lives in `data/Platform.kt`, not `components/`.
 - `components/TotpChallenge.kt` is shared by Auth; keep its parameter list stable.

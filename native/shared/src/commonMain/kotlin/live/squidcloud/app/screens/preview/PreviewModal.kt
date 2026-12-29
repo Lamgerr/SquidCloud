@@ -59,7 +59,7 @@ import live.squidcloud.app.components.icons.DownloadIcon
 import live.squidcloud.app.components.icons.InfoIcon
 import live.squidcloud.app.components.icons.Share2Icon
 import live.squidcloud.app.components.icons.XIcon
-import live.squidcloud.app.components.icons.pebbleIconForName
+import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.PlatformImage
@@ -430,7 +430,7 @@ internal fun PreviewError(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        V6Icon(pebbleIconForName(file.name), Color.White.copy(alpha = 0.5f), 46.dp)
+        PebbleFileIcon(file.name, 46.dp)
         Spacer(Modifier.height(18.dp))
         Text(
             "Preview unavailable",
@@ -472,7 +472,7 @@ private fun InactiveStage(file: FileItem, font: FontFamily) {
                 .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(28.dp)),
             contentAlignment = Alignment.Center
         ) {
-            V6Icon(pebbleIconForName(file.name), Color.White.copy(alpha = 0.7f), 48.dp)
+            PebbleFileIcon(file.name, 48.dp)
         }
         Spacer(Modifier.height(16.dp))
         Text(
@@ -527,7 +527,7 @@ private fun GenericStage(file: FileItem, font: FontFamily, reduced: Boolean) {
                 .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(30.dp)),
             contentAlignment = Alignment.Center
         ) {
-            V6Icon(pebbleIconForName(file.name), Color.White.copy(alpha = 0.88f), 54.dp)
+            PebbleFileIcon(file.name, 54.dp)
         }
         Spacer(Modifier.height(20.dp))
         Text(

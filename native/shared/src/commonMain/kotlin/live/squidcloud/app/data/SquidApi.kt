@@ -2486,7 +2486,10 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         tags = (this["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull } ?: emptyList(),
         userId = str("user_id"),
         isPublic = boolOrFalse("is_public"),
-        workspaceId = strOrNull("workspace_id")
+        workspaceId = strOrNull("workspace_id"),
+        processor = str("processor"),
+        storageProviderId = strOrNull("storage_provider_id"),
+        externalObjectKey = strOrNull("external_object_key")
     )
 
     private fun JsonObject.toFolder(): FolderItem = FolderItem(

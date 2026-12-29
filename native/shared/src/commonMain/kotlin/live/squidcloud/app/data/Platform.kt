@@ -279,6 +279,11 @@ sealed interface CredentialPromptResult {
  */
 expect fun isPasskeyAvailable(): Boolean
 
+enum class HapticKind { Tap, Success, Error }
+
+/** Short tactile confirmation for native controls and upload outcomes. */
+expect fun performHaptic(kind: HapticKind)
+
 /** System passkey picker for [requestOptionsJson]; returns assertion JSON. */
 expect suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult
 

@@ -194,7 +194,7 @@ internal object Res54 {
             else "${session.userId}/$workspaceId/$chunkId.bin"
         }
         val signed = signUploadUrls(config, session, paths, sealedSize, screening)
-        val byIndex = signed.associateBy { it.index }
+        val byIndex = signed.associateBy { it.index }.toMutableMap()
         if (byIndex.size != totalChunks) throw SquidApiException("Storage did not sign every upload chunk")
 
         try {
@@ -216,9 +216,9 @@ internal object Res54 {
                         frame.copyInto(it, header.size)
                     }
                 } else frame
-                val url = byIndex[index]?.uploadUrl
-                    ?: throw SquidApiException("Missing upload URL for chunk $index")
-                putChunk(url, payload, index)
+                putChunkWithRecovery(
+                    config, session, index, payload, paths, sealedSize, screening, byIndex
+                )
                 onProgress(5 + ((index + 1) * 85 / totalChunks))
             }
         } finally {
@@ -240,8 +240,12 @@ internal object Res54 {
                         put("index", index)
                         put("path", info.path)
                         put("repo", "b2")
-                        put("clusterId", info.clusterId)
-                        put("bucket", info.bucket)
+                        if (info.providerId.isNotBlank()) {
+                            put("providerId", info.providerId)
+                        } else {
+                            put("clusterId", info.clusterId)
+                            put("bucket", info.bucket)
+                        }
                     })
                 }
             })
@@ -303,7 +307,8 @@ internal object Res54 {
         val path: String,
         val uploadUrl: String,
         val clusterId: String,
-        val bucket: String
+        val bucket: String,
+        val providerId: String
     )
 
     private data class Screening(val token: String, val manifestHash: String, val decision: String)
@@ -412,20 +417,41 @@ internal object Res54 {
                 path = o.str("path").ifBlank { paths.getOrNull(index).orEmpty() },
                 uploadUrl = url,
                 clusterId = o.str("clusterId").ifBlank { o.str("cluster_id") },
-                bucket = o.str("bucket")
+                bucket = o.str("bucket"),
+                providerId = o.str("providerId").ifBlank { o.str("provider_id") }
             )
         }.sortedBy { it.index }
     }
 
-    private suspend fun putChunk(url: String, payload: ByteArray, index: Int) {
+    private suspend fun putChunkWithRecovery(
+        config: SquidConfig,
+        session: AuthSession,
+        index: Int,
+        payload: ByteArray,
+        paths: List<String>,
+        totalSize: Long,
+        screening: Screening,
+        byIndex: MutableMap<Int, SignedChunk>
+    ) {
         var last: SquidApiException? = null
-        repeat(3) { attempt ->
+        repeat(4) { attempt ->
+            val target = byIndex[index]
+                ?: throw SquidApiException("Missing upload URL for chunk $index")
             val res = HttpTransport.execute(
-                HttpRequest("PUT", url, mapOf("Content-Type" to "application/octet-stream"), bodyBytes = payload)
+                HttpRequest("PUT", target.uploadUrl, mapOf("Content-Type" to "application/octet-stream"), bodyBytes = payload)
             )
             if (res.statusCode in 200..299) return
             last = SquidApiException("Upload chunk $index failed (${res.statusCode})", res.statusCode)
-            if (attempt < 2) kotlinx.coroutines.delay(400L * (attempt + 1))
+            if (attempt == 3) return@repeat
+            if (res.statusCode in 400..403) {
+                val fresh = runCatching { signUploadUrls(config, session, paths, totalSize, screening) }
+                    .getOrNull()
+                if (!fresh.isNullOrEmpty()) {
+                    byIndex.clear()
+                    fresh.forEach { byIndex[it.index] = it }
+                }
+            }
+            kotlinx.coroutines.delay(400L * (attempt + 1))
         }
         throw last ?: SquidApiException("Upload chunk $index failed")
     }
@@ -547,6 +573,42 @@ internal object Res54 {
         onProgress: (Float) -> Unit
     ): ByteArray {
         if (file.storagePath.isBlank()) throw SquidApiException("This file has no storage location")
+        if (file.storagePath == "sde" || file.processor == "sde") {
+            throw SquidApiException(
+                "This file is in the retired SDE network. Download it from the web dashboard; native downloads cannot read SDE chunks."
+            )
+        }
+        if (file.storagePath == "tebi_external_encrypted") {
+            throw SquidApiException("This legacy Tebi file is encrypted. Download it from the web dashboard.")
+        }
+        if (file.storagePath == "tebi_external") {
+            val providerId = file.storageProviderId
+            val objectKey = file.externalObjectKey
+            if (providerId.isNullOrBlank() || objectKey.isNullOrBlank()) {
+                throw SquidApiException("This Tebi file is missing its storage location.")
+            }
+            val body = buildJsonObject {
+                put("action", "download")
+                put("fileName", file.name)
+                put("path", objectKey)
+                put("providerId", providerId)
+            }.toString()
+            val res = http(
+                config, session,
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/functions/v1/api-file-upload-tebi",
+                    jsonHeaders(config, session), body
+                )
+            )
+            val url = json.parseToJsonElement(res.body).jsonObject["downloadUrl"]
+                ?.jsonPrimitive?.contentOrNull
+                ?.takeIf { it.isNotBlank() }
+                ?: throw SquidApiException("Storage did not return a download URL")
+            onProgress(0.3f)
+            val bytes = getBytes(url)
+            onProgress(1f)
+            return bytes
+        }
         onProgress(0.3f)
         val bytes = getBytes(storageObjectUrl(config, file.storagePath), session, config)
         onProgress(1f)

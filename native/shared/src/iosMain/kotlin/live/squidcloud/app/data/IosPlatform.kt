@@ -29,6 +29,10 @@ import platform.UIKit.UIApplication
 import platform.UIKit.UIDevice
 import platform.Foundation.NSBundle
 import platform.UIKit.UIActivityViewController
+import platform.UIKit.UINotificationFeedbackGenerator
+import platform.UIKit.UINotificationFeedbackType
+import platform.UIKit.UIImpactFeedbackGenerator
+import platform.UIKit.UIImpactFeedbackStyle
 import platform.UIKit.UIPasteboard
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -362,6 +366,17 @@ actual fun sha256Base64Url(input: String): String =
 // Ceremonies run on the TS site in the browser on iOS (see PasskeyPage);
 // availability is decided there, so the row/button stays enabled.
 actual fun isPasskeyAvailable(): Boolean = true
+
+actual fun performHaptic(kind: HapticKind) {
+    when (kind) {
+        HapticKind.Tap -> UIImpactFeedbackGenerator(UIImpactFeedbackStyle.UIImpactFeedbackStyleLight)
+            .impactOccurred()
+        HapticKind.Success -> UINotificationFeedbackGenerator()
+            .notificationOccurred(UINotificationFeedbackType.UINotificationFeedbackTypeSuccess)
+        HapticKind.Error -> UINotificationFeedbackGenerator()
+            .notificationOccurred(UINotificationFeedbackType.UINotificationFeedbackTypeError)
+    }
+}
 
 actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult =
     CredentialPromptResult.Unavailable

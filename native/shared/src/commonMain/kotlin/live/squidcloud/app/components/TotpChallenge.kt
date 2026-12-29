@@ -1,22 +1,27 @@
 package live.squidcloud.app.components
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -37,8 +42,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
@@ -134,117 +144,147 @@ fun TotpChallenge(
         label = "totp-window"
     )
 
+    var focused by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier
-                .size(58.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(AuthColor.Sage.copy(alpha = 0.10f))
-                .border(1.dp, AuthColor.Sage.copy(alpha = 0.35f), RoundedCornerShape(18.dp)),
-            contentAlignment = Alignment.Center
-        ) {
-            V6Icon(ShieldCheckIcon, AuthColor.Sage, 26.dp)
-        }
-        Spacer(Modifier.height(18.dp))
         Text(
-            "Two-factor authentication",
-            style = authText(font, 28, bold = true).copy(lineHeight = 32.sp),
+            "Two-factor\nauthentication",
+            style = authText(font, 34, bold = true).copy(lineHeight = 39.sp),
             color = AuthColor.Ink,
             textAlign = TextAlign.Center
         )
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             "Enter the 6-digit code from your authenticator app.",
-            style = authText(font, 14),
+            style = authText(font, 15),
             color = AuthColor.Mute,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = 24.dp)
+            textAlign = TextAlign.Center
         )
 
-        Spacer(Modifier.height(26.dp))
-        Box(
+        Spacer(Modifier.height(28.dp))
+        BoxWithConstraints(
             Modifier
                 .fillMaxWidth()
                 .graphicsLayer { translationX = shakeAnim.value * density.density }
         ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            val cell = (maxWidth - 10.dp) / 6
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(72.dp)
+                    .clip(RoundedCornerShape(26.dp))
+                    .background(AuthColor.Surface)
+                    .border(
+                        1.dp,
+                        when {
+                            error != null -> AuthColor.Coral
+                            focused -> AuthColor.Sage.copy(alpha = 0.7f)
+                            else -> Color(0xFF343634)
+                        },
+                        RoundedCornerShape(26.dp)
+                    )
             ) {
-                repeat(6) { index ->
-                    val filled = index < code.length
-                    val active = index == code.length && !verifying && code.length < 6
+                if (focused && error == null) {
                     Box(
                         Modifier
-                            .weight(1f)
-                            .height(58.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(
-                                when {
-                                    error != null -> AuthColor.Coral.copy(alpha = 0.08f)
-                                    active -> AuthColor.Sage.copy(alpha = 0.08f)
-                                    else -> Color.White.copy(alpha = 0.025f)
-                                }
-                            )
-                            .border(
-                                1.dp,
-                                when {
-                                    error != null -> AuthColor.Coral
-                                    filled || active -> AuthColor.Sage.copy(alpha = 0.7f)
-                                    else -> AuthColor.LineBtn.copy(alpha = 0.7f)
-                                },
-                                RoundedCornerShape(15.dp)
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        when {
-                            filled -> Text(
-                                code[index].toString(),
-                                style = authText(font, 24, bold = true).copy(lineHeight = 24.sp),
-                                color = AuthColor.Ink
-                            )
-                            active -> Box(
-                                Modifier
-                                    .width(2.dp)
-                                    .height(24.dp)
-                                    .background(AuthColor.Sage)
+                            .offset(x = 5.dp + cell * code.length.coerceAtMost(5))
+                            .padding(top = 5.dp, bottom = 5.dp)
+                            .width(cell)
+                            .fillMaxHeight()
+                            .clip(RoundedCornerShape(21.dp))
+                            .background(AuthColor.Sage.copy(alpha = 0.11f))
+                            .border(1.5.dp, AuthColor.Sage, RoundedCornerShape(21.dp))
+                    )
+                }
+                Canvas(Modifier.fillMaxSize()) {
+                    val top = 20.dp.toPx()
+                    val bottom = size.height - 20.dp.toPx()
+                    for (i in 1..5) {
+                        val x = size.width * i / 6f
+                        drawLine(
+                            color = Color(0xFF3A3D3A),
+                            start = Offset(x, top),
+                            end = Offset(x, bottom),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                }
+                Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                    repeat(6) { index ->
+                        Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                            Text(
+                                code.getOrNull(index)?.toString().orEmpty(),
+                                style = authText(font, 30, bold = true).copy(lineHeight = 32.sp),
+                                color = if (error != null) AuthColor.Coral else AuthColor.Ink
                             )
                         }
                     }
                 }
+                BasicTextField(
+                    value = code,
+                    onValueChange = { onCodeChange(it) },
+                    textStyle = authText(font, 16).copy(color = Color.Transparent),
+                    cursorBrush = SolidColor(Color.Transparent),
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.NumberPassword,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(onDone = {
+                        if (code.length == 6 && !verifying) onVerify(code)
+                    }),
+                    singleLine = true,
+                    enabled = !verifying,
+                    modifier = Modifier
+                        .matchParentSize()
+                        .onFocusChanged { focused = it.isFocused }
+                        .focusRequester(focusRequester)
+                )
             }
-            BasicTextField(
-                value = code,
-                onValueChange = { onCodeChange(it) },
-                textStyle = authText(font, 24).copy(color = Color.Transparent),
-                cursorBrush = SolidColor(Color.Transparent),
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = KeyboardType.NumberPassword,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(onDone = { if (code.length == 6 && !verifying) onVerify(code) }),
-                singleLine = true,
-                enabled = !verifying,
-                modifier = Modifier
-                    .matchParentSize()
-                    .focusRequester(focusRequester)
-            )
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(12.dp))
         Row(
-            Modifier.fillMaxWidth(),
+            Modifier.fillMaxWidth().heightIn(min = 40.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            if (error != null) {
+                Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(AuthColor.Coral))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    error,
+                    style = authText(font, 13),
+                    color = AuthColor.Coral,
+                    modifier = Modifier.weight(1f)
+                )
+            } else {
+                Canvas(Modifier.size(18.dp)) {
+                    val stroke = 2.2.dp.toPx()
+                    val radius = size.minDimension / 2f - stroke / 2f
+                    drawCircle(
+                        color = Color(0xFF2C2E2C),
+                        radius = radius,
+                        style = Stroke(stroke)
+                    )
+                    drawArc(
+                        color = if (secondsLeft < 6) AuthColor.Coral else AuthColor.Sage,
+                        startAngle = -90f,
+                        sweepAngle = 360f * windowProgress,
+                        useCenter = false,
+                        style = Stroke(stroke, cap = StrokeCap.Round),
+                        topLeft = Offset(stroke / 2f, stroke / 2f),
+                        size = Size(size.width - stroke, size.height - stroke)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (verifying) "Verifying…" else "New code in ${secondsLeft}s",
+                    style = authText(font, 13),
+                    color = AuthColor.Mute,
+                    modifier = Modifier.weight(1f)
+                )
+            }
             Text(
-                "Code refreshes in ${secondsLeft}s",
-                style = authText(font, 12),
-                color = AuthColor.Mute,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                "Paste",
-                style = authText(font, 12, bold = true),
+                "Paste code",
+                style = authText(font, 13, bold = true),
                 color = AuthColor.Sage,
                 modifier = Modifier
                     .clickable(enabled = !verifying) {
@@ -256,85 +296,47 @@ fun TotpChallenge(
                             if (compact.length == 6) onVerify(compact)
                         }
                     }
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(horizontal = 10.dp, vertical = 10.dp)
             )
             if (verifying) {
                 Spacer(Modifier.width(4.dp))
-                SpokeSpinner(color = AuthColor.Sage, reduced = reduced, size = 16.dp)
-            }
-        }
-        Spacer(Modifier.height(8.dp))
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .height(3.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(Color.White.copy(alpha = 0.07f))
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth(windowProgress)
-                    .height(3.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(AuthColor.Sage.copy(alpha = 0.85f))
-            )
-        }
-
-        if (error != null) {
-            Spacer(Modifier.height(14.dp))
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(AuthColor.Coral.copy(alpha = 0.10f))
-                    .border(1.dp, AuthColor.Coral.copy(alpha = 0.5f), RoundedCornerShape(14.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp)
-            ) {
-                Text(
-                    error,
-                    style = authText(font, 12),
-                    color = AuthColor.Coral
-                )
+                SpokeSpinner(color = AuthColor.Sage, reduced = reduced, size = 15.dp)
             }
         }
 
         if (factors.size > 1) {
-            Spacer(Modifier.height(20.dp))
-            Column(Modifier.fillMaxWidth()) {
-                Text(
-                    "AUTHENTICATOR",
-                    style = authText(font, 11, bold = true).copy(letterSpacing = 1.6.sp),
-                    color = AuthColor.Mute
-                )
-                Spacer(Modifier.height(8.dp))
-                Row(Modifier.horizontalScroll(rememberScrollState())) {
-                    factors.forEachIndexed { i, factor ->
-                        if (i > 0) Spacer(Modifier.width(8.dp))
-                        val selected = factor.id == selectedFactorId
-                        Box(
-                            Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(if (selected) AuthColor.Sage else Color.Transparent)
-                                .border(
-                                    1.dp,
-                                    if (selected) AuthColor.Sage else AuthColor.LineBtn,
-                                    RoundedCornerShape(99.dp)
-                                )
-                                .clickable { onSelectFactor(factor.id) }
-                                .padding(horizontal = 14.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                factor.name.ifBlank { "Authenticator App" },
-                                style = authText(font, 13, bold = selected),
-                                color = if (selected) AuthColor.CtaInk else AuthColor.Mute
-                            )
-                        }
+            Spacer(Modifier.height(10.dp))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.Black)
+                    .padding(5.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                factors.forEach { factor ->
+                    val selected = factor.id == selectedFactorId
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(42.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (selected) AuthColor.Sage else Color.Transparent)
+                            .clickable { onSelectFactor(factor.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            factor.name.ifBlank { "Authenticator" },
+                            style = authText(font, 13, bold = selected),
+                            color = if (selected) AuthColor.CtaInk else AuthColor.Mute,
+                            maxLines = 1
+                        )
                     }
                 }
             }
         }
 
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(26.dp))
         VerifyButton(
             verifying = verifying,
             enabled = code.length == 6,
@@ -344,18 +346,17 @@ fun TotpChallenge(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            "Use another account",
+            "Sign out instead",
             style = authText(font, 14),
             color = AuthColor.Mute,
             modifier = Modifier
                 .clickable { onCancel() }
-                .padding(vertical = 10.dp, horizontal = 10.dp)
+                .padding(vertical = 10.dp, horizontal = 12.dp)
         )
-        Spacer(Modifier.height(2.dp))
         Text(
             "Lost your authenticator? Sign out and use a recovery code, or contact support.",
             style = authText(font, 11),
-            color = AuthColor.Mute.copy(alpha = 0.7f),
+            color = AuthColor.Mute.copy(alpha = 0.65f),
             textAlign = TextAlign.Center,
             modifier = Modifier.padding(horizontal = 18.dp)
         )
@@ -370,29 +371,38 @@ private fun VerifyButton(
     font: FontFamily,
     onClick: () -> Unit
 ) {
-    val alpha by animateFloatAsState(
-        targetValue = if (enabled || verifying) 1f else 0.4f,
-        animationSpec = tween(if (reduced) 1 else 300, easing = VarE),
-        label = "totp-cta-alpha"
+    val live = enabled || verifying
+    val bg by animateColorAsState(
+        targetValue = when {
+            verifying -> AuthColor.Sage
+            enabled -> AuthColor.Sage
+            else -> AuthColor.Surface
+        },
+        animationSpec = tween(if (reduced) 1 else 280, easing = VarE),
+        label = "totp-cta-bg"
+    )
+    val fg by animateColorAsState(
+        targetValue = if (live) AuthColor.CtaInk else Color(0xFF666B67),
+        animationSpec = tween(if (reduced) 1 else 280, easing = VarE),
+        label = "totp-cta-fg"
     )
     Box(
         Modifier
             .fillMaxWidth()
             .height(58.dp)
-            .graphicsLayer { this.alpha = alpha }
             .clip(RoundedCornerShape(99.dp))
-            .background(AuthColor.Sage)
+            .background(bg)
             .clickable(enabled = enabled && !verifying) { onClick() },
         contentAlignment = Alignment.Center
     ) {
         if (verifying) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                SpokeSpinner(color = Color.Black, reduced = reduced, size = 22.dp)
+                SpokeSpinner(color = AuthColor.CtaInk, reduced = reduced, size = 22.dp)
                 Spacer(Modifier.width(10.dp))
                 Text("Verifying…", style = authText(font, 15, bold = true), color = AuthColor.CtaInk)
             }
         } else {
-            Text("Verify code", style = authText(font, 15, bold = true), color = AuthColor.CtaInk)
+            Text("Verify", style = authText(font, 15, bold = true), color = fg)
         }
     }
 }

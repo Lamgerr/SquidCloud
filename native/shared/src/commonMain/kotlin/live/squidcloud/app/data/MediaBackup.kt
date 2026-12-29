@@ -8,12 +8,11 @@ import kotlinx.coroutines.withContext
  *
  * Each pass is deliberately small: a 400-photo library used to enqueue every
  * file at once, read each one into memory and hammer the UI with progress.
- * Auto backup now tops up a few files per pass; the backup screen schedules
- * the next batch when the queue drains.
+ * The queue is sequential, so the whole pending set can be handed over at
+ * once without reading multiple large media files into memory.
  */
 object MediaBackup {
     const val FOLDER = "Media Backup"
-    const val BATCH_SIZE = 8
     const val MAX_FILE_BYTES = 150L * 1024 * 1024
 
     suspend fun folderPath(api: SquidApi, session: AuthSession, workspaceId: String?): String {
@@ -46,14 +45,12 @@ object MediaBackup {
     suspend fun enqueuePending(
         api: SquidApi,
         session: AuthSession,
-        workspaceId: String?,
-        maxItems: Int = BATCH_SIZE
+        workspaceId: String?
     ): Int {
         val pending = pendingItems(api, session, workspaceId)
         if (pending.isEmpty()) return 0
-        val batch = pending.take(maxItems.coerceIn(1, 20))
         val path = folderPath(api, session, workspaceId)
-        UploadManager.enqueue(api, session, workspaceId, path, batch)
-        return batch.size
+        UploadManager.enqueue(api, session, workspaceId, path, pending, backup = true)
+        return pending.size
     }
 }

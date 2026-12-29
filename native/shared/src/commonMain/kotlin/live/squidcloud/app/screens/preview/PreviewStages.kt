@@ -65,7 +65,7 @@ import live.squidcloud.app.components.icons.VolumeIcon
 import live.squidcloud.app.components.icons.VolumeXIcon
 import live.squidcloud.app.components.icons.ZoomInIcon
 import live.squidcloud.app.components.icons.ZoomOutIcon
-import live.squidcloud.app.components.icons.pebbleIconForName
+import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.screens.SpokeSpinner
@@ -484,7 +484,7 @@ private fun AudioArt(file: FileItem, playing: Boolean, font: FontFamily, reduced
                     .background(Color(0xFF0E0F0D).copy(alpha = 0.82f)),
                 contentAlignment = Alignment.Center
             ) {
-                V6Icon(pebbleIconForName(file.name), Color.White.copy(alpha = 0.9f), 44.dp)
+                PebbleFileIcon(file.name, 44.dp)
             }
         }
         Spacer(Modifier.height(26.dp))

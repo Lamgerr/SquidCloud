@@ -28,6 +28,13 @@ Build the native Android/iOS app (Kotlin Multiplatform + Compose Multiplatform i
    - Tapping active Home/dock tab scrolls to top.
    - Tab/upload/navigation animations (staggered enter, uploads card progress, media tile stagger, preview transitions).
 
+## Latest pass (2026-12-29, production pass 2)
+
+- Replaced every hand-drawn `PebbleIcons.kt` vector with the real Pebble PNG artwork (25 file kinds + 9 folder colours) under `shared/src/commonMain/composeResources/drawable`, rendered from `public/icons/pebble/**` with cairosvg. Compose Resources is enabled in `shared/build.gradle.kts` (`compose.components.resources`, package `live.squidcloud.app.resources`). Dashboard, media backup, upload queue, trash and preview now call `PebbleFileIcon` / `PebbleFolderGlyph`.
+- Fixed the remaining "coroutine scope left the composition" paths in `Main.kt`: OAuth start, biometric unlock and the deep-link exchange now use `scope.launchIfActive` (the helper already existed but Main still called `scope.launch`).
+- Added the Discord mark at its true 24x24 viewport on the auth pills; TOTP, account settings, native passkey and developer API from the previous pass are retained.
+- Bumped the native app to `versionCode 5` / `12.0.0-alpha.3`; `:androidApp:assembleDebug` builds a 15 MB APK and packages all 34 Pebble drawables.
+
 ## What is DONE
 
 ### Web / mockups
@@ -75,10 +82,11 @@ Build the native Android/iOS app (Kotlin Multiplatform + Compose Multiplatform i
 
 ## CRITICAL open bugs + fixes to apply next
 
-### 1) "Coroutine scope left the composition" (Dashboard)
+### 1) "Coroutine scope left the composition" (Dashboard) — fixed 2026-12-29
 Cause: `V6SheetController` (and screens) capture `rememberCoroutineScope()`; when user switches main tab while a sheet/network call is running, Compose cancels the scope; code paths that swallow `CancellationException` via `runCatching` continue and call `scope.launch` again on Compose's `RememberedCoroutineScope`, which throws `IllegalStateException("The coroutine scope left the composition")`.
 Fix:
-- In `V6Ui.kt` `V6SheetController`: add guard `private fun launchSafe(block: suspend CoroutineScope.() -> Unit) { val job = scope.coroutineContext[Job]; if (job != null && !job.isActive) return; try { scope.launch(block = block) } catch (_: IllegalStateException) {} }` and use in `open()`/`close()`. In `ok()` replace `runCatching { spec.apply() }` with try/catch that rethrows `kotlinx.coroutines.CancellationException`.
+- Fixed: `V6SheetController` and every screen already use `launchIfActive`; the last unguarded calls were the three `scope.launch` blocks in `Main.kt` (OAuth start, biometric unlock, deep-link exchange), now guarded too.
+- Historical plan: in `V6Ui.kt` `V6SheetController`: add guard `private fun launchSafe(block: suspend CoroutineScope.() -> Unit) { val job = scope.coroutineContext[Job]; if (job != null && !job.isActive) return; try { scope.launch(block = block) } catch (_: IllegalStateException) {} }` and use in `open()`/`close()`. In `ok()` replace `runCatching { spec.apply() }` with try/catch that rethrows `kotlinx.coroutines.CancellationException`.
 - In `DashboardScreen.kt` `moveFileSheet` (and any `scope.launch { ... runCatching { suspend } ... sheet.open/close ... }`): don't swallow CancellationException; after suspend check `coroutineContext.isActive` / use `ensureActive()` before touching UI or launching again. Search all `scope.launch` + `runCatching` in `DashboardScreen.kt` / `DeveloperApiScreen.kt`. Also `rememberCoroutineScope` calls inside sheets' onClick are fine while composed.
 
 ### 2) Old bottom nav bar removal + new floating app dock
@@ -166,6 +174,12 @@ All primitives exist (see above); UI wiring + new screens still needed. Use `mob
 - Media backup: Google-Photos style 3-col gallery, auto-backup toggle, status card with progress and "Back up now" only when pending, filters, day header, preview overlay with download/share.
 - Uploads: background process with progress UI, native share-to-app target, foreground notification, big files chunked via cloudbliss-api.
 - Keep existing TS backend untouched; native calls existing edge functions/tables/RPCs.
+
+## Alpha 3 artifact (2026-12-29)
+
+- `native/releases/squidcloud-android-12.0.0-alpha.3-debug.apk` (15 MB, versionCode 5, debug-signed).
+- It carries the real Pebble artwork, guarded Main coroutines, Discord/totp/passkey/vault/developer-API production pass.
+- Debug signature differs from the release keystore used by `12.0.0-alpha.2` (CN=SquidCloud, SHA-256 `39bd...67e0`), so testers must uninstall alpha 2 before installing this local build. A push to `fresh-main` lets the CI workflow produce the signed release APK with the stable passkey identity.
 
 ## Quick start for next agent
 1. Read `AGENTS.md` + this file; inspect the modified mockup in browser (`mobile references/sqc-dashboard.html` — serve via `python3 -m http.server`, or open locally).

@@ -164,8 +164,7 @@ fun AccountSettingsScreen(
     onSelectTab: (MainTab) -> Unit,
     onSignOut: () -> Unit,
     modifier: Modifier = Modifier,
-    publicAppUrl: String = "https://squidcloud.vercel.app",
-    passkeyRegisteredSignal: Int = 0
+    publicAppUrl: String = "https://squidcloud.vercel.app"
 ) {
     val scope = rememberCoroutineScope()
     val reduced = remember { live.squidcloud.app.data.prefersReducedMotion() }
@@ -181,7 +180,6 @@ fun AccountSettingsScreen(
     var bioSettings by remember { mutableStateOf(BioSettings()) }
     var apiKeys by remember { mutableStateOf<List<ApiKey>>(emptyList()) }
     var vaultTick by remember { mutableStateOf(0) }
-    var pendingPkRegister by remember { mutableStateOf(false) }
 
     // ---- navigation ----
     var detail by remember { mutableStateOf(SettingsPage.Security) }
@@ -306,15 +304,6 @@ fun AccountSettingsScreen(
         apiKeys = runSuspendCatching { api.listApiKeys(session) }.getOrDefault(emptyList())
     }
 
-    // Browser-flow passkey registration result (web re-query parity).
-    LaunchedEffect(passkeyRegisteredSignal) {
-        if (passkeyRegisteredSignal > 0 && pendingPkRegister) {
-            pendingPkRegister = false
-            secPk = runSuspendCatching { api.hasRegisteredPasskey(session) }.getOrDefault(true)
-            if (secPk) toast("Passkey registered!")
-        }
-    }
-
     val vaultUnlocked = VaultSession.isUnlocked && vaultTick >= 0
     val firstName = (profileState?.displayName?.ifBlank { null }
         ?: profileState?.fullName?.ifBlank { null }
@@ -391,7 +380,6 @@ fun AccountSettingsScreen(
         openSheet = { spec -> openSheet(spec) },
         closeSheet = { closeSheet() },
         onVaultChanged = { vaultTick++ },
-        requestPasskeyRegister = { pendingPkRegister = true },
         onPasskeyRegistered = { ok ->
             if (ok) {
                 secPk = true
@@ -452,6 +440,7 @@ fun AccountSettingsScreen(
                             font = font,
                             onBackToFiles = { onSelectTab(MainTab.DASHBOARD) },
                             onOpen = { openPage(it) },
+                            onOpenDeveloper = { onSelectTab(MainTab.DEVELOPER) },
                             onVaultPin = { vaultPinAction() },
                             onSignOutRequest = { signOutSheet() }
                         )
@@ -497,6 +486,7 @@ fun AccountSettingsScreen(
                             font = font,
                             onBackToFiles = { onSelectTab(MainTab.DASHBOARD) },
                             onOpen = { openPage(it) },
+                            onOpenDeveloper = { onSelectTab(MainTab.DEVELOPER) },
                             onVaultPin = { vaultPinAction() },
                             onSignOutRequest = { signOutSheet() }
                         )
@@ -621,6 +611,7 @@ private fun SettingsHome(
     font: androidx.compose.ui.text.font.FontFamily,
     onBackToFiles: () -> Unit,
     onOpen: (SettingsPage) -> Unit,
+    onOpenDeveloper: () -> Unit,
     onVaultPin: () -> Unit,
     onSignOutRequest: () -> Unit
 ) {
@@ -702,7 +693,7 @@ private fun SettingsHome(
             SettingsRow(CreditCardIcon, DotKind.Default, "Plans and subscriptions", planLabel, reduced) { onOpen(SettingsPage.Plan) }
         }
         SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
-            SettingsRow(CodeIcon, DotKind.Default, "Developer API", "Keys for your scripts", reduced) { onOpen(SettingsPage.Api) }
+            SettingsRow(CodeIcon, DotKind.Default, "Developer API", "Keys, usage and docs", reduced, onClick = onOpenDeveloper)
         }
         SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             SettingsRow(BellIcon, DotKind.Default, "Notifications", "Renewal reminders", reduced) { onOpen(SettingsPage.Notify) }
@@ -2084,7 +2075,6 @@ private class SettingsCtx(
     val openSheet: (SheetSpec) -> Unit,
     val closeSheet: () -> Unit,
     val onVaultChanged: () -> Unit,
-    val requestPasskeyRegister: () -> Unit,
     val onPasskeyRegistered: (Boolean) -> Unit,
     val onPasskeyRemoved: () -> Unit,
     val onMfaChanged: (Boolean) -> Unit,
