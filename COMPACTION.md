@@ -212,3 +212,25 @@ Verification: `:shared:compileDebugKotlinAndroid` and `:androidApp:assembleDebug
 - **Backup status** — dashboard Files tab shows a live `BackupStatusCard`; Media header shows percent + current filename + queue count. `UploadKeepAliveService` is now a real progress notification (`setProgress`, percent subtitle, current filename) updated every 5% from `UploadManager`.
 - **Vault / backend** — verified the native vault path calls `/api/internal/vault` with the bearer token (the BFF accepts it) and that real v4 `files.tags` rows are JSON strings with `v4` metadata, so `Res54` can parse them.
 - Verification: `:androidApp:assembleDebug` green; APK at `native/androidApp/build/outputs/apk/debug/androidApp-debug.apk` (15,147,582 bytes). No ADB/emulator attached, so runtime/passkey/notification behavior still needs a device pass.
+
+## Session 2026-12-29 — torrents + share key fix (native 12.0.6)
+
+- **Torrent streaming** — `data/TorrentStream.kt` defines the platform engine; Android
+  (`TorrentStream.android.kt`) uses `org.libtorrent4j:libtorrent4j:2.1.0-39` with
+  `libtorrent4j-android-arm64` + `-android-arm`. It waits for metadata, prioritises the
+  selected file, picks the largest playable file, and exposes it through a loopback HTTP
+  server with Range support. `PreviewMedia.android.kt` now accepts `http://` paths, and
+  `res/xml/network_security_config.xml` permits cleartext only for `127.0.0.1`/`localhost`.
+- **Preview surfaces** — `.torrent` files are `PreviewKind.Torrent` in the normal preview
+  modal (`TorrentStage`) and in `ExternalPreviewScreen`. `magnet:` VIEW intents open
+  `MagnetPreviewScreen` instead of an external client; manifest has a BROWSABLE magnet
+  filter and `.torrent` MIME.
+- **Share keys** — sharing a vault-sealed file prompts `VaultUnlockDialog` first
+  (`DashboardScreen.shareFile`). `PublicShareScreen` unwraps `shareSecret` or passes a
+  legacy raw key; `Res54.downloadShared` recovers a keyless public share from the owner's
+  unlocked vault master. This fixes legacy links made before the shared-vault work.
+- **Release** — versionCode 12 / versionName 12.0.6. CI run `52584834356` green; published
+  `v12.0.6` with `squidcloud-android-12.0.6.apk` (42,301,758 bytes, SHA-256
+  `39fc17e2937b918989d0728e24a967a73407516d790a3c49fc8709eb53a14b84`).
+- Runtime torrent playback, magnet handoff, and the legacy-share recipient path still need
+  a device pass; no emulator/ADB is available in this sandbox.
