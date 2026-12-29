@@ -112,11 +112,36 @@ jobs:
           fi
           ./gradlew :androidApp:assembleDebug "${args[@]}" --stacktrace
 
+      - name: Build release APK (same signing identity)
+        if: env.SQUIDCLOUD_KEYSTORE_PATH != ''
+        working-directory: native
+        env:
+          SQUID_SUPABASE_ANON_KEY: ${{ secrets.SQUID_SUPABASE_ANON_KEY }}
+          SQUIDCLOUD_KEYSTORE_PATH: ${{ env.SQUIDCLOUD_KEYSTORE_PATH }}
+          SQUIDCLOUD_STORE_PASSWORD: ${{ secrets.SQUIDCLOUD_STORE_PASSWORD }}
+          SQUIDCLOUD_KEY_PASSWORD: ${{ secrets.SQUIDCLOUD_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [ -n "${SQUID_SUPABASE_ANON_KEY:-}" ]; then
+            args+=("-Psquid.supabase.anonKey=$SQUID_SUPABASE_ANON_KEY")
+          fi
+          ./gradlew :androidApp:assembleRelease "${args[@]}" --stacktrace
+
       - name: Upload testing APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: squidcloud-test-apk
           path: native/androidApp/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Upload release APK artifact
+        if: env.SQUIDCLOUD_KEYSTORE_PATH != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: squidcloud-release-apk
+          path: native/androidApp/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 14
 
