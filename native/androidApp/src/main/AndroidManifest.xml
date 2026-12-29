@@ -56,6 +56,15 @@
                 <data android:scheme="live.squidcloud.app" />
             </intent-filter>
 
+            <!-- Magnet links: capture the link so it can be copied, shared
+                 or saved as a .magnet file from the app. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="magnet" />
+            </intent-filter>
+
             <!-- External viewer: SquidCloud appears in Android's Open with
                  chooser for the formats its native previews understand. -->
             <intent-filter>

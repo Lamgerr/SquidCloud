@@ -1,5 +1,10 @@
 package live.squidcloud.app.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -16,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -30,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontFamily
@@ -38,37 +45,43 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import live.squidcloud.app.components.PixelMark
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.ChevronLeftIcon
 import live.squidcloud.app.components.icons.CopyIcon
+import live.squidcloud.app.components.icons.DownloadIcon
 import live.squidcloud.app.components.icons.EyeIcon
 import live.squidcloud.app.components.icons.LockKeyholeIcon
 import live.squidcloud.app.components.icons.MailIcon
 import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.components.icons.Share2Icon
 import live.squidcloud.app.components.icons.UsersIcon
+import live.squidcloud.app.data.PlatformImage
 import live.squidcloud.app.data.PublicShareAccess
+import live.squidcloud.app.data.PublicShareDownload
 import live.squidcloud.app.data.PublicShareFile
 import live.squidcloud.app.data.PublicShareFolderFile
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.formatBytes
+import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.shareText
+import live.squidcloud.app.data.unwrapShareKey
+import live.squidcloud.app.theme.SquidColor
+import kotlinx.coroutines.launch
 
 /**
- * Native public share landing page. Mirrors src/pages/SharePage.tsx:
- * check_share_access runs before any metadata is released, password links
- * ask for the code, expired/revoked links explain why, folder links list
- * their files, and file links show the protected metadata and download
- * affordances. It is reachable without a session via /s/:shareId.
+ * Public share landing page. The guard runs before any metadata is released;
+ * password links ask for the code, expired/revoked links explain why, folder
+ * links list their files, and authorised downloads use the share index so the
+ * recipient never needs a SquidCloud account.
  */
 @Composable
 fun PublicShareScreen(
     api: SquidApi,
     shareId: String,
     publicAppUrl: String,
+    shareSecret: String? = null,
     font: FontFamily,
     reduced: Boolean,
     onClose: () -> Unit
@@ -84,6 +97,16 @@ fun PublicShareScreen(
     var error by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     var checkedOnce by remember { mutableStateOf(false) }
+    var downloading by remember { mutableStateOf<String?>(null) }
+    var progress by remember { mutableStateOf(0f) }
+    var previewBytes by remember { mutableStateOf<ByteArray?>(null) }
+    var previewType by remember { mutableStateOf("") }
+
+    fun resolveShareKey(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        val unwrapped = shareSecret?.let { unwrapShareKey(raw, it) }
+        return unwrapped ?: raw
+    }
 
     fun reasonText(reason: String?): String = when (reason) {
         "not_found" -> "This link does not exist or was deleted."
@@ -100,34 +123,35 @@ fun PublicShareScreen(
     }
 
     fun load(code: String? = password.takeIf { it.isNotBlank() }) {
-        scope.launch {
+        scope.launchIfActive {
             loading = true
             error = null
+            previewBytes = null
             try {
                 val country = runCatching { api.checkAppAccess().country }.getOrNull()
                 val decision = api.checkShareAccess(shareId, code, country)
                 access = decision
                 checkedOnce = true
                 if (!decision.allowed) {
-                    if (decision.reason == "wrong_password") {
-                        error = reasonText(decision.reason)
-                    } else {
-                        error = reasonText(decision.reason)
-                    }
-                    return@launch
+                    error = reasonText(decision.reason)
+                    return@launchIfActive
                 }
                 val info = api.getSharedFileInfo(shareId, code, country)
                 if (info.shareRequireEmail && email.isBlank()) {
                     emailGate = true
                     file = info
-                    return@launch
+                    return@launchIfActive
                 }
                 file = info
                 if (info.isFolderShare) {
                     folderFiles = api.getFolderShareContents(shareId, code, country)
                 }
                 api.logShareView(shareId, country)
-                notice = if (decision.viewOnly) "View only · downloads are disabled by the owner" else null
+                notice = when {
+                    decision.viewOnly -> "View only · downloads are disabled by the owner"
+                    decision.burnAfterReading -> "This link burns after the first download"
+                    else -> null
+                }
             } catch (e: Exception) {
                 error = e.message ?: "Could not open this link."
             } finally {
@@ -138,110 +162,626 @@ fun PublicShareScreen(
 
     LaunchedEffect(shareId) { load(null) }
 
-    Column(
+    fun downloadFile(
+        targetId: String,
+        targetName: String,
+        targetType: String,
+        targetKey: String?
+    ) {
+        if (downloading != null) return
+        if (access?.viewOnly == true || file?.shareViewOnly == true) {
+            notice = "The owner made this link view only."
+            return
+        }
+        downloading = targetId
+        progress = 0f
+        notice = null
+        scope.launchIfActive {
+            try {
+                val country = runCatching { api.checkAppAccess().country }.getOrNull()
+                val gate = api.logShareDownload(shareId, password.takeIf { it.isNotBlank() }, country)
+                if (gate.viewOnly) {
+                    notice = "The owner made this link view only."
+                    return@launchIfActive
+                }
+                val index = api.getShareDownloadIndex(
+                    shareId = shareId,
+                    fileId = targetId,
+                    password = password.takeIf { it.isNotBlank() },
+                    country = country
+                )
+                val withKey = index.copy(
+                    encryptionKey = targetKey?.takeIf { it.isNotBlank() } ?: index.encryptionKey
+                )
+                val bytes = api.downloadPublicShare(
+                    shareId = shareId,
+                    item = withKey,
+                    password = password.takeIf { it.isNotBlank() },
+                    country = country,
+                    onProgress = { progress = it }
+                )
+                val saved = saveToDownloads(
+                    targetName.ifBlank { withKey.fileName },
+                    targetType.ifBlank { withKey.fileType }.ifBlank { "application/octet-stream" },
+                    bytes
+                )
+                notice = if (saved != null) "Saved to Downloads" else "Downloaded"
+                if (gate.burnAfterReading) {
+                    notice = "This link was burned after the download."
+                }
+            } catch (e: Exception) {
+                notice = e.message ?: "Download failed."
+            } finally {
+                downloading = null
+                progress = 0f
+            }
+        }
+    }
+
+    fun loadPreview(targetId: String, targetKey: String?) {
+        if (downloading != null) return
+        downloading = targetId
+        progress = 0f
+        scope.launchIfActive {
+            try {
+                val country = runCatching { api.checkAppAccess().country }.getOrNull()
+                val index = api.getShareDownloadIndex(
+                    shareId = shareId,
+                    fileId = targetId,
+                    password = password.takeIf { it.isNotBlank() },
+                    country = country
+                )
+                val withKey = index.copy(
+                    encryptionKey = targetKey?.takeIf { it.isNotBlank() } ?: index.encryptionKey
+                )
+                val bytes = api.downloadPublicShare(
+                    shareId = shareId,
+                    item = withKey,
+                    password = password.takeIf { it.isNotBlank() },
+                    country = country,
+                    onProgress = { progress = it }
+                )
+                previewBytes = bytes
+                previewType = withKey.fileType
+                notice = null
+            } catch (e: Exception) {
+                notice = e.message ?: "Preview failed."
+            } finally {
+                downloading = null
+                progress = 0f
+            }
+        }
+    }
+
+    Box(
         Modifier
             .fillMaxSize()
-            .background(V6Color.Bg)
-            .verticalScroll(rememberScrollState())
+            .background(SquidColor.Canvas)
     ) {
-        Row(
+        Box(
             Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 12.dp, top = 14.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            PressBox(
-                onClick = onClose, reduced = reduced,
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(Color.White.copy(alpha = 0.06f))
-            ) { V6Icon(ChevronLeftIcon, V6Color.Mute, 17.dp) }
-            Spacer(Modifier.width(10.dp))
-            PixelMark(size = 24.dp)
-            Spacer(Modifier.width(9.dp))
-            Column(Modifier.weight(1f)) {
-                Text("SquidCloud", style = authText(font, 14, bold = true), color = V6Color.Ink)
-                Text("Shared link", style = authText(font, 10), color = V6Color.Mute)
+                .height(360.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(SquidColor.Brand.copy(alpha = 0.14f), Color.Transparent)
+                    )
+                )
+        )
+        Column(Modifier.fillMaxSize()) {
+            ShareTopBar(
+                font = font,
+                reduced = reduced,
+                onClose = onClose,
+                secured = access?.allowed == true
+            )
+            Column(
+                Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp)
+            ) {
+                when {
+                    loading -> ShareLoading(font)
+                    emailGate -> ShareEmailGate(
+                        email = email,
+                        onEmail = { email = it },
+                        font = font,
+                        reduced = reduced,
+                        onContinue = {
+                            emailGate = false
+                            notice = "Opening for $email"
+                        }
+                    )
+                    error != null && file == null -> ShareUnavailable(
+                        title = if (access?.reason == "wrong_password") "Password required" else "Link unavailable",
+                        message = error!!,
+                        font = font,
+                        reduced = reduced,
+                        onRetry = { load(null) }
+                    )
+                    file != null -> ShareContent(
+                        file = file!!,
+                        folderFiles = folderFiles,
+                        access = access,
+                        publicAppUrl = publicAppUrl,
+                        shareId = shareId,
+                        font = font,
+                        reduced = reduced,
+                        notice = notice,
+                        downloading = downloading,
+                        progress = progress,
+                        previewBytes = previewBytes,
+                        previewType = previewType,
+                        onDownload = { id, name, type, key -> downloadFile(id, name, type, resolveShareKey(key)) },
+                        onPreview = { id, key -> loadPreview(id, resolveShareKey(key)) },
+                        onClosePreview = { previewBytes = null }
+                    )
+                    else -> ShareUnavailable(
+                        title = "Link unavailable",
+                        message = "This link is not available right now.",
+                        font = font,
+                        reduced = reduced,
+                        onRetry = { load(null) }
+                    )
+                }
+
+                if (access?.reason == "wrong_password" && !loading) {
+                    Spacer(Modifier.height(14.dp))
+                    PasswordPrompt(
+                        password = password,
+                        onPassword = { password = it; error = null },
+                        font = font,
+                        reduced = reduced,
+                        onUnlock = { load(password) }
+                    )
+                }
+
+                if (checkedOnce && access?.allowed == false && access?.reason != "wrong_password" && !loading) {
+                    Spacer(Modifier.height(14.dp))
+                    Text(
+                        "Ask the person who sent the link for a new one if you think this is a mistake.",
+                        style = authText(font, 11),
+                        color = SquidColor.Mute,
+                        modifier = Modifier.fillMaxWidth(),
+                        textAlign = TextAlign.Center
+                    )
+                }
+                Spacer(Modifier.height(28.dp))
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.Center,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PixelMark(size = 15.dp)
+                    Spacer(Modifier.width(7.dp))
+                    Text(
+                        "Shared securely with SquidCloud",
+                        style = authText(font, 10),
+                        color = SquidColor.Faint
+                    )
+                }
+                Spacer(Modifier.height(26.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun ShareTopBar(
+    font: FontFamily,
+    reduced: Boolean,
+    onClose: () -> Unit,
+    secured: Boolean
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 16.dp, end = 14.dp, top = 14.dp, bottom = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PressBox(
+            onClick = onClose, reduced = reduced,
+            modifier = Modifier
+                .size(40.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.06f))
+        ) { V6Icon(ChevronLeftIcon, SquidColor.Bone, 18.dp) }
+        Spacer(Modifier.width(10.dp))
+        PixelMark(size = 24.dp)
+        Spacer(Modifier.width(9.dp))
+        Column(Modifier.weight(1f)) {
+            Text("SquidCloud", style = authText(font, 14, bold = true), color = SquidColor.Ink)
+            Text("Secure shared link", style = authText(font, 10), color = SquidColor.Mute)
+        }
+        if (secured) {
             Box(
                 Modifier
                     .clip(RoundedCornerShape(99.dp))
-                    .background(V6Color.Sage.copy(alpha = 0.13f))
+                    .background(SquidColor.Ok.copy(alpha = 0.12f))
                     .padding(horizontal = 10.dp, vertical = 6.dp)
             ) {
-                Text("PRIVATE", style = authText(font, 9, bold = true), color = V6Color.Sage)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    V6Icon(LockKeyholeIcon, SquidColor.Ok, 10.dp)
+                    Spacer(Modifier.width(4.dp))
+                    Text("VERIFIED", style = authText(font, 8, bold = true), color = SquidColor.Ok)
+                }
             }
         }
+    }
+}
 
-        Column(Modifier.padding(horizontal = 18.dp)) {
-            when {
-                loading -> ShareLoading(font)
-                error != null -> ShareError(
-                    title = if (access?.reason == "wrong_password") "Password required" else "Link unavailable",
-                    message = error!!,
-                    font = font,
-                    reduced = reduced,
-                    onRetry = { load(null) }
-                )
-                emailGate -> ShareEmailGate(
-                    email = email,
-                    onEmail = { email = it },
-                    font = font,
-                    reduced = reduced,
-                    onContinue = { emailGate = false; notice = "Opening for $email" }
-                )
-                file != null -> ShareFileCard(
-                    file = file!!,
-                    folderFiles = folderFiles,
-                    publicAppUrl = publicAppUrl,
-                    shareId = shareId,
-                    font = font,
-                    reduced = reduced,
-                    notice = notice,
-                    onCopy = { copyToClipboard("$publicAppUrl/s/$shareId"); notice = "Link copied" },
-                    onShare = { shareText("$publicAppUrl/s/$shareId", file?.fileName ?: "SquidCloud file") }
-                )
-                else -> ShareError(
-                    title = "Link unavailable",
-                    message = "This link is not available right now.",
-                    font = font,
-                    reduced = reduced,
-                    onRetry = { load(null) }
-                )
-            }
+@Composable
+private fun ShareContent(
+    file: PublicShareFile,
+    folderFiles: List<PublicShareFolderFile>,
+    access: PublicShareAccess?,
+    publicAppUrl: String,
+    shareId: String,
+    font: FontFamily,
+    reduced: Boolean,
+    notice: String?,
+    downloading: String?,
+    progress: Float,
+    previewBytes: ByteArray?,
+    previewType: String,
+    onDownload: (String, String, String, String?) -> Unit,
+    onPreview: (String, String?) -> Unit,
+    onClosePreview: () -> Unit
+) {
+    val name = if (file.isFolderShare) file.folderName ?: "Shared folder" else file.fileName
+    val viewOnly = file.shareViewOnly || access?.viewOnly == true
+    val isImage = file.fileType.startsWith("image/")
+    val isText = file.fileType.startsWith("text/") || listOf(".txt", ".md", ".json", ".csv").any { name.lowercase().endsWith(it) }
+    val canPreview = !file.isFolderShare && !viewOnly && (isImage || isText)
 
-            if (access?.reason == "wrong_password" && !loading) {
-                Spacer(Modifier.height(14.dp))
-                PasswordPrompt(
-                    password = password,
-                    onPassword = { password = it; error = null },
-                    font = font,
-                    reduced = reduced,
-                    onUnlock = { load(password) }
+    Spacer(Modifier.height(16.dp))
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF20241F), Color(0xFF151814))
                 )
-            }
-
-            if (checkedOnce && access?.allowed == false && access?.reason != "wrong_password" && !loading) {
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    "Ask the person who sent the link for a new one if you think this is a mistake.",
-                    style = authText(font, 11),
-                    color = V6Color.Mute,
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center
-                )
-            }
-            Spacer(Modifier.height(30.dp))
-            Text(
-                "Shared securely with SquidCloud",
-                style = authText(font, 10),
-                color = V6Color.Mute.copy(alpha = 0.7f),
-                modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Center
             )
-            Spacer(Modifier.height(24.dp))
+            .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
+            .padding(20.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(66.dp)
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color.White.copy(alpha = 0.06f)),
+                contentAlignment = Alignment.Center
+            ) { PebbleFileIcon(name, 58.dp) }
+            Spacer(Modifier.width(14.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (file.isFolderShare) "SHARED FOLDER" else "SHARED FILE",
+                    style = authText(font, 9, bold = true),
+                    color = SquidColor.Faint
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    name,
+                    style = authText(font, 24, bold = true),
+                    color = SquidColor.Ink,
+                    maxLines = 3,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    listOfNotNull(
+                        if (file.isFolderShare) "${folderFiles.size} file${if (folderFiles.size == 1) "" else "s"}" else formatBytes(file.fileSize),
+                        file.fileType.takeIf { it.isNotBlank() && !file.isFolderShare }
+                    ).joinToString(" · "),
+                    style = authText(font, 11),
+                    color = SquidColor.Mute
+                )
+            }
         }
+
+        Spacer(Modifier.height(16.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            if (file.isEncrypted) StatusChip("END-TO-END", LockKeyholeIcon)
+            if (viewOnly) StatusChip("VIEW ONLY", EyeIcon)
+            if (access?.burnAfterReading == true) StatusChip("ONE DOWNLOAD", EyeIcon)
+            if (file.shareExpiresAt != null) StatusChip("EXPIRES ${file.shareExpiresAt.take(10)}", null)
+        }
+
+        if (notice != null) {
+            Spacer(Modifier.height(12.dp))
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(SquidColor.Brand.copy(alpha = 0.10f))
+                    .border(0.5.dp, SquidColor.Brand.copy(alpha = 0.30f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp)
+            ) {
+                Text(notice, style = authText(font, 11), color = SquidColor.Bone)
+            }
+        }
+
+        if (!file.isFolderShare) {
+            Spacer(Modifier.height(18.dp))
+            if (viewOnly) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(Color.White.copy(alpha = 0.04f))
+                        .padding(14.dp)
+                ) {
+                    Text(
+                        "The owner disabled downloads. You can only view this link.",
+                        style = authText(font, 11),
+                        color = SquidColor.Mute,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            } else {
+                DownloadButton(
+                    label = if (downloading == file.fileId) "Downloading…" else "Download",
+                    progress = if (downloading == file.fileId) progress else null,
+                    font = font,
+                    reduced = reduced,
+                    onClick = { onDownload(file.fileId, name, file.fileType, file.sharedEncryptionKey) }
+                )
+                if (canPreview) {
+                    Spacer(Modifier.height(9.dp))
+                    PressBox(
+                        onClick = { onPreview(file.fileId, file.sharedEncryptionKey) },
+                        reduced = reduced,
+                        enabled = downloading == null,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color.White.copy(alpha = 0.05f))
+                            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(15.dp))
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            V6Icon(EyeIcon, SquidColor.Bone, 16.dp)
+                            Spacer(Modifier.width(7.dp))
+                            Text("Preview", style = authText(font, 13, bold = true), color = SquidColor.Bone)
+                        }
+                    }
+                }
+            }
+        }
+
+        if (file.isFolderShare) {
+            Spacer(Modifier.height(18.dp))
+            Text("FILES IN THIS FOLDER", style = authText(font, 9, bold = true), color = SquidColor.Faint)
+            Spacer(Modifier.height(8.dp))
+            if (folderFiles.isEmpty()) {
+                Text("This folder is empty.", style = authText(font, 12), color = SquidColor.Mute)
+            } else {
+                folderFiles.forEach { item ->
+                    FolderFileRow(
+                        item = item,
+                        font = font,
+                        reduced = reduced,
+                        viewOnly = viewOnly,
+                        downloading = downloading == item.fileId,
+                        progress = if (downloading == item.fileId) progress else 0f,
+                        onDownload = { onDownload(item.fileId, item.fileName, item.fileType, item.sharedEncryptionKey) }
+                    )
+                }
+            }
+        }
+    }
+
+    if (previewBytes != null) {
+        Spacer(Modifier.height(16.dp))
+        PreviewCard(
+            bytes = previewBytes,
+            type = previewType,
+            name = name,
+            font = font,
+            reduced = reduced,
+            onClose = onClosePreview
+        )
+    }
+
+    Spacer(Modifier.height(14.dp))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        PressBox(
+            onClick = { copyToClipboard("$publicAppUrl/s/$shareId") }, reduced = reduced,
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                V6Icon(CopyIcon, SquidColor.Mute, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("Copy link", style = authText(font, 12, bold = true), color = SquidColor.Mute)
+            }
+        }
+        PressBox(
+            onClick = { shareText("$publicAppUrl/s/$shareId", name) }, reduced = reduced,
+            modifier = Modifier
+                .weight(1f)
+                .height(46.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(Color.White.copy(alpha = 0.05f))
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                V6Icon(Share2Icon, SquidColor.Mute, 14.dp)
+                Spacer(Modifier.width(6.dp))
+                Text("Share", style = authText(font, 12, bold = true), color = SquidColor.Mute)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DownloadButton(
+    label: String,
+    progress: Float?,
+    font: FontFamily,
+    reduced: Boolean,
+    onClick: () -> Unit
+) {
+    PressBox(
+        onClick = onClick, reduced = reduced, enabled = progress == null,
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(54.dp)
+            .clip(RoundedCornerShape(16.dp))
+            .background(SquidColor.Bone)
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (progress != null) SpokeSpinner(color = Color.Black, reduced = true, size = 18.dp)
+                else V6Icon(DownloadIcon, Color.Black, 18.dp)
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (progress != null) "$label ${(progress * 100).toInt()}%" else label,
+                    style = authText(font, 14, bold = true),
+                    color = Color.Black
+                )
+            }
+            if (progress != null) {
+                Box(
+                    Modifier
+                        .align(Alignment.BottomStart)
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(3.dp)
+                        .background(Color.Black.copy(alpha = 0.25f))
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FolderFileRow(
+    item: PublicShareFolderFile,
+    font: FontFamily,
+    reduced: Boolean,
+    viewOnly: Boolean,
+    downloading: Boolean,
+    progress: Float,
+    onDownload: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(Color.White.copy(alpha = 0.025f))
+            .padding(horizontal = 10.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        PebbleFileIcon(item.fileName, 32.dp)
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(item.fileName, style = authText(font, 12, bold = true), color = SquidColor.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                if (downloading) "${(progress * 100).toInt()}% · ${formatBytes(item.fileSize)}" else formatBytes(item.fileSize),
+                style = authText(font, 10),
+                color = if (downloading) SquidColor.Brand else SquidColor.Mute
+            )
+        }
+        if (item.isEncrypted) {
+            V6Icon(LockKeyholeIcon, SquidColor.Faint, 12.dp)
+            Spacer(Modifier.width(9.dp))
+        }
+        if (!viewOnly) {
+            PressBox(
+                onClick = onDownload, reduced = reduced, enabled = !downloading,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.06f))
+            ) {
+                if (downloading) SpokeSpinner(color = SquidColor.Bone, reduced = true, size = 14.dp)
+                else V6Icon(DownloadIcon, SquidColor.Bone, 14.dp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewCard(
+    bytes: ByteArray,
+    type: String,
+    name: String,
+    font: FontFamily,
+    reduced: Boolean,
+    onClose: () -> Unit
+) {
+    val text = remember(bytes) {
+        if (type.startsWith("text/") || name.lowercase().endsWith(".txt") || name.lowercase().endsWith(".md") || name.lowercase().endsWith(".json")) {
+            runCatching { bytes.decodeToString() }.getOrNull()?.take(20_000)
+        } else null
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(Color.White.copy(alpha = 0.035f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
+            .padding(12.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("PREVIEW", style = authText(font, 9, bold = true), color = SquidColor.Faint)
+            Spacer(Modifier.weight(1f))
+            PressBox(
+                onClick = onClose, reduced = reduced,
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.06f))
+            ) { V6Icon(ChevronLeftIcon, SquidColor.Mute, 12.dp) }
+        }
+        Spacer(Modifier.height(8.dp))
+        if (type.startsWith("image/")) {
+            PlatformImage(
+                bytes = bytes,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .clip(RoundedCornerShape(14.dp))
+            )
+        } else if (text != null) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color.Black.copy(alpha = 0.3f))
+                    .padding(12.dp)
+            ) {
+                Text(text, style = authText(font, 11), color = SquidColor.Bone)
+            }
+        } else {
+            Text("This format opens after download.", style = authText(font, 11), color = SquidColor.Mute)
+        }
+    }
+}
+
+@Composable
+private fun StatusChip(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector?) {
+    Row(
+        Modifier
+            .clip(RoundedCornerShape(7.dp))
+            .background(Color.White.copy(alpha = 0.05f))
+            .padding(horizontal = 7.dp, vertical = 5.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (icon != null) {
+            V6Icon(icon, SquidColor.Mute, 9.dp)
+            Spacer(Modifier.width(4.dp))
+        }
+        Text(text, style = authText(FontFamily.Default, 8, bold = true), color = SquidColor.Mute)
     }
 }
 
@@ -250,17 +790,17 @@ private fun ShareLoading(font: FontFamily) {
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 70.dp),
+            .padding(top = 80.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        SpokeSpinner(color = V6Color.Sage, reduced = true, size = 30.dp)
+        SpokeSpinner(color = SquidColor.Brand, reduced = true, size = 32.dp)
         Spacer(Modifier.height(16.dp))
-        Text("Checking this link…", style = authText(font, 13), color = V6Color.Mute)
+        Text("Checking this link…", style = authText(font, 13), color = SquidColor.Mute)
     }
 }
 
 @Composable
-private fun ShareError(
+private fun ShareUnavailable(
     title: String,
     message: String,
     font: FontFamily,
@@ -270,24 +810,24 @@ private fun ShareError(
     Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 38.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(V6Color.Row)
-            .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(22.dp))
-            .padding(20.dp),
+            .padding(top = 54.dp)
+            .clip(RoundedCornerShape(24.dp))
+            .background(Color.White.copy(alpha = 0.035f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
+            .padding(22.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(
             Modifier
-                .size(50.dp)
-                .clip(RoundedCornerShape(16.dp))
-                .background(V6Color.Coral.copy(alpha = 0.13f)),
+                .size(56.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(SquidColor.Danger.copy(alpha = 0.13f)),
             contentAlignment = Alignment.Center
-        ) { V6Icon(LockKeyholeIcon, V6Color.Coral, 22.dp) }
+        ) { V6Icon(LockKeyholeIcon, SquidColor.Danger, 24.dp) }
         Spacer(Modifier.height(16.dp))
-        Text(title, style = authText(font, 19, bold = true), color = V6Color.Ink, textAlign = TextAlign.Center)
-        Spacer(Modifier.height(6.dp))
-        Text(message, style = authText(font, 12), color = V6Color.Mute, textAlign = TextAlign.Center)
+        Text(title, style = authText(font, 21, bold = true), color = SquidColor.Ink, textAlign = TextAlign.Center)
+        Spacer(Modifier.height(7.dp))
+        Text(message, style = authText(font, 12), color = SquidColor.Mute, textAlign = TextAlign.Center)
         Spacer(Modifier.height(18.dp))
         PressBox(
             onClick = onRetry, reduced = reduced,
@@ -296,7 +836,7 @@ private fun ShareError(
                 .clip(RoundedCornerShape(99.dp))
                 .background(Color.White.copy(alpha = 0.07f))
                 .padding(horizontal = 22.dp)
-        ) { Text("Try again", style = authText(font, 12, bold = true), color = V6Color.Mute) }
+        ) { Text("Try again", style = authText(font, 12, bold = true), color = SquidColor.Bone) }
     }
 }
 
@@ -312,33 +852,21 @@ private fun PasswordPrompt(
         Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
-            .background(V6Color.Row)
+            .background(Color.White.copy(alpha = 0.035f))
             .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(20.dp))
             .padding(16.dp)
     ) {
-        Text("Enter link password", style = authText(font, 14, bold = true), color = V6Color.Ink)
-        Text("The owner protected this file with a password.", style = authText(font, 11), color = V6Color.Mute)
+        Text("Enter link password", style = authText(font, 14, bold = true), color = SquidColor.Ink)
+        Text("The owner protected this file with a password.", style = authText(font, 11), color = SquidColor.Mute)
         Spacer(Modifier.height(10.dp))
-        BasicTextField(
+        ShareField(
             value = password,
             onValueChange = onPassword,
-            singleLine = true,
-            textStyle = authText(font, 14).copy(color = V6Color.Ink),
-            cursorBrush = SolidColor(V6Color.Sage),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(13.dp))
-                .padding(horizontal = 13.dp),
-            decorationBox = { inner ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                    if (password.isBlank()) Text("Password", style = authText(font, 12), color = V6Color.Mute)
-                    inner()
-                }
-            }
+            placeholder = "Password",
+            font = font,
+            keyboardType = KeyboardType.Password,
+            imeAction = ImeAction.Done,
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(10.dp))
         PressBox(
@@ -346,9 +874,9 @@ private fun PasswordPrompt(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(V6Color.Sage)
-        ) { Text("Unlock link", style = authText(font, 13, bold = true), color = V6Color.CtaInk) }
+                .clip(RoundedCornerShape(14.dp))
+                .background(SquidColor.Bone)
+        ) { Text("Unlock link", style = authText(font, 13, bold = true), color = Color.Black) }
     }
 }
 
@@ -365,39 +893,27 @@ private fun ShareEmailGate(
             .fillMaxWidth()
             .padding(top = 34.dp)
             .clip(RoundedCornerShape(22.dp))
-            .background(V6Color.Row)
+            .background(Color.White.copy(alpha = 0.035f))
             .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(22.dp))
             .padding(20.dp)
     ) {
-        V6Icon(MailIcon, V6Color.Sage, 24.dp)
+        V6Icon(MailIcon, SquidColor.Brand, 24.dp)
         Spacer(Modifier.height(12.dp))
-        Text("Confirm your email", style = authText(font, 19, bold = true), color = V6Color.Ink)
+        Text("Confirm your email", style = authText(font, 19, bold = true), color = SquidColor.Ink)
         Text(
             "The owner wants to know who opened this link.",
             style = authText(font, 12),
-            color = V6Color.Mute
+            color = SquidColor.Mute
         )
         Spacer(Modifier.height(12.dp))
-        BasicTextField(
+        ShareField(
             value = email,
             onValueChange = onEmail,
-            singleLine = true,
-            textStyle = authText(font, 14).copy(color = V6Color.Ink),
-            cursorBrush = SolidColor(V6Color.Sage),
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done),
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(48.dp)
-                .clip(RoundedCornerShape(13.dp))
-                .background(Color.White.copy(alpha = 0.05f))
-                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(13.dp))
-                .padding(horizontal = 13.dp),
-            decorationBox = { inner ->
-                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                    if (email.isBlank()) Text("you@example.com", style = authText(font, 12), color = V6Color.Mute)
-                    inner()
-                }
-            }
+            placeholder = "you@example.com",
+            font = font,
+            keyboardType = KeyboardType.Email,
+            imeAction = ImeAction.Done,
+            modifier = Modifier.fillMaxWidth()
         )
         Spacer(Modifier.height(10.dp))
         PressBox(
@@ -406,142 +922,40 @@ private fun ShareEmailGate(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(46.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(if (email.contains("@")) V6Color.Sage else V6Color.Sage.copy(alpha = 0.35f))
-        ) { Text("Open shared file", style = authText(font, 13, bold = true), color = V6Color.CtaInk) }
+                .clip(RoundedCornerShape(14.dp))
+                .background(if (email.contains("@")) SquidColor.Bone else SquidColor.Bone.copy(alpha = 0.35f))
+        ) { Text("Open shared file", style = authText(font, 13, bold = true), color = Color.Black) }
     }
 }
 
 @Composable
-private fun ShareFileCard(
-    file: PublicShareFile,
-    folderFiles: List<PublicShareFolderFile>,
-    publicAppUrl: String,
-    shareId: String,
+private fun ShareField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
     font: FontFamily,
-    reduced: Boolean,
-    notice: String?,
-    onCopy: () -> Unit,
-    onShare: () -> Unit
+    keyboardType: KeyboardType = KeyboardType.Text,
+    imeAction: ImeAction = ImeAction.Next,
+    modifier: Modifier = Modifier
 ) {
-    val name = if (file.isFolderShare) file.folderName ?: "Shared folder" else file.fileName
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 18.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .background(V6Color.Row)
-            .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
-            .padding(18.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            PebbleFileIcon(name, 58.dp)
-            Spacer(Modifier.width(14.dp))
-            Column(Modifier.weight(1f)) {
-                Text(name, style = authText(font, 20, bold = true), color = V6Color.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    listOfNotNull(
-                        if (file.isFolderShare) "${folderFiles.size} file${if (folderFiles.size == 1) "" else "s"}" else formatBytes(file.fileSize),
-                        file.fileType.takeIf { it.isNotBlank() && !file.isFolderShare }
-                    ).joinToString(" · "),
-                    style = authText(font, 11),
-                    color = V6Color.Mute
-                )
+    BasicTextField(
+        value = value,
+        onValueChange = onValueChange,
+        singleLine = true,
+        textStyle = authText(font, 14).copy(color = SquidColor.Ink),
+        cursorBrush = SolidColor(SquidColor.Brand),
+        keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
+        modifier = modifier
+            .height(48.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(Color.Black.copy(alpha = 0.24f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(13.dp))
+            .padding(horizontal = 13.dp),
+        decorationBox = { inner ->
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
+                if (value.isBlank()) Text(placeholder, style = authText(font, 12), color = SquidColor.Faint)
+                inner()
             }
         }
-        Spacer(Modifier.height(16.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-            if (file.isEncrypted) Badge("ENCRYPTED", LockKeyholeIcon)
-            if (file.shareViewOnly) Badge("VIEW ONLY", EyeIcon)
-            if (file.shareExpiresAt != null) Badge("EXPIRES ${file.shareExpiresAt.take(10)}", null)
-        }
-        if (notice != null) {
-            Spacer(Modifier.height(12.dp))
-            Text(notice, style = authText(font, 11), color = V6Color.Sage)
-        }
-
-        if (file.isFolderShare) {
-            Spacer(Modifier.height(16.dp))
-            Text("FILES IN THIS FOLDER", style = authText(font, 9, bold = true), color = V6Color.Mute)
-            Spacer(Modifier.height(7.dp))
-            if (folderFiles.isEmpty()) {
-                Text("This folder is empty.", style = authText(font, 12), color = V6Color.Mute)
-            } else {
-                folderFiles.forEach { item ->
-                    Row(
-                        Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        PebbleFileIcon(item.fileName, 28.dp)
-                        Spacer(Modifier.width(10.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(item.fileName, style = authText(font, 12, bold = true), color = V6Color.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text(formatBytes(item.fileSize), style = authText(font, 10), color = V6Color.Mute)
-                        }
-                        if (item.isEncrypted) V6Icon(LockKeyholeIcon, V6Color.Mute, 13.dp)
-                    }
-                }
-            }
-        }
-
-        Spacer(Modifier.height(18.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PressBox(
-                onClick = onCopy, reduced = reduced,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    V6Icon(CopyIcon, V6Color.Mute, 15.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy link", style = authText(font, 12, bold = true), color = V6Color.Mute)
-                }
-            }
-            PressBox(
-                onClick = onShare, reduced = reduced,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(46.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    V6Icon(Share2Icon, V6Color.Mute, 15.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share", style = authText(font, 12, bold = true), color = V6Color.Mute)
-                }
-            }
-        }
-        Spacer(Modifier.height(10.dp))
-        Text(
-            "Open the link in SquidCloud on the web to preview this format.",
-            style = authText(font, 10),
-            color = V6Color.Mute,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-    }
-}
-
-@Composable
-private fun Badge(text: String, icon: androidx.compose.ui.graphics.vector.ImageVector?) {
-    Row(
-        Modifier
-            .clip(RoundedCornerShape(7.dp))
-            .background(Color.White.copy(alpha = 0.055f))
-            .padding(horizontal = 7.dp, vertical = 5.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (icon != null) {
-            V6Icon(icon, V6Color.Mute, 10.dp)
-            Spacer(Modifier.width(4.dp))
-        }
-        Text(text, style = authText(FontFamily.Default, 8, bold = true), color = V6Color.Mute)
-    }
+    )
 }

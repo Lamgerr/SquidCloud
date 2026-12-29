@@ -211,6 +211,156 @@ internal object Res54 {
     }
 
     /**
+     * Downloads one file through a public share. The share page never holds a
+     * session; the BFF releases the chunk index only after re-running the
+     * share guard, and the cluster signs each object for [shareId].
+     */
+    suspend fun downloadShared(
+        config: SquidConfig,
+        item: PublicShareDownload,
+        shareId: String,
+        password: String? = null,
+        country: String? = null,
+        onProgress: (Float) -> Unit = {}
+    ): ByteArray {
+        val file = FileItem(
+            id = item.fileId,
+            name = item.fileName,
+            type = item.fileType,
+            sizeBytes = item.fileSize,
+            storagePath = item.storagePath,
+            encryptionKey = item.encryptionKey,
+            tags = item.tags
+        )
+        val meta = parse(file)
+        if (meta == null) return downloadSharedRaw(config, item, shareId, onProgress)
+        if (meta.v4 != null) {
+            throw SquidApiException("This share is sealed with the owner's vault. Open it on the web to decrypt it.")
+        }
+        val key = listOf(item.encryptionKey, meta.encryptionKey)
+            .firstOrNull { it.isNotBlank() && it != V4_LABEL && it != "managed_key" && !it.startsWith("sha256:") }
+            ?: throw SquidApiException("The owner's file key is not included in this share.")
+        val target = meta.chunks
+        if (target.isEmpty()) throw SquidApiException("This share has no downloadable chunks.")
+        val out = ArrayList<ByteArray>(target.size)
+        target.forEachIndexed { index, chunk ->
+            val encrypted = fetchSharedChunk(config, chunk, shareId, password, country)
+            out += decryptChunk(encrypted, key)
+            onProgress((index + 1f) / target.size)
+        }
+        onProgress(1f)
+        return merge(out)
+    }
+
+    private suspend fun downloadSharedRaw(
+        config: SquidConfig,
+        item: PublicShareDownload,
+        shareId: String,
+        onProgress: (Float) -> Unit
+    ): ByteArray {
+        if (item.storagePath.isBlank()) throw SquidApiException("This share has no storage location.")
+        if (item.storagePath.startsWith("tebi_external") || item.storagePath == "sde") {
+            throw SquidApiException("This legacy share can only be downloaded from the web.")
+        }
+        val body = buildJsonObject {
+            put("action", "download")
+            put("path", item.storagePath)
+            put("repo", "b2")
+            put("shareId", shareId)
+        }.toString()
+        val res = HttpTransport.execute(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/squidcloud-cluster",
+                anonHeaders(config), body
+            )
+        )
+        if (res.statusCode in 200..299) {
+            onProgress(0.4f)
+            val url = parseUrl(res.body)
+            val bytes = getBytesAnon(url)
+            onProgress(1f)
+            return bytes
+        }
+        // Raw objects migrated into the Supabase files bucket.
+        val bytes = getBytesAnon(storageObjectUrl(config, item.storagePath), config)
+        onProgress(1f)
+        return bytes
+    }
+
+    private suspend fun fetchSharedChunk(
+        config: SquidConfig,
+        chunk: Chunk,
+        shareId: String,
+        password: String?,
+        country: String?
+    ): ByteArray {
+        if (chunk.path.isBlank()) throw SquidApiException("This file is missing a chunk location.")
+        if (chunk.providerId != null) {
+            val res = HttpTransport.execute(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/functions/v1/s3-storage",
+                    anonHeaders(config),
+                    buildJsonObject {
+                        put("action", "get-download-url")
+                        put("providerId", chunk.providerId)
+                        put("path", chunk.path)
+                        put("shareId", shareId)
+                    }.toString()
+                )
+            )
+            if (res.statusCode !in 200..299) throw SquidApiException("Storage refused this chunk (${res.statusCode})", res.statusCode)
+            return getBytesAnon(parseUrl(res.body))
+        }
+        if (chunk.repo == "supabase") {
+            return getBytesAnon(storageObjectUrl(config, chunk.path), config)
+        }
+        val body = buildJsonObject {
+            put("action", "download")
+            put("path", chunk.path)
+            put("repo", chunk.repo ?: "b2")
+            chunk.clusterId?.takeIf { it.isNotBlank() }?.let { put("clusterId", it) }
+            chunk.bucket?.takeIf { it.isNotBlank() }?.let { put("bucket", it) }
+            put("shareId", shareId)
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+            country?.takeIf { it.isNotBlank() }?.let { put("country", it) }
+        }.toString()
+        val res = HttpTransport.execute(
+            HttpRequest(
+                "POST", "${config.supabaseUrl}/functions/v1/squidcloud-cluster",
+                anonHeaders(config), body
+            )
+        )
+        if (res.statusCode !in 200..299) {
+            val message = runCatching {
+                json.parseToJsonElement(res.body).jsonObject["error"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+            throw SquidApiException(message ?: "Storage refused this chunk (${res.statusCode})", res.statusCode)
+        }
+        val root = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+        val content = root?.get("content")?.jsonPrimitive?.contentOrNull
+        if (!content.isNullOrBlank()) return base64UrlDecode(content)
+        return getBytesAnon(parseUrl(res.body))
+    }
+
+    private fun anonHeaders(config: SquidConfig) = mapOf(
+        "apikey" to config.anonKey,
+        "Authorization" to "Bearer ${config.anonKey}",
+        "Content-Type" to "application/json"
+    )
+
+    private suspend fun getBytesAnon(url: String, config: SquidConfig? = null): ByteArray {
+        val headers = if (config != null) mapOf(
+            "apikey" to config.anonKey,
+            "Authorization" to "Bearer ${config.anonKey}"
+        ) else emptyMap()
+        val res = HttpTransport.execute(HttpRequest("GET", url, headers))
+        if (res.statusCode !in 200..299) {
+            throw SquidApiException("Storage refused this file (HTTP ${res.statusCode})", res.statusCode)
+        }
+        return res.bodyBytes ?: res.body.toByteArray(Charsets.UTF_8)
+    }
+
+    /**
      * Opens a random-access stream over the encrypted chunks. The player asks
      * for byte ranges; only the covering 1 MiB chunks are fetched and
      * decrypted. A tiny FIFO keeps the current play window in memory.

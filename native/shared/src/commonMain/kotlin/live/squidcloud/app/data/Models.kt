@@ -208,6 +208,17 @@ data class PublicShareFile(
     val fileEncryptionKey: String? = null
 )
 
+/** Chunk locations for one authorised share download (web: share-download-index). */
+data class PublicShareDownload(
+    val fileId: String,
+    val fileName: String,
+    val fileType: String = "",
+    val fileSize: Long = 0,
+    val storagePath: String = "",
+    val tags: List<String> = emptyList(),
+    val encryptionKey: String = ""
+)
+
 data class PublicShareFolderFile(
     val fileId: String,
     val fileName: String,

@@ -1,8 +1,8 @@
 name: Build SquidCloud Android APK
 
-# Builds a testing (debug) APK of the native Compose app in native/
-# and uploads it as a run artifact. Replaces the old Capacitor release
-# workflow (android/ shell + build-android-local.sh were removed).
+# Builds the signed release APK of the native Compose app in native/
+# and uploads it as a run artifact. Alpha testers install this artifact;
+# there is no debug build in this workflow.
 # An optional SQUID_SUPABASE_ANON_KEY repo secret is forwarded into
 # BuildConfig; without it the APK runs on the built-in fake API.
 
@@ -24,7 +24,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-debug-apk:
+  build-release-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
@@ -68,12 +68,12 @@ jobs:
         run: |
           set -uo pipefail
           if [ -z "${SQUIDCLOUD_KEYSTORE_BASE64:-}" ]; then
-            echo "No SQUIDCLOUD_KEYSTORE_BASE64 secret — debug build uses the ephemeral runner debug key."
+            echo "No SQUIDCLOUD_KEYSTORE_BASE64 secret — a signed release APK cannot be built."
             exit 0
           fi
           printf '%s' "$SQUIDCLOUD_KEYSTORE_BASE64" | tr -d '[:space:]' | base64 --decode > "$RUNNER_TEMP/squidcloud.keystore"
           if ! keytool -list -keystore "$RUNNER_TEMP/squidcloud.keystore" -storepass "$SQUIDCLOUD_STORE_PASSWORD" > /dev/null 2>&1; then
-            echo "::warning::SQUIDCLOUD_KEYSTORE_BASE64 did not decode to a valid keystore for the given password — falling back to the ephemeral debug key."
+            echo "::warning::SQUIDCLOUD_KEYSTORE_BASE64 did not decode to a valid keystore for the given password."
             echo "SQUIDCLOUD_KEYSTORE_PATH=" >> "$GITHUB_ENV"
             exit 0
           fi
@@ -97,22 +97,7 @@ jobs:
             grep -E "Alias name:|SHA256:" "$RUNNER_TEMP/keytool.txt" || true
           } | tee -a "$GITHUB_STEP_SUMMARY"
 
-      - name: Build testing (debug) APK
-        working-directory: native
-        env:
-          SQUID_SUPABASE_ANON_KEY: ${{ secrets.SQUID_SUPABASE_ANON_KEY }}
-          SQUIDCLOUD_KEYSTORE_PATH: ${{ env.SQUIDCLOUD_KEYSTORE_PATH }}
-          SQUIDCLOUD_STORE_PASSWORD: ${{ secrets.SQUIDCLOUD_STORE_PASSWORD }}
-          SQUIDCLOUD_KEY_PASSWORD: ${{ secrets.SQUIDCLOUD_KEY_PASSWORD }}
-        run: |
-          set -euo pipefail
-          args=()
-          if [ -n "${SQUID_SUPABASE_ANON_KEY:-}" ]; then
-            args+=("-Psquid.supabase.anonKey=$SQUID_SUPABASE_ANON_KEY")
-          fi
-          ./gradlew :androidApp:assembleDebug "${args[@]}" --stacktrace
-
-      - name: Build release APK (same signing identity)
+      - name: Build signed release APK
         if: env.SQUIDCLOUD_KEYSTORE_PATH != ''
         working-directory: native
         env:
@@ -128,16 +113,7 @@ jobs:
           fi
           ./gradlew :androidApp:assembleRelease "${args[@]}" --stacktrace
 
-      - name: Upload testing APK artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: squidcloud-test-apk
-          path: native/androidApp/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-          retention-days: 14
-
       - name: Upload release APK artifact
-        if: env.SQUIDCLOUD_KEYSTORE_PATH != ''
         uses: actions/upload-artifact@v4
         with:
           name: squidcloud-release-apk
@@ -145,7 +121,7 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      - name: Summarize APK
+      - name: Summarize release APK
         run: |
-          ls -lh native/androidApp/build/outputs/apk/debug/
-          sha256sum native/androidApp/build/outputs/apk/debug/*.apk
+          ls -lh native/androidApp/build/outputs/apk/release/
+          sha256sum native/androidApp/build/outputs/apk/release/*.apk

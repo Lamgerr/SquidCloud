@@ -1,13 +1,16 @@
 package live.squidcloud.app.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -17,12 +20,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -36,8 +40,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +51,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import live.squidcloud.app.components.QrCodeImage
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.CheckSmallIcon
 import live.squidcloud.app.components.icons.CopyIcon
@@ -65,7 +72,11 @@ import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.data.isoFromEpochMs
 import live.squidcloud.app.data.nowEpochMs
 import live.squidcloud.app.data.performHaptic
+import live.squidcloud.app.data.randomBytes
 import live.squidcloud.app.data.shareText
+import live.squidcloud.app.data.sha256Hex
+import live.squidcloud.app.data.wrapShareKey
+import live.squidcloud.app.theme.SquidColor
 
 internal data class ShareTarget(
     val id: String,
@@ -89,9 +100,11 @@ private val COUNTRY_CODES = listOf(
 )
 
 /**
- * Share preparation sheet, matching the web's EnhancedShareDialog rather than
- * creating a public link on the first tap. The sheet owns the options, shows
- * validation inline, and only calls the share RPC from the final action.
+ * Native share composer. The sheet is deliberately a phone surface, not a
+ * responsive copy of the web dialog: access mode is a two-card decision,
+ * expiry is a horizontal rail, protection is a short list, and everything
+ * unusual lives behind "More controls". The result state is a share card with
+ * a local QR code, not a toast.
  */
 @Composable
 internal fun ShareSheet(
@@ -153,11 +166,23 @@ internal fun ShareSheet(
         }
         error = null
         busy = true
-        scope.launch {
+        scope.launchIfActive {
             try {
                 val expiresAt = expiry?.let {
                     isoFromEpochMs(nowEpochMs() + (it * 86_400_000.0).toLong())
                 }
+                // The URL fragment is the only place the share secret lives.
+                // The file key is wrapped with it before the RPC so the BFF
+                // never stores a usable key.
+                val secretBytes = randomBytes(32)
+                val shareSecret = secretBytes.joinToString("") {
+                    (it.toInt() and 0xFF).toString(16).padStart(2, '0')
+                }
+                val shareSecretHash = sha256Hex(secretBytes)
+                val wrappedKey = if (target.isFolder) null else
+                    runCatching { api.resolveFileKeyForShare(session, target.id) }.getOrNull()
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { wrapShareKey(it, shareSecret) }
                 val options = ShareOptions(
                     shareType = mode,
                     allowedUsers = if (mode == "user_specific") emails else emptyList(),
@@ -171,14 +196,16 @@ internal fun ShareSheet(
                     allowedCountries = allowedCountries.toList(),
                     blockedCountries = blockedCountries.toList(),
                     deviceFingerprint = if (deviceLock) "native-device-lock" else null,
-                    watermarkEmail = watermark
+                    watermarkEmail = watermark,
+                    sharedEncryptionKey = wrappedKey,
+                    shareSecretHash = shareSecretHash
                 )
                 val shareId = if (target.isFolder) {
                     api.createFolderShare(session, target.id, options).shareId
                 } else {
                     api.createFileShare(session, target.id, options).shareId
                 }
-                val url = "$publicAppUrl/s/$shareId"
+                val url = "$publicAppUrl/s/$shareId#$shareSecret"
                 resultUrl = url
                 copyToClipboard(url)
                 performHaptic(HapticKind.Success)
@@ -194,97 +221,93 @@ internal fun ShareSheet(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.64f))
+            .background(Color.Black.copy(alpha = 0.72f))
             .clickable { if (!busy) onDismiss() },
         contentAlignment = Alignment.BottomCenter
     ) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .fillMaxHeight(0.94f)
+                .fillMaxHeight(0.93f)
                 .clickable(enabled = false) {}
-                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
-                .background(V6Color.Sheet)
-                .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
+                .clip(RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF191B18), Color(0xFF111310))
+                    )
+                )
+                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(topStart = 30.dp, topEnd = 30.dp))
                 .imePadding()
         ) {
             Box(
                 Modifier
                     .align(Alignment.CenterHorizontally)
                     .padding(top = 10.dp)
-                    .width(38.dp)
+                    .width(42.dp)
                     .height(4.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(Color.White.copy(alpha = 0.22f))
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.18f))
             )
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(V6Color.Sage.copy(alpha = 0.14f)),
-                    contentAlignment = Alignment.Center
-                ) { V6Icon(if (target.isFolder) UsersIcon else Share2Icon, V6Color.Sage, 20.dp) }
-                Spacer(Modifier.width(12.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        if (target.isFolder) "Share folder" else "Share file",
-                        style = authText(font, 20, bold = true),
-                        color = V6Color.Ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Text(
-                        target.name,
-                        style = authText(font, 12),
-                        color = V6Color.Mute,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-                PressBox(
-                    onClick = { if (!busy) onDismiss() }, reduced = reduced,
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(Color.White.copy(alpha = 0.06f))
-                ) { V6Icon(XIcon, V6Color.Mute, 17.dp) }
+            if (resultUrl == null) {
+                SheetHeader(
+                    title = "Share ${if (target.isFolder) "folder" else "file"}",
+                    subtitle = target.name,
+                    isFolder = target.isFolder,
+                    font = font,
+                    reduced = reduced,
+                    onClose = { if (!busy) onDismiss() }
+                )
+            } else {
+                ResultHeader(font = font, reduced = reduced, onClose = onDismiss)
             }
 
             Column(
                 Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp)
+                    .padding(horizontal = 18.dp)
             ) {
                 if (resultUrl == null) {
-                    SectionLabel("Who can open it", font)
-                    Choice(
-                        selected = mode == "public",
-                        title = "Anyone with the link",
-                        sub = "Public link · no account required",
-                        icon = LinkIcon,
-                        font = font,
-                        reduced = reduced
-                    ) { mode = "public" }
-                    Choice(
-                        selected = mode == "user_specific",
-                        title = "Only specific people",
-                        sub = "Invite by email address",
-                        icon = UsersIcon,
-                        font = font,
-                        reduced = reduced
-                    ) { mode = "user_specific" }
-                    AnimatedVisibility(mode == "user_specific") {
+                    Spacer(Modifier.height(4.dp))
+                    LinkPreviewCard(
+                        mode = mode,
+                        expiry = expiry,
+                        requirePassword = requirePassword,
+                        viewOnly = viewOnly,
+                        target = target,
+                        font = font
+                    )
+                    Spacer(Modifier.height(20.dp))
+                    SectionHeading("Who can open it", "Choose one", font)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        AccessCard(
+                            selected = mode == "public",
+                            icon = LinkIcon,
+                            title = "Anyone",
+                            sub = "With the link",
+                            font = font,
+                            reduced = reduced,
+                            modifier = Modifier.weight(1f)
+                        ) { mode = "public" }
+                        AccessCard(
+                            selected = mode == "user_specific",
+                            icon = UsersIcon,
+                            title = "People",
+                            sub = "Invite by email",
+                            font = font,
+                            reduced = reduced,
+                            modifier = Modifier.weight(1f)
+                        ) { mode = "user_specific" }
+                    }
+                    AnimatedVisibility(
+                        visible = mode == "user_specific",
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
+                    ) {
                         Column {
-                            Spacer(Modifier.height(8.dp))
+                            Spacer(Modifier.height(10.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                ShareTextField(
+                                ShareField(
                                     value = emailInput,
                                     onValueChange = { emailInput = it; error = null },
                                     placeholder = "name@example.com",
@@ -298,42 +321,52 @@ internal fun ShareSheet(
                                     onClick = { addEmail() }, reduced = reduced,
                                     enabled = emailInput.isNotBlank(),
                                     modifier = Modifier
-                                        .size(46.dp)
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(if (emailInput.isNotBlank()) V6Color.Ink else Color.White.copy(alpha = 0.06f))
-                                ) { V6Icon(CheckSmallIcon, if (emailInput.isNotBlank()) Color.Black else V6Color.Mute, 17.dp) }
+                                        .size(48.dp)
+                                        .clip(RoundedCornerShape(15.dp))
+                                        .background(if (emailInput.isNotBlank()) SquidColor.Bone else Color.White.copy(alpha = 0.06f))
+                                ) {
+                                    V6Icon(
+                                        CheckSmallIcon,
+                                        if (emailInput.isNotBlank()) Color.Black else SquidColor.Faint,
+                                        18.dp
+                                    )
+                                }
                             }
                             if (emails.isNotEmpty()) {
-                                Spacer(Modifier.height(8.dp))
-                                FlowChips(emails, font) { email ->
-                                    emails = emails - email
-                                }
+                                Spacer(Modifier.height(9.dp))
+                                EmailChips(emails, font) { emails = emails - it }
                             }
                         }
                     }
 
                     Spacer(Modifier.height(22.dp))
-                    SectionLabel("Link expires", font)
-                    FlowChips(
-                        EXPIRY_PRESETS.map { it.first },
-                        font,
-                        selected = EXPIRY_PRESETS.firstOrNull { it.second == expiry }?.first ?: "Never"
-                    ) { label ->
-                        expiry = EXPIRY_PRESETS.firstOrNull { it.first == label }?.second
+                    SectionHeading("Link expires", expiryLabel(expiry), font)
+                    Row(
+                        Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        EXPIRY_PRESETS.forEach { preset ->
+                            Pill(
+                                text = preset.first,
+                                selected = preset.second == expiry,
+                                font = font,
+                                reduced = reduced
+                            ) { expiry = preset.second }
+                        }
                     }
 
                     Spacer(Modifier.height(22.dp))
-                    SectionLabel("Protection", font)
+                    SectionHeading("Protection", "Optional", font)
                     ToggleRow(
                         icon = LockKeyholeIcon,
-                        title = "Require a password",
-                        sub = "Viewers enter it before the file unlocks",
+                        title = "Password",
+                        sub = "Require a code before opening",
                         checked = requirePassword,
                         font = font,
                         reduced = reduced
                     ) { requirePassword = it }
                     AnimatedVisibility(requirePassword) {
-                        ShareTextField(
+                        ShareField(
                             value = password,
                             onValueChange = { password = it; error = null },
                             placeholder = "Link password",
@@ -346,55 +379,44 @@ internal fun ShareSheet(
                     ToggleRow(
                         icon = EyeIcon,
                         title = "View only",
-                        sub = "Preview is allowed; downloads are blocked",
+                        sub = "Recipients can look, not download",
                         checked = viewOnly,
                         font = font,
                         reduced = reduced
                     ) { viewOnly = it }
-                    ToggleRow(
-                        icon = MailIcon,
-                        title = "Require email",
-                        sub = "Ask the recipient to identify themselves",
-                        checked = requireEmail,
-                        font = font,
-                        reduced = reduced
-                    ) { requireEmail = it }
-                    ShareTextField(
-                        value = downloadLimit,
-                        onValueChange = { downloadLimit = it.filter(Char::isDigit).take(5) },
-                        placeholder = "Download limit (optional)",
-                        font = font,
-                        keyboardType = KeyboardType.Number,
-                        imeAction = ImeAction.Done,
-                        modifier = Modifier.fillMaxWidth()
-                    )
 
                     Spacer(Modifier.height(18.dp))
-                    PressBox(
-                        onClick = { advanced = !advanced }, reduced = reduced,
-                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                    MoreControls(
+                        expanded = advanced,
+                        font = font,
+                        reduced = reduced,
+                        onToggle = { advanced = !advanced }
+                    )
+                    AnimatedVisibility(
+                        visible = advanced,
+                        enter = fadeIn() + expandVertically(),
+                        exit = fadeOut() + shrinkVertically()
                     ) {
-                        Row(
-                            Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
+                        Column(
+                            Modifier
+                                .padding(top = 12.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = 0.03f))
+                                .border(0.5.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(18.dp))
+                                .padding(14.dp)
                         ) {
-                            V6Icon(SlidersIcon, V6Color.Mute, 16.dp)
-                            Spacer(Modifier.width(8.dp))
-                            Text(
-                                if (advanced) "Hide advanced controls" else "Advanced controls",
-                                style = authText(font, 13, bold = true),
-                                color = V6Color.Mute
-                            )
-                            Spacer(Modifier.weight(1f))
-                            Text(if (advanced) "−" else "+", style = authText(font, 18), color = V6Color.Mute)
-                        }
-                    }
-                    AnimatedVisibility(advanced) {
-                        Column {
+                            ToggleRow(
+                                icon = MailIcon,
+                                title = "Ask for email",
+                                sub = "Know who opened the link",
+                                checked = requireEmail,
+                                font = font,
+                                reduced = reduced
+                            ) { requireEmail = it }
                             ToggleRow(
                                 icon = EyeIcon,
                                 title = "Burn after reading",
-                                sub = "Destroy the link after the first download",
+                                sub = "Delete the link after one download",
                                 checked = burn,
                                 font = font,
                                 reduced = reduced
@@ -402,7 +424,7 @@ internal fun ShareSheet(
                             ToggleRow(
                                 icon = LockKeyholeIcon,
                                 title = "Lock to this device",
-                                sub = "Only the first device that opens it can continue",
+                                sub = "Only this phone can open it",
                                 checked = deviceLock,
                                 font = font,
                                 reduced = reduced
@@ -410,178 +432,287 @@ internal fun ShareSheet(
                             ToggleRow(
                                 icon = MailIcon,
                                 title = "Watermark with email",
-                                sub = "Embed the viewer's email in previews",
+                                sub = "Stamp the viewer's email",
                                 checked = watermark,
                                 font = font,
                                 reduced = reduced
                             ) { watermark = it }
-                            ShareTextField(
-                                value = maxViews,
-                                onValueChange = { maxViews = it.filter(Char::isDigit).take(5) },
-                                placeholder = "Maximum views (optional)",
-                                font = font,
-                                keyboardType = KeyboardType.Number,
-                                imeAction = ImeAction.Done,
-                                modifier = Modifier.fillMaxWidth()
-                            )
                             Spacer(Modifier.height(10.dp))
-                            Text("Allowed countries", style = authText(font, 12, bold = true), color = V6Color.Mute)
-                            FlowChips(COUNTRY_CODES, font, selectedSet = allowedCountries) { code ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                NumberField(
+                                    value = downloadLimit,
+                                    onValueChange = { downloadLimit = it.filter(Char::isDigit) },
+                                    label = "Download limit",
+                                    font = font,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                NumberField(
+                                    value = maxViews,
+                                    onValueChange = { maxViews = it.filter(Char::isDigit) },
+                                    label = "View limit",
+                                    font = font,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                            Spacer(Modifier.height(12.dp))
+                            Text("Allowed countries", style = authText(font, 10, bold = true), color = SquidColor.Faint)
+                            Spacer(Modifier.height(6.dp))
+                            CountryRail(COUNTRY_CODES, allowedCountries, font, reduced) { code ->
                                 allowedCountries = if (code in allowedCountries) allowedCountries - code else allowedCountries + code
                                 blockedCountries = blockedCountries - code
                             }
                             Spacer(Modifier.height(10.dp))
-                            Text("Blocked countries", style = authText(font, 12, bold = true), color = V6Color.Mute)
-                            FlowChips(COUNTRY_CODES, font, selectedSet = blockedCountries) { code ->
+                            Text("Blocked countries", style = authText(font, 10, bold = true), color = SquidColor.Faint)
+                            Spacer(Modifier.height(6.dp))
+                            CountryRail(COUNTRY_CODES, blockedCountries, font, reduced) { code ->
                                 blockedCountries = if (code in blockedCountries) blockedCountries - code else blockedCountries + code
                                 allowedCountries = allowedCountries - code
                             }
                         }
                     }
 
-                    if (target.sizeBytes > 0) {
-                        Spacer(Modifier.height(12.dp))
-                        Text(
-                            "${formatBytes(target.sizeBytes)} · encrypted in transit and at rest",
-                            style = authText(font, 11),
-                            color = V6Color.Mute
-                        )
+                    error?.let {
+                        Spacer(Modifier.height(14.dp))
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(SquidColor.Danger.copy(alpha = 0.12f))
+                                .border(0.5.dp, SquidColor.Danger.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(12.dp)
+                        ) {
+                            Text(it, style = authText(font, 12), color = Color(0xFFFFC1B7))
+                        }
                     }
+                    Spacer(Modifier.height(20.dp))
                 } else {
-                    ResultCard(resultUrl!!, target.name, font, reduced)
+                    Spacer(Modifier.height(8.dp))
+                    ResultCard(
+                        url = resultUrl!!,
+                        name = target.name,
+                        font = font,
+                        reduced = reduced
+                    )
+                    Spacer(Modifier.height(16.dp))
                 }
-
-                error?.let {
-                    Spacer(Modifier.height(14.dp))
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(V6Color.Coral.copy(alpha = 0.12f))
-                            .border(0.5.dp, V6Color.Coral.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                            .padding(12.dp)
-                    ) {
-                        Text(it, style = authText(font, 12), color = Color(0xFFFFC1B7))
-                    }
-                }
-                Spacer(Modifier.height(18.dp))
             }
 
-            Row(
+            SheetFooter(
+                hasResult = resultUrl != null,
+                busy = busy,
+                font = font,
+                reduced = reduced,
+                onCancel = { if (!busy) onDismiss() },
+                onCreate = { create() },
+                onDone = onDismiss,
+                onShare = {
+                    resultUrl?.let { shareText(it, target.name) }
+                }
+            )
+        }
+    }
+}
+
+private fun expiryLabel(expiry: Double?): String =
+    EXPIRY_PRESETS.firstOrNull { it.second == expiry }?.first ?: "Never"
+
+@Composable
+private fun SheetHeader(
+    title: String,
+    subtitle: String,
+    isFolder: Boolean,
+    font: FontFamily,
+    reduced: Boolean,
+    onClose: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(46.dp)
+                .clip(RoundedCornerShape(15.dp))
+                .background(SquidColor.Brand.copy(alpha = 0.13f)),
+            contentAlignment = Alignment.Center
+        ) { V6Icon(if (isFolder) UsersIcon else Share2Icon, SquidColor.Brand, 21.dp) }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(title, style = authText(font, 22, bold = true), color = SquidColor.Ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(subtitle, style = authText(font, 12), color = SquidColor.Mute, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        PressBox(
+            onClick = onClose, reduced = reduced,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.06f))
+        ) { V6Icon(XIcon, SquidColor.Mute, 17.dp) }
+    }
+}
+
+@Composable
+private fun ResultHeader(font: FontFamily, reduced: Boolean, onClose: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(SquidColor.Ok.copy(alpha = 0.16f)),
+            contentAlignment = Alignment.Center
+        ) { V6Icon(CheckSmallIcon, SquidColor.Ok, 18.dp) }
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text("Link is live", style = authText(font, 20, bold = true), color = SquidColor.Ink)
+            Text("Copied and ready to send", style = authText(font, 11), color = SquidColor.Mute)
+        }
+        PressBox(
+            onClick = onClose, reduced = reduced,
+            modifier = Modifier
+                .size(38.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.06f))
+        ) { V6Icon(XIcon, SquidColor.Mute, 17.dp) }
+    }
+}
+
+@Composable
+private fun LinkPreviewCard(
+    mode: String,
+    expiry: Double?,
+    requirePassword: Boolean,
+    viewOnly: Boolean,
+    target: ShareTarget,
+    font: FontFamily
+) {
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .background(
+                Brush.linearGradient(
+                    listOf(Color(0xFF20241F), Color(0xFF181B17))
+                )
+            )
+            .border(0.5.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .padding(16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
                 Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (resultUrl == null) {
-                    PressBox(
-                        onClick = { if (!busy) onDismiss() }, reduced = reduced,
-                        modifier = Modifier
-                            .height(52.dp)
-                            .width(104.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                    ) {
-                        Text("Cancel", style = authText(font, 14, bold = true), color = V6Color.Mute)
-                    }
-                    PressBox(
-                        onClick = { create() }, reduced = reduced, enabled = !busy,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(if (busy) V6Color.Sage.copy(alpha = 0.45f) else V6Color.Sage)
-                    ) {
-                        Text(
-                            if (busy) "Creating link…" else "Create share link",
-                            style = authText(font, 14, bold = true),
-                            color = V6Color.CtaInk
-                        )
-                    }
-                } else {
-                    PressBox(
-                        onClick = { resultUrl?.let { shareText(it, target.name) } }, reduced = reduced,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(V6Color.Sage)
-                    ) {
-                        Text("Send link", style = authText(font, 14, bold = true), color = V6Color.CtaInk)
-                    }
-                    PressBox(
-                        onClick = { if (!busy) onDismiss() }, reduced = reduced,
-                        modifier = Modifier
-                            .height(52.dp)
-                            .width(104.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(Color.White.copy(alpha = 0.06f))
-                    ) {
-                        Text("Done", style = authText(font, 14, bold = true), color = V6Color.Mute)
-                    }
-                }
+                    .size(42.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(Color.White.copy(alpha = 0.07f)),
+                contentAlignment = Alignment.Center
+            ) { V6Icon(LinkIcon, SquidColor.Bone, 19.dp) }
+            Spacer(Modifier.width(11.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    if (mode == "public") "Public link" else "Private invite",
+                    style = authText(font, 14, bold = true),
+                    color = SquidColor.Ink
+                )
+                Text(
+                    "squidcloud.vercel.app/s/••••••",
+                    style = authText(font, 10),
+                    color = SquidColor.Faint
+                )
             }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(SquidColor.Ok.copy(alpha = 0.12f))
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+            ) {
+                Text("READY", style = authText(font, 8, bold = true), color = SquidColor.Ok)
+            }
+        }
+        Spacer(Modifier.height(13.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+            MiniChip(if (mode == "public") "Anyone with link" else "Invited people", font)
+            MiniChip(if (expiry == null) "No expiry" else "Expires in ${expiryLabel(expiry).lowercase()}", font)
+            if (requirePassword) MiniChip("Password", font)
+            if (viewOnly) MiniChip("View only", font)
+            if (target.sizeBytes > 0) MiniChip(formatBytes(target.sizeBytes), font)
         }
     }
 }
 
 @Composable
-private fun SectionLabel(text: String, font: FontFamily) {
-    Text(
-        text.uppercase(),
-        style = authText(font, 10, bold = true),
-        color = V6Color.Mute,
-        modifier = Modifier.padding(top = 8.dp, bottom = 8.dp)
-    )
+private fun MiniChip(text: String, font: FontFamily) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color.White.copy(alpha = 0.055f))
+            .padding(horizontal = 8.dp, vertical = 5.dp)
+    ) {
+        Text(text, style = authText(font, 9, bold = true), color = SquidColor.Mute, maxLines = 1)
+    }
 }
 
 @Composable
-private fun Choice(
+private fun SectionHeading(title: String, trailing: String, font: FontFamily) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(title, style = authText(font, 12, bold = true), color = SquidColor.Bone)
+        Spacer(Modifier.weight(1f))
+        Text(trailing.uppercase(), style = authText(font, 9, bold = true), color = SquidColor.Faint)
+    }
+}
+
+@Composable
+private fun AccessCard(
     selected: Boolean,
+    icon: ImageVector,
     title: String,
     sub: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
     font: FontFamily,
     reduced: Boolean,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     PressBox(
         onClick = onClick, reduced = reduced,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(if (selected) V6Color.Sage.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.04f))
+        modifier = modifier
+            .height(102.dp)
+            .clip(RoundedCornerShape(18.dp))
+            .background(if (selected) SquidColor.Brand.copy(alpha = 0.12f) else Color.White.copy(alpha = 0.035f))
             .border(
                 0.5.dp,
-                if (selected) V6Color.Sage.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.08f),
-                RoundedCornerShape(16.dp)
+                if (selected) SquidColor.Brand.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f),
+                RoundedCornerShape(18.dp)
             )
-            .padding(14.dp)
+            .padding(13.dp)
     ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Box(
-                Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color.White.copy(alpha = 0.06f)),
-                contentAlignment = Alignment.Center
-            ) { V6Icon(icon, if (selected) V6Color.Sage else V6Color.Mute, 18.dp) }
-            Spacer(Modifier.width(12.dp))
-            Column(Modifier.weight(1f)) {
-                Text(title, style = authText(font, 14, bold = true), color = V6Color.Ink)
-                Text(sub, style = authText(font, 11), color = V6Color.Mute)
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                V6Icon(icon, if (selected) SquidColor.Brand else SquidColor.Mute, 19.dp)
+                Spacer(Modifier.weight(1f))
+                Box(
+                    Modifier
+                        .size(17.dp)
+                        .clip(CircleShape)
+                        .border(1.2.dp, if (selected) SquidColor.Brand else Color.White.copy(alpha = 0.18f), CircleShape)
+                        .background(if (selected) SquidColor.Brand else Color.Transparent),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (selected) V6Icon(CheckSmallIcon, Color.Black, 10.dp)
+                }
             }
-            Box(
-                Modifier
-                    .size(20.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .border(1.5.dp, if (selected) V6Color.Sage else V6Color.LineBtn, RoundedCornerShape(percent = 50))
-                    .background(if (selected) V6Color.Sage else Color.Transparent),
-                contentAlignment = Alignment.Center
-            ) {
-                if (selected) V6Icon(CheckSmallIcon, V6Color.CtaInk, 12.dp)
+            Column {
+                Text(title, style = authText(font, 15, bold = true), color = SquidColor.Ink)
+                Text(sub, style = authText(font, 10), color = SquidColor.Mute)
             }
         }
     }
@@ -589,7 +720,7 @@ private fun Choice(
 
 @Composable
 private fun ToggleRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    icon: ImageVector,
     title: String,
     sub: String,
     checked: Boolean,
@@ -601,31 +732,154 @@ private fun ToggleRow(
         onClick = { onChange(!checked) }, reduced = reduced,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 3.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .padding(horizontal = 4.dp, vertical = 9.dp)
+            .padding(vertical = 2.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .padding(horizontal = 2.dp, vertical = 9.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            V6Icon(icon, V6Color.Mute, 18.dp)
-            Spacer(Modifier.width(12.dp))
+            V6Icon(icon, if (checked) SquidColor.Brand else SquidColor.Faint, 17.dp)
+            Spacer(Modifier.width(11.dp))
             Column(Modifier.weight(1f)) {
-                Text(title, style = authText(font, 13, bold = true), color = V6Color.Ink)
-                Text(sub, style = authText(font, 10), color = V6Color.Mute)
+                Text(title, style = authText(font, 13, bold = true), color = SquidColor.Ink)
+                Text(sub, style = authText(font, 10), color = SquidColor.Mute)
             }
-            Box(
-                Modifier
-                    .width(40.dp)
-                    .height(23.dp)
+            NativeSwitch(checked = checked, reduced = reduced)
+        }
+    }
+}
+
+@Composable
+private fun NativeSwitch(checked: Boolean, reduced: Boolean) {
+    val travel by animateDpAsState(
+        targetValue = if (checked) 18.dp else 0.dp,
+        animationSpec = tween(if (reduced) 1 else 180),
+        label = "share-switch"
+    )
+    Box(
+        Modifier
+            .width(42.dp)
+            .height(24.dp)
+            .clip(CircleShape)
+            .background(if (checked) SquidColor.Brand else Color.White.copy(alpha = 0.10f))
+    ) {
+        Box(
+            Modifier
+                .padding(3.dp)
+                .offset(x = travel)
+                .size(18.dp)
+                .clip(CircleShape)
+                .background(if (checked) Color.Black else SquidColor.Mute)
+        )
+    }
+}
+
+@Composable
+private fun MoreControls(
+    expanded: Boolean,
+    font: FontFamily,
+    reduced: Boolean,
+    onToggle: () -> Unit
+) {
+    PressBox(
+        onClick = onToggle, reduced = reduced,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(Color.White.copy(alpha = 0.035f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.07f), RoundedCornerShape(14.dp))
+            .padding(horizontal = 14.dp, vertical = 13.dp)
+    ) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            V6Icon(SlidersIcon, SquidColor.Mute, 17.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text("More controls", style = authText(font, 13, bold = true), color = SquidColor.Ink)
+                Text("Limits, regions, watermark, burn", style = authText(font, 10), color = SquidColor.Mute)
+            }
+            Text(if (expanded) "HIDE" else "SHOW", style = authText(font, 9, bold = true), color = SquidColor.Faint)
+        }
+    }
+}
+
+@Composable
+private fun Pill(text: String, selected: Boolean, font: FontFamily, reduced: Boolean, onClick: () -> Unit) {
+    PressBox(
+        onClick = onClick, reduced = reduced,
+        modifier = Modifier
+            .height(36.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .background(if (selected) SquidColor.Bone else Color.White.copy(alpha = 0.045f))
+            .border(0.5.dp, if (selected) SquidColor.Bone else Color.White.copy(alpha = 0.08f), RoundedCornerShape(99.dp))
+            .padding(horizontal = 14.dp)
+    ) {
+        Text(
+            text,
+            style = authText(font, 11, bold = selected),
+            color = if (selected) Color.Black else SquidColor.Mute,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun EmailChips(emails: List<String>, font: FontFamily, onRemove: (String) -> Unit) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        emails.forEach { email ->
+            PressBox(
+                onClick = { onRemove(email) }, reduced = false,
+                modifier = Modifier
+                    .height(30.dp)
                     .clip(RoundedCornerShape(99.dp))
-                    .background(if (checked) V6Color.Sage else Color.White.copy(alpha = 0.10f))
+                    .background(SquidColor.Brand.copy(alpha = 0.12f))
+                    .border(0.5.dp, SquidColor.Brand.copy(alpha = 0.35f), RoundedCornerShape(99.dp))
+                    .padding(horizontal = 10.dp)
             ) {
-                Box(
-                    Modifier
-                        .padding(3.dp)
-                        .size(17.dp)
-                        .align(if (checked) Alignment.CenterEnd else Alignment.CenterStart)
-                        .clip(RoundedCornerShape(percent = 50))
-                        .background(if (checked) V6Color.CtaInk else V6Color.Mute)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(email, style = authText(font, 10), color = SquidColor.Bone, maxLines = 1)
+                    Spacer(Modifier.width(5.dp))
+                    V6Icon(XIcon, SquidColor.Faint, 10.dp)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CountryRail(
+    codes: List<String>,
+    selected: Set<String>,
+    font: FontFamily,
+    reduced: Boolean,
+    onPick: (String) -> Unit
+) {
+    Row(
+        Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        codes.forEach { code ->
+            val active = code in selected
+            PressBox(
+                onClick = { onPick(code) }, reduced = reduced,
+                modifier = Modifier
+                    .height(30.dp)
+                    .width(44.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) SquidColor.Brand.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.04f))
+                    .border(
+                        0.5.dp,
+                        if (active) SquidColor.Brand.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.07f),
+                        RoundedCornerShape(9.dp)
+                    )
+            ) {
+                Text(
+                    code,
+                    style = authText(font, 10, bold = active),
+                    color = if (active) SquidColor.Brand else SquidColor.Mute,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1
                 )
             }
         }
@@ -633,48 +887,30 @@ private fun ToggleRow(
 }
 
 @Composable
-private fun FlowChips(
-    values: List<String>,
+private fun NumberField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    label: String,
     font: FontFamily,
-    selected: String? = null,
-    selectedSet: Set<String> = emptySet(),
-    onPick: (String) -> Unit
+    modifier: Modifier = Modifier
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
-        values.chunked(3).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp), modifier = Modifier.fillMaxWidth()) {
-                row.forEach { value ->
-                    val active = value == selected || value in selectedSet
-                    PressBox(
-                        onClick = { onPick(value) }, reduced = false,
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(36.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (active) V6Color.Sage.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.045f))
-                            .border(
-                                0.5.dp,
-                                if (active) V6Color.Sage.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.08f),
-                                RoundedCornerShape(10.dp)
-                            )
-                    ) {
-                        Text(
-                            value,
-                            style = authText(font, 11, bold = active),
-                            color = if (active) V6Color.Sage else V6Color.Mute,
-                            textAlign = TextAlign.Center,
-                            maxLines = 1
-                        )
-                    }
-                }
-                repeat(3 - row.size) { Spacer(Modifier.weight(1f)) }
-            }
-        }
+    Column(modifier) {
+        Text(label, style = authText(font, 10, bold = true), color = SquidColor.Faint)
+        Spacer(Modifier.height(5.dp))
+        ShareField(
+            value = value,
+            onValueChange = onValueChange,
+            placeholder = "0",
+            font = font,
+            keyboardType = KeyboardType.Number,
+            imeAction = ImeAction.Done,
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 
 @Composable
-private fun ShareTextField(
+private fun ShareField(
     value: String,
     onValueChange: (String) -> Unit,
     placeholder: String,
@@ -687,21 +923,18 @@ private fun ShareTextField(
         value = value,
         onValueChange = onValueChange,
         singleLine = true,
-        textStyle = authText(font, 13).copy(color = V6Color.Ink),
-        cursorBrush = SolidColor(V6Color.Sage),
+        textStyle = authText(font, 13).copy(color = SquidColor.Ink),
+        cursorBrush = SolidColor(SquidColor.Brand),
         keyboardOptions = KeyboardOptions(keyboardType = keyboardType, imeAction = imeAction),
         modifier = modifier
-            .padding(top = 6.dp)
-            .height(46.dp)
+            .height(47.dp)
             .clip(RoundedCornerShape(13.dp))
-            .background(Color.White.copy(alpha = 0.045f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(13.dp))
+            .background(Color.Black.copy(alpha = 0.22f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(13.dp))
             .padding(horizontal = 13.dp),
         decorationBox = { inner ->
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
-                if (value.isBlank()) {
-                    Text(placeholder, style = authText(font, 12), color = V6Color.Mute)
-                }
+                if (value.isBlank()) Text(placeholder, style = authText(font, 12), color = SquidColor.Faint)
                 inner()
             }
         }
@@ -713,57 +946,146 @@ private fun ResultCard(url: String, name: String, font: FontFamily, reduced: Boo
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
-            .background(V6Color.Sage.copy(alpha = 0.10f))
-            .border(0.5.dp, V6Color.Sage.copy(alpha = 0.45f), RoundedCornerShape(18.dp))
-            .padding(16.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(Color.White.copy(alpha = 0.035f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.09f), RoundedCornerShape(22.dp))
+            .padding(18.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            V6Icon(CheckSmallIcon, V6Color.Sage, 18.dp)
-            Spacer(Modifier.width(8.dp))
-            Text("Share link ready", style = authText(font, 15, bold = true), color = V6Color.Ink)
-        }
-        Spacer(Modifier.height(6.dp))
-        Text("The link was copied to your clipboard.", style = authText(font, 11), color = V6Color.Mute)
-        Spacer(Modifier.height(12.dp))
+        QrCodeImage(
+            content = url,
+            size = 168.dp,
+            modifier = Modifier
+                .clip(RoundedCornerShape(18.dp))
+                .background(Color.White)
+                .padding(8.dp)
+        )
+        Spacer(Modifier.height(16.dp))
+        Text(name, style = authText(font, 16, bold = true), color = SquidColor.Ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Spacer(Modifier.height(4.dp))
+        Text("Scan, copy, or send this link", style = authText(font, 11), color = SquidColor.Mute)
+        Spacer(Modifier.height(14.dp))
         Box(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
+                .clip(RoundedCornerShape(13.dp))
                 .background(Color.Black.copy(alpha = 0.35f))
-                .padding(12.dp)
+                .padding(horizontal = 12.dp, vertical = 12.dp)
         ) {
-            Text(url, style = authText(font, 11), color = V6Color.CodeText, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(
+                url,
+                style = authText(font, 10),
+                color = SquidColor.Bone,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
+            )
         }
-        Spacer(Modifier.height(10.dp))
+        Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ResultAction("Copy", CopyIcon, font, reduced) { copyToClipboard(url) }
+            ResultAction("Send", Share2Icon, font, reduced) { shareText(url, name) }
+        }
+    }
+}
+
+@Composable
+private fun ResultAction(
+    label: String,
+    icon: ImageVector,
+    font: FontFamily,
+    reduced: Boolean,
+    onClick: () -> Unit
+) {
+    PressBox(
+        onClick = onClick, reduced = reduced,
+        modifier = Modifier
+            .height(42.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.White.copy(alpha = 0.06f))
+            .padding(horizontal = 16.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            V6Icon(icon, SquidColor.Bone, 14.dp)
+            Spacer(Modifier.width(6.dp))
+            Text(label, style = authText(font, 12, bold = true), color = SquidColor.Bone)
+        }
+    }
+}
+
+@Composable
+private fun SheetFooter(
+    hasResult: Boolean,
+    busy: Boolean,
+    font: FontFamily,
+    reduced: Boolean,
+    onCancel: () -> Unit,
+    onCreate: () -> Unit,
+    onDone: () -> Unit,
+    onShare: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (!hasResult) {
             PressBox(
-                onClick = { copyToClipboard(url) }, reduced = reduced,
+                onClick = onCancel, reduced = reduced,
+                modifier = Modifier
+                    .height(54.dp)
+                    .width(92.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+            ) {
+                Text("Cancel", style = authText(font, 13, bold = true), color = SquidColor.Mute)
+            }
+            PressBox(
+                onClick = onCreate, reduced = reduced, enabled = !busy,
                 modifier = Modifier
                     .weight(1f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(if (busy) SquidColor.Bone.copy(alpha = 0.4f) else SquidColor.Bone)
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    V6Icon(CopyIcon, V6Color.Mute, 14.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy", style = authText(font, 12, bold = true), color = V6Color.Mute)
+                    if (busy) SpokeSpinner(color = Color.Black, reduced = true, size = 18.dp)
+                    else V6Icon(LinkIcon, Color.Black, 17.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (busy) "Creating…" else "Create link",
+                        style = authText(font, 14, bold = true),
+                        color = Color.Black
+                    )
+                }
+            }
+        } else {
+            PressBox(
+                onClick = onShare, reduced = reduced,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(54.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(SquidColor.Bone)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    V6Icon(Share2Icon, Color.Black, 17.dp)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Send link", style = authText(font, 14, bold = true), color = Color.Black)
                 }
             }
             PressBox(
-                onClick = { shareText(url, name) }, reduced = reduced,
+                onClick = onDone, reduced = reduced,
                 modifier = Modifier
-                    .weight(1f)
-                    .height(40.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(Color.White.copy(alpha = 0.07f))
+                    .height(54.dp)
+                    .width(92.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    V6Icon(Share2Icon, V6Color.Mute, 14.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Share", style = authText(font, 12, bold = true), color = V6Color.Mute)
-                }
+                Text("Done", style = authText(font, 13, bold = true), color = SquidColor.Mute)
             }
         }
     }

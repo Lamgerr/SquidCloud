@@ -66,6 +66,7 @@ import live.squidcloud.app.screens.DashboardScreen
 import live.squidcloud.app.screens.DeveloperApiScreen
 import live.squidcloud.app.screens.OnboardingScreen
 import live.squidcloud.app.screens.PublicShareScreen
+import live.squidcloud.app.screens.MagnetLinkScreen
 import live.squidcloud.app.screens.UpdateDialog
 import live.squidcloud.app.screens.SupportScreen
 import live.squidcloud.app.screens.preview.ExternalPreviewScreen
@@ -84,7 +85,9 @@ data class AuthDeepLink(
     val accessToken: String? = null,
     val refreshToken: String? = null,
     val passkeyRegistered: Boolean = false,
-    val shareId: String? = null
+    val shareId: String? = null,
+    val shareSecret: String? = null,
+    val magnet: String? = null
 )
 
 /** Percent-decodes a query/fragment component (%XX and '+'). */
@@ -123,6 +126,10 @@ private fun pctDecode(value: String): String {
  * and auth path families on https; any path on the app scheme).
  */
 fun parseSquidDeepLink(raw: String): AuthDeepLink? {
+    // Magnet links have no `//` authority; capture them before URL parsing.
+    if (raw.startsWith("magnet:?", ignoreCase = true)) {
+        return AuthDeepLink(magnet = raw)
+    }
     val fragSplit = raw.split("#", limit = 2)
     val noFrag = fragSplit[0]
     val frag = fragSplit.getOrNull(1).orEmpty()
@@ -160,6 +167,9 @@ fun parseSquidDeepLink(raw: String): AuthDeepLink? {
         p("share") != null -> p("share")?.takeIf { it.isNotBlank() }
         else -> null
     }
+    val shareSecret = if (shareId != null) {
+        p("share_secret") ?: frag.takeIf { it.isNotBlank() && !it.contains("=") && it.length >= 16 }
+    } else null
     if (code == null && error == null && accessToken == null && next == null &&
         !tabSignup && !passkeyRegistered && shareId == null
     ) return null
@@ -173,7 +183,8 @@ fun parseSquidDeepLink(raw: String): AuthDeepLink? {
         accessToken = accessToken,
         refreshToken = p("refresh_token"),
         passkeyRegistered = passkeyRegistered,
-        shareId = shareId
+        shareId = shareId,
+        shareSecret = shareSecret
     )
 }
 
@@ -250,6 +261,8 @@ fun SquidApp(
         var startSignUp by remember { mutableStateOf(false) }
         var passkeySignal by remember { mutableStateOf(0) }
         var publicShareId by remember { mutableStateOf<String?>(null) }
+        var publicShareSecret by remember { mutableStateOf<String?>(null) }
+        var magnetLink by remember { mutableStateOf<String?>(null) }
 
         // OAuth / recovery return: PKCE-exchange the code (the flow the old
         // bridge ran for the webview, now native). Recovery sessions stay
@@ -260,6 +273,12 @@ fun SquidApp(
             // page over the gate so a signed-out recipient can open it.
             link.shareId?.let {
                 publicShareId = it
+                publicShareSecret = link.shareSecret
+                onDeepLinkHandled()
+                return@LaunchedEffect
+            }
+            link.magnet?.let {
+                magnetLink = it
                 onDeepLinkHandled()
                 return@LaunchedEffect
             }
@@ -319,14 +338,22 @@ fun SquidApp(
         }
 
         Box(Modifier.fillMaxSize().background(SquidColor.Canvas).safeDrawingPadding()) {
-            if (publicShareId != null) {
+            if (magnetLink != null) {
+                MagnetLinkScreen(
+                    raw = magnetLink!!,
+                    font = viewerFont,
+                    reduced = viewerReduced,
+                    onClose = { magnetLink = null }
+                )
+            } else if (publicShareId != null) {
                 PublicShareScreen(
                     api = api,
                     shareId = publicShareId!!,
                     publicAppUrl = publicAppUrl,
+                    shareSecret = publicShareSecret,
                     font = viewerFont,
                     reduced = viewerReduced,
-                    onClose = { publicShareId = null }
+                    onClose = { publicShareId = null; publicShareSecret = null }
                 )
             } else if (access.blocked) {
                 AccessBlockedScreen(

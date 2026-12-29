@@ -105,6 +105,28 @@ interface SquidApi {
         country: String? = null,
         deviceFingerprint: String? = null
     ): List<PublicShareFolderFile>
+    /** Releases the chunk index for an authorised share download. */
+    suspend fun getShareDownloadIndex(
+        shareId: String,
+        fileId: String,
+        password: String? = null,
+        country: String? = null,
+        deviceFingerprint: String? = null
+    ): PublicShareDownload
+
+    /** Resolves the owner-side file key that a share link may wrap. */
+    suspend fun resolveFileKeyForShare(session: AuthSession, fileId: String): String?
+
+    /** Downloads one file through a public share using the released chunk index. */
+    suspend fun downloadPublicShare(
+        shareId: String,
+        item: PublicShareDownload,
+        password: String? = null,
+        country: String? = null,
+        onProgress: (Float) -> Unit = {}
+    ): ByteArray
+
+
     suspend fun logShareView(shareId: String, country: String? = null)
     suspend fun logShareDownload(
         shareId: String,
@@ -2273,6 +2295,82 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         }.orEmpty()
     }
 
+    override suspend fun getShareDownloadIndex(
+        shareId: String,
+        fileId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): PublicShareDownload {
+        val body = buildJsonObject {
+            put("op", "share-download-index")
+            put("shareId", shareId)
+            put("fileId", fileId)
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+            country?.takeIf { it.isNotBlank() }?.let { put("country", it) }
+            deviceFingerprint?.takeIf { it.isNotBlank() }?.let { put("deviceFingerprint", it) }
+        }.toString()
+        val res = HttpTransport.execute(
+            HttpRequest(
+                "POST", "${config.publicAppUrl.trimEnd('/')}/api/internal/vault",
+                mapOf("Content-Type" to "application/json"), body
+            )
+        )
+        val root = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: throw SquidApiException("Download index failed (${res.statusCode})", res.statusCode)
+        if (root.boolOrFalse("allowed").not()) {
+            throw SquidApiException(root.strOrNull("reason") ?: "Access denied", res.statusCode)
+        }
+        val info = root["file"]?.jsonObject
+            ?: throw SquidApiException("Download index was empty", res.statusCode)
+        return PublicShareDownload(
+            fileId = info.str("id").ifBlank { fileId },
+            fileName = info.str("name"),
+            fileType = info.str("type"),
+            fileSize = info.prim("size")?.contentOrNull?.toLongOrNull() ?: 0L,
+            storagePath = info.str("storage_path"),
+            tags = (info["tags"] as? JsonArray)?.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }.orEmpty(),
+            encryptionKey = info.str("encryption_key")
+        )
+    }
+
+    override suspend fun resolveFileKeyForShare(session: AuthSession, fileId: String): String? {
+        val row = runCatching {
+            val res = call(
+                HttpRequest(
+                    "GET",
+                    "${config.supabaseUrl}/rest/v1/files?id=eq.${encode(fileId)}&select=encryption_key",
+                    headers(session)
+                )
+            )
+            (json.parseToJsonElement(res.body) as? JsonArray)?.firstOrNull()?.jsonObject
+                ?.strOrNull("encryption_key")
+        }.getOrNull()
+        if (row.isNullOrBlank()) return null
+        if (row == "managed_key" || row == "v2_managed") {
+            return runCatching {
+                val res = call(
+                    HttpRequest(
+                        "POST", "${config.supabaseUrl}/functions/v1/file-key",
+                        headers(session, jsonBody = true),
+                        buildJsonObject { put("fileId", fileId) }.toString()
+                    )
+                )
+                json.parseToJsonElement(res.body).jsonObject["key"]?.jsonPrimitive?.contentOrNull
+            }.getOrNull()
+        }
+        if (row.startsWith("v3_") || row == "e2e_v4" || row.startsWith("sha256:") || row.startsWith("byok")) return null
+        return row
+    }
+
+    override suspend fun downloadPublicShare(
+        shareId: String,
+        item: PublicShareDownload,
+        password: String?,
+        country: String?,
+        onProgress: (Float) -> Unit
+    ): ByteArray = Res54.downloadShared(config, item, shareId, password, country, onProgress)
+
     override suspend fun logShareView(shareId: String, country: String?) {
         runCatching {
             val body = buildJsonObject {
@@ -3400,6 +3498,24 @@ class FakeSquidApi(
         country: String?,
         deviceFingerprint: String?
     ): List<PublicShareFolderFile> = emptyList()
+
+    override suspend fun getShareDownloadIndex(
+        shareId: String,
+        fileId: String,
+        password: String?,
+        country: String?,
+        deviceFingerprint: String?
+    ): PublicShareDownload = PublicShareDownload(fileId = fileId, fileName = "Shared file")
+
+    override suspend fun resolveFileKeyForShare(session: AuthSession, fileId: String): String? = null
+
+    override suspend fun downloadPublicShare(
+        shareId: String,
+        item: PublicShareDownload,
+        password: String?,
+        country: String?,
+        onProgress: (Float) -> Unit
+    ): ByteArray = throw SquidApiException("Downloads are not available in this preview build.")
 
     override suspend fun logShareView(shareId: String, country: String?) = Unit
 
