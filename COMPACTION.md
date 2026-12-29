@@ -177,9 +177,10 @@ All primitives exist (see above); UI wiring + new screens still needed. Use `mob
 
 ## Alpha 3 artifact (2026-12-29)
 
-- `native/releases/squidcloud-android-12.0.0-alpha.3-debug.apk` (15 MB, versionCode 5, debug-signed).
-- It carries the real Pebble artwork, guarded Main coroutines, Discord/totp/passkey/vault/developer-API production pass.
-- Debug signature differs from the release keystore used by `12.0.0-alpha.2` (CN=SquidCloud, SHA-256 `39bd...67e0`), so testers must uninstall alpha 2 before installing this local build. A push to `fresh-main` lets the CI workflow produce the signed release APK with the stable passkey identity.
+- Published pre-release: https://github.com/Lamgerr/SquidCloud/releases/tag/v12.0.0-alpha.3
+- Asset: `squidcloud-android-12.0.0-alpha.3.apk` (11.9 MB, versionCode 5), SHA-256 `1a891aa92a913157207a75526803d568f02a24fafa941c2f95e6787d4913f3c7`.
+- Signed with the alpha 1/2 upload key (`CN=SquidCloud`, SHA-256 `39bd6892550f4ad690cfca83d591123833843b035de1de74dd11e4aa96fa67e0`), so it installs over alpha 2 and keeps the passkey/App Links identity.
+- Built by workflow `Build SquidCloud Android APK`, run `52478115207`, from commit `d78b7b1`. The same run also produced a local-only debug APK (`native/releases/squidcloud-android-12.0.0-alpha.3-debug.apk`); that debug key cannot update alpha 2.
 
 ## Quick start for next agent
 1. Read `AGENTS.md` + this file; inspect the modified mockup in browser (`mobile references/sqc-dashboard.html` — serve via `python3 -m http.server`, or open locally).
