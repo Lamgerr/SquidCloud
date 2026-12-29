@@ -70,6 +70,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -83,8 +84,10 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonPrimitive
+import live.squidcloud.app.components.QrCodeImage
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.BellIcon
+import live.squidcloud.app.components.icons.DownloadIcon
 import live.squidcloud.app.components.icons.BellRingIcon
 import live.squidcloud.app.components.icons.ChevronLeftIcon
 import live.squidcloud.app.components.icons.ChevronRightIcon
@@ -115,8 +118,14 @@ import live.squidcloud.app.data.SessionStore
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.VaultSession
 import live.squidcloud.app.data.authenticateBiometric
+import live.squidcloud.app.data.PlatformBackHandler
 import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.isBiometricAvailable
+import live.squidcloud.app.data.AppRelease
+import live.squidcloud.app.data.AppUpdater
+import live.squidcloud.app.data.AppVersion
+import live.squidcloud.app.data.UpdateProgress
+import live.squidcloud.app.data.compareVersions
 import live.squidcloud.app.data.nowEpochMs
 import live.squidcloud.app.data.openUrl
 import live.squidcloud.app.nav.MainTab
@@ -130,7 +139,7 @@ import live.squidcloud.app.nav.MainTab
  * via SquidApi (PBKDF2/AES-GCM native crypto), API keys via the
  * api-key-management function, and vault reset via the BFF.
  */
-private enum class SettingsPage { Profile, Security, Plan, Api, Vault, Notify, Reset }
+private enum class SettingsPage { Profile, Security, Plan, Api, Vault, Notify, Updates, Reset }
 
 private object SetColor {
     val Bg = Color(0xFF101110)
@@ -204,6 +213,10 @@ fun AccountSettingsScreen(
             launch { openAnim.animateTo(0f, tween(if (reduced) 1 else 700, easing = VarE)) }
             launch { openAlphaAnim.animateTo(0f, tween(if (reduced) 1 else 700, easing = CssEase)) }
         }
+    }
+
+    PlatformBackHandler(enabled = true) {
+        if (detailOpened) closePage() else onSelectTab(MainTab.DASHBOARD)
     }
 
     // ---- toast (white pill, settings v6) ----
@@ -699,6 +712,9 @@ private fun SettingsHome(
             SettingsRow(BellIcon, DotKind.Default, "Notifications", "Renewal reminders", reduced) { onOpen(SettingsPage.Notify) }
         }
         SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
+            SettingsRow(DownloadIcon, DotKind.Default, "Updates", "Version ${AppVersion.name}, changelog & installs", reduced) { onOpen(SettingsPage.Updates) }
+        }
+        SettingsEnterItem(idx++, 0, reduced, firstMount = true) {
             Spacer(Modifier.height(14.dp))
             SettingsRow(RotateCcwIcon, DotKind.Red, "Reset vault", "Erase keys and start over", reduced) { onOpen(SettingsPage.Reset) }
         }
@@ -715,6 +731,56 @@ private fun SettingsHome(
                         Text("Sign out", style = authText(font, 15, bold = true), color = SetColor.Coral)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MarkdownBlock(markdown: String, font: FontFamily) {
+    var inCode = false
+    val code = StringBuilder()
+    Column(Modifier.fillMaxWidth().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        fun clean(line: String): String {
+            var out = line
+            out = Regex("\\[([^]]+)]\\(([^)]+)\\)").replace(out) { "${it.groupValues[1]} (${it.groupValues[2]})" }
+            out = Regex("\\*\\*([^*]+)\\*\\*").replace(out, "$1")
+            out = Regex("`([^`]+)`").replace(out, "$1")
+            out = Regex("^#{1,6}\\s*").replace(out, "")
+            return out.trim()
+        }
+        for (raw in markdown.lines()) {
+            val line = raw.trimEnd()
+            if (line.trimStart().startsWith("```")) {
+                if (inCode) {
+                    Text(
+                        code.toString().trim(), style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
+                        color = SetColor.Ink,
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .background(Color.White.copy(alpha = .06f)).padding(10.dp)
+                    )
+                    code.clear()
+                }
+                inCode = !inCode
+                continue
+            }
+            if (inCode) {
+                if (code.isNotEmpty()) code.append('\n')
+                code.append(line)
+                continue
+            }
+            when {
+                line.isBlank() -> Spacer(Modifier.height(3.dp))
+                line.startsWith("#") -> Text(
+                    clean(line), style = authText(font, 17, bold = true), color = SetColor.Ink,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                line.trimStart().startsWith("- ") || line.trimStart().startsWith("* ") ->
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("•", style = authText(font, 13, bold = true), color = SetColor.Sage)
+                        Text(clean(line.trimStart().drop(2)), style = authText(font, 13), color = SetColor.Mute)
+                    }
+                else -> Text(clean(line), style = authText(font, 13), color = SetColor.Mute)
             }
         }
     }
@@ -1242,6 +1308,11 @@ private fun SettingsDetail(
     var resetText by remember { mutableStateOf("") }
     var resetPw by remember { mutableStateOf("") }
     var planArtHeight by remember { mutableStateOf(220.dp) }
+    var releases by remember { mutableStateOf<List<AppRelease>>(emptyList()) }
+    var updateLoading by remember { mutableStateOf(false) }
+    var updateBusy by remember { mutableStateOf(false) }
+    var updateProgress by remember { mutableStateOf(UpdateProgress()) }
+    var updateMessage by remember { mutableStateOf<String?>(null) }
 
     fun unlockSheet() {
         ctx.openSheet(
@@ -1463,10 +1534,20 @@ private fun SettingsDetail(
                                     }
                                 }
                                 Text(
-                                    "Open Google Authenticator, 1Password, Authy or any TOTP app and add this setup key.",
+                                    "Scan this code with Google Authenticator, 1Password, Authy or any TOTP app.",
                                     style = authText(font, 13),
                                     color = SetColor.Mute,
                                     modifier = Modifier.padding(top = 14.dp)
+                                )
+                                Box(Modifier.fillMaxWidth().padding(top = 16.dp), contentAlignment = Alignment.Center) {
+                                    QrCodeImage(otpUri, 176.dp)
+                                }
+                                Text(
+                                    "Can’t scan? Add the setup key instead.",
+                                    style = authText(font, 11),
+                                    color = SetColor.Mute,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.fillMaxWidth().padding(top = 10.dp)
                                 )
                                 Row(
                                     Modifier
@@ -1991,6 +2072,129 @@ private fun SettingsDetail(
                 animChild {
                     SettingsSwitchRow(MailXIcon, !ctx.notifPrefs.doNotContact, "Follow-up emails", "Win-back messages", reduced) {
                         togglePref("do_not_contact", !ctx.notifPrefs.doNotContact) { it.copy(doNotContact = !it.doNotContact) }
+                    }
+                }
+            }
+
+            SettingsPage.Updates -> {
+                titleBlock("Updates", "Install the latest native build.")
+                LaunchedEffect(Unit) {
+                    if (releases.isEmpty()) {
+                        updateLoading = true
+                        releases = runSuspendCatching { AppUpdater.releases() }.getOrDefault(emptyList())
+                        updateLoading = false
+                    }
+                }
+                val latest = releases.firstOrNull { !it.prerelease }
+                val installed = AppVersion.name
+                val newer = latest?.takeIf { compareVersions(it.version, installed) > 0 }
+                animChild {
+                    SettingsRow(
+                        DownloadIcon, DotKind.Default, "Installed build",
+                        "$installed${if (AppVersion.code > 0) " ($#{AppVersion.code})" else ""}",
+                        reduced, enabled = false, trailing = {}
+                    ) {}
+                }
+                animChild {
+                    if (updateBusy) {
+                        Column(Modifier.fillMaxWidth().padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(updateProgress.label.ifBlank { "Preparing update" }, style = authText(font, 12), color = SetColor.Mute)
+                            Box(Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(99.dp)).background(Color.White.copy(alpha = .10f))) {
+                                Box(Modifier.fillMaxWidth(updateProgress.fraction.coerceIn(0f, 1f)).height(6.dp).clip(RoundedCornerShape(99.dp)).background(SetColor.Sage))
+                            }
+                        }
+                    } else if (latest == null) {
+                        Text(
+                            if (updateLoading) "Checking releases…" else "No releases found. Check your connection and try again.",
+                            style = authText(font, 12), color = SetColor.Mute,
+                            modifier = Modifier.padding(top = 10.dp)
+                        )
+                    } else {
+                        Column(Modifier.fillMaxWidth().padding(top = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                if (newer != null) "Version ${latest.version} is available" else "You are on the newest build",
+                                style = authText(font, 16, bold = true), color = SetColor.Ink
+                            )
+                            Text(
+                                latest.title + " · " + latest.publishedAt.take(10),
+                                style = authText(font, 11), color = SetColor.Mute
+                            )
+                            if (newer != null) {
+                                AuthCta(
+                                    text = "Install ${latest.version}",
+                                    loading = false,
+                                    height = 54.dp,
+                                    font = font,
+                                    reduced = reduced,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = {
+                                        if (!AppUpdater.canInstallPackages()) {
+                                            updateMessage = "Allow SquidCloud to install unknown apps, then tap Install again."
+                                            AppUpdater.openInstallSettings()
+                                        } else {
+                                            updateBusy = true
+                                            updateProgress = UpdateProgress(0.01f, "Starting download")
+                                            scope.launchIfActive {
+                                                updateMessage = AppUpdater.install(latest) { p -> updateProgress = p }
+                                                updateBusy = false
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+                updateMessage?.let { msg ->
+                    animChild {
+                        Text(msg, style = authText(font, 11), color = SetColor.Sage, modifier = Modifier.padding(top = 8.dp))
+                    }
+                }
+                if (latest != null && latest.notes.isNotBlank()) {
+                    animChild { SectionHeader("Release notes") }
+                    animChild {
+                        MarkdownBlock(latest.notes, font)
+                    }
+                }
+                if (releases.size > 1) {
+                    animChild { SectionHeader("Release history") }
+                    releases.forEach { release ->
+                        animChild {
+                            SettingsRow(
+                                DownloadIcon, DotKind.Default,
+                                release.title.ifBlank { release.version },
+                                "${release.version} · ${release.publishedAt.take(10)}",
+                                reduced, enabled = false, trailing = {}
+                            ) {}
+                        }
+                        if (release.apkUrl != null && compareVersions(release.version, installed) != 0) {
+                            animChild {
+                                PressBox(
+                                    onClick = {
+                                        if (!AppUpdater.canInstallPackages()) {
+                                            updateMessage = "Allow SquidCloud to install unknown apps first."
+                                            AppUpdater.openInstallSettings()
+                                        } else {
+                                            updateBusy = true
+                                            updateProgress = UpdateProgress(0.01f, "Downloading ${release.version}")
+                                            scope.launchIfActive {
+                                                val older = compareVersions(release.version, installed) < 0
+                                                updateMessage = AppUpdater.install(release) { p -> updateProgress = p } +
+                                                    if (older) " · Android may refuse a downgrade over a newer install." else ""
+                                                updateBusy = false
+                                            }
+                                        }
+                                    },
+                                    reduced = reduced,
+                                    modifier = Modifier.fillMaxWidth().padding(start = 10.dp, bottom = 2.dp)
+                                ) {
+                                    Text(
+                                        if (compareVersions(release.version, installed) < 0) "Reinstall ${release.version}" else "Install ${release.version}",
+                                        style = authText(font, 11, bold = true), color = SetColor.Sage
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }

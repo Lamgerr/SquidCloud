@@ -177,7 +177,7 @@ export async function verifyAssertion(input: VerifyAssertionInput): Promise<bool
     try { client = JSON.parse(new TextDecoder().decode(clientJSON)); } catch { return false; }
     if (client.type !== "webauthn.get") return false;
     if (client.challenge !== input.challenge) return false;
-    if (client.origin !== input.origin) return false;
+    if (!originAllowed(client.origin, input)) return false;
     if (client.crossOrigin === true) return false;
 
     const authData = fromBase64Url(response.authenticatorData);

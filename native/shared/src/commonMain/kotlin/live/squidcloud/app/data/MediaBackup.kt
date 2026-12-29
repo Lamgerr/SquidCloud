@@ -12,7 +12,7 @@ import kotlinx.coroutines.withContext
  * once without reading multiple large media files into memory.
  */
 object MediaBackup {
-    const val FOLDER = "Media Backup"
+    const val FOLDER = "BackUp"
     const val MAX_FILE_BYTES = 150L * 1024 * 1024
 
     suspend fun folderPath(api: SquidApi, session: AuthSession, workspaceId: String?): String {

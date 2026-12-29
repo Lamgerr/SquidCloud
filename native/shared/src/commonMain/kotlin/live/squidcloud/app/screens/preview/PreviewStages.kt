@@ -51,6 +51,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import live.squidcloud.app.components.LiquidGlassSurface
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.CheckSmallIcon
 import live.squidcloud.app.components.icons.ChevronLeftIcon
@@ -193,6 +194,7 @@ internal fun VideoStage(
                 state = state,
                 audioOnly = audioOnly,
                 font = font,
+                reduced = reduced,
                 speedMenu = speedMenu,
                 onSpeedMenu = { speedMenu = !speedMenu },
                 onSpeed = {
@@ -211,6 +213,7 @@ private fun VideoChrome(
     state: VideoPlaybackState,
     audioOnly: Boolean,
     font: FontFamily,
+    reduced: Boolean,
     speedMenu: Boolean,
     onSpeedMenu: () -> Unit,
     onSpeed: (Float) -> Unit,
@@ -228,19 +231,21 @@ private fun VideoChrome(
             }) {
                 V6Icon(Rewind10Icon, Color.White, 23.dp)
             }
-            Box(
-                Modifier
+            LiquidGlassSurface(
+                modifier = Modifier
                     .size(78.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(Color.White.copy(alpha = 0.16f))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(percent = 50))
                     .clickable {
                         state.toggle()
                         onInteract()
                     },
-                contentAlignment = Alignment.Center
+                shape = RoundedCornerShape(percent = 50),
+                intensity = 1.15f,
+                reduced = reduced,
+                elevation = 14.dp
             ) {
-                V6Icon(if (state.isPlaying) PauseIcon else PlayIcon, Color.White, 31.dp)
+                Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    V6Icon(if (state.isPlaying) PauseIcon else PlayIcon, Color.White, 31.dp)
+                }
             }
             PreviewGlassButton(description = "Forward 10 seconds", size = 54.dp, onClick = {
                 state.seekTo(state.positionMs + 10_000)
@@ -250,18 +255,19 @@ private fun VideoChrome(
             }
         }
 
-        Column(
-            Modifier
+        LiquidGlassSurface(
+            modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 18.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(
-                    Brush.verticalGradient(
-                        listOf(Color(0xE62A2C27), Color(0xF0141512))
-                    )
-                )
-                .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 14.dp, vertical = 18.dp),
+            shape = RoundedCornerShape(24.dp),
+            intensity = 1.0f,
+            reduced = reduced,
+            elevation = 18.dp
+        ) {
+        Column(
+            Modifier
+                .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -314,12 +320,17 @@ private fun VideoChrome(
                     )
                     Spacer(Modifier.width(10.dp))
                 }
-                Row(
-                    Modifier
+                LiquidGlassSurface(
+                    modifier = Modifier
                         .clip(RoundedCornerShape(99.dp))
-                        .background(if (speedMenu) Color.White.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.08f))
-                        .clickable { onSpeedMenu() }
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
+                        .clickable { onSpeedMenu() },
+                    shape = RoundedCornerShape(99.dp),
+                    intensity = if (speedMenu) 1.0f else 0.55f,
+                    reduced = reduced,
+                    elevation = 0.dp
+                ) {
+                Row(
+                    Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     V6Icon(GaugeIcon, Color.White.copy(alpha = 0.8f), 13.dp)
@@ -330,20 +341,23 @@ private fun VideoChrome(
                         color = Color.White
                     )
                 }
+                }
             }
+        }
         }
 
         if (speedMenu) {
-            Column(
-                Modifier
+            LiquidGlassSurface(
+                modifier = Modifier
                     .align(Alignment.BottomEnd)
                     .padding(end = 20.dp, bottom = 122.dp)
-                    .width(176.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(Color(0xF21A1B19))
-                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
-                    .padding(6.dp)
+                    .width(176.dp),
+                shape = RoundedCornerShape(18.dp),
+                intensity = 1.0f,
+                reduced = reduced,
+                elevation = 14.dp
             ) {
+            Column(Modifier.fillMaxWidth().padding(6.dp)) {
                 SPEEDS.forEach { speed ->
                     Row(
                         Modifier
@@ -362,6 +376,7 @@ private fun VideoChrome(
                         if (state.speed == speed) V6Icon(CheckSmallIcon, V6Color.Sage, 14.dp)
                     }
                 }
+            }
             }
         }
     }
@@ -452,17 +467,16 @@ private fun AudioArt(file: FileItem, playing: Boolean, font: FontFamily, reduced
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
-        Box(
-            Modifier
+        LiquidGlassSurface(
+            modifier = Modifier
                 .size(248.dp)
-                .graphicsLayer { scaleX = if (playing) pulse else 1f; scaleY = if (playing) pulse else 1f }
-                .clip(RoundedCornerShape(76.dp))
-                .background(
-                    Brush.linearGradient(listOf(Color(0xFF34382F), Color(0xFF171814)))
-                )
-                .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(76.dp)),
-            contentAlignment = Alignment.Center
+                .graphicsLayer { scaleX = if (playing) pulse else 1f; scaleY = if (playing) pulse else 1f },
+            shape = RoundedCornerShape(76.dp),
+            intensity = 1.15f,
+            reduced = reduced,
+            elevation = 24.dp
         ) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
             Box(
                 Modifier
                     .size(196.dp)
@@ -486,6 +500,7 @@ private fun AudioArt(file: FileItem, playing: Boolean, font: FontFamily, reduced
             ) {
                 PebbleFileIcon(file.name, 44.dp)
             }
+            }
         }
         Spacer(Modifier.height(26.dp))
         Text(
@@ -507,7 +522,13 @@ private fun AudioArt(file: FileItem, playing: Boolean, font: FontFamily, reduced
 }
 
 @Composable
-internal fun PdfStage(path: String, file: FileItem, font: FontFamily, reduced: Boolean) {
+internal fun PdfStage(
+    path: String,
+    file: FileItem,
+    font: FontFamily,
+    reduced: Boolean,
+    fullscreen: Boolean = false
+) {
     var page by remember(path) { mutableIntStateOf(0) }
     var scale by remember(path) { mutableFloatStateOf(2f) }
     var rotation by remember(path) { mutableIntStateOf(0) }
@@ -522,7 +543,7 @@ internal fun PdfStage(path: String, file: FileItem, font: FontFamily, reduced: B
         Box(
             Modifier
                 .fillMaxSize()
-                .padding(top = 76.dp, bottom = 98.dp)
+                .padding(top = if (fullscreen) 22.dp else 76.dp, bottom = if (fullscreen) 92.dp else 98.dp)
                 .pointerInput(state.pageCount) {
                     if (state.pageCount <= 1) return@pointerInput
                     var total = 0f
@@ -570,14 +591,17 @@ internal fun PdfStage(path: String, file: FileItem, font: FontFamily, reduced: B
             }
         }
 
-        Row(
-            Modifier
+        LiquidGlassSurface(
+            modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 22.dp)
-                .clip(RoundedCornerShape(99.dp))
-                .background(Color(0xEE151614))
-                .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(99.dp))
-                .padding(horizontal = 6.dp, vertical = 5.dp),
+                .padding(bottom = 22.dp),
+            shape = RoundedCornerShape(99.dp),
+            intensity = 1.0f,
+            reduced = reduced,
+            elevation = 16.dp
+        ) {
+        Row(
+            Modifier.padding(horizontal = 6.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             PdfToolButton(
@@ -617,6 +641,7 @@ internal fun PdfStage(path: String, file: FileItem, font: FontFamily, reduced: B
             PdfToolButton(description = "Rotate page", enabled = true, onClick = {
                 rotation = (rotation + 90) % 360
             }) { V6Icon(RotateCwIcon, Color.White, 16.dp) }
+        }
         }
     }
 }

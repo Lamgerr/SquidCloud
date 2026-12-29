@@ -94,6 +94,14 @@ val MaximizeIcon: ImageVector = previewIcon(
     "M15 20h5v-5"
 )
 
+val MinimizeIcon: ImageVector = previewIcon(
+    "MinimizeIcon",
+    "M4 9h5V4",
+    "M20 9h-5V4",
+    "M4 15h5v5",
+    "M20 15h-5v5"
+)
+
 val FitWidthIcon: ImageVector = previewIcon(
     "FitWidthIcon",
     "M4 7v10",

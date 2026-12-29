@@ -15,6 +15,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import platform.Foundation.NSData
 import platform.Foundation.NSDate
+import platform.Foundation.NSFileHandle
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSTemporaryDirectory
 import platform.Foundation.NSError
@@ -144,6 +145,29 @@ actual fun writeCacheFile(name: String, bytes: ByteArray): String {
     val data = bytes.toNSData()
     data.writeToFile(path, atomically = true)
     return path
+}
+
+@OptIn(ExperimentalForeignApi::class)
+actual class CacheFileWriter actual constructor(name: String) {
+    private val filePath = cacheFilePath(name)
+    private val handle: NSFileHandle
+
+    init {
+        NSFileManager.defaultManager.createFileAtPath(filePath, contents = null, attributes = null)
+        handle = NSFileHandle.fileHandleForWritingAtPath(filePath)
+            ?: error("Could not open cache file $filePath")
+    }
+
+    actual val path: String get() = filePath
+
+    actual fun write(bytes: ByteArray) {
+        handle.writeData(bytes.toNSData())
+    }
+
+    actual fun close() {
+        handle.synchronizeFile()
+        handle.closeFile()
+    }
 }
 
 @OptIn(ExperimentalForeignApi::class)
@@ -384,6 +408,13 @@ actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptRe
 actual suspend fun credentialCreate(creationOptionsJson: String): CredentialPromptResult =
     CredentialPromptResult.Unavailable
 
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) = Unit
+
+actual fun setImmersiveMode(enabled: Boolean) {
+    // The Swift host owns status-bar visibility on iOS.
+}
+
 actual object PhotoPicker {
     actual fun launch(onResult: (ByteArray?) -> Unit) {
         // TODO(ios-photo): PHPickerViewController behind the Swift host.
@@ -396,6 +427,10 @@ actual fun pendingSharedFiles(): List<SharedFileInfo> = emptyList()
 actual suspend fun readUriChunk(uri: String, offset: Long, length: Int): ByteArray? = null
 
 actual suspend fun sha256Uri(uri: String): String? = null
+
+actual suspend fun extractOfficeText(bytes: ByteArray, name: String): String? = null
+
+actual suspend fun copyUriToCache(uri: String, name: String): String? = null
 
 @OptIn(ExperimentalForeignApi::class)
 @Composable

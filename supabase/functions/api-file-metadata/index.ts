@@ -1,6 +1,7 @@
 import { serve } from 'https://deno.land/std@0.168.0/http/server.ts'
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { withPrelGateway, jsonResponse, getCorsHeaders, PrelContext } from '../_shared/kza-prel.ts'
+import { clientIpOrNull } from '../_shared/client-ip.ts';
 
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
@@ -119,7 +120,7 @@ serve(async (req) => {
                 user_id: keyData.user_id,
                 endpoint: '/api-file-metadata',
                 method: req.method,
-                ip_address: req.headers.get('x-forwarded-for') || 'unknown',
+                ip_address: clientIpOrNull(req),
                 user_agent: req.headers.get('user-agent'),
                 status_code: statusCode,
                 response_time_ms: Date.now() - startTime,

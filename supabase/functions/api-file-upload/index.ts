@@ -3,6 +3,7 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { withPrelGateway, jsonResponse, getCorsHeaders, PrelContext } from '../_shared/kza-prel.ts'
 import { sendSignal } from '../_shared/signals.ts'
 import { emitWebhookEvent } from '../_shared/webhook-emitter.ts'
+import { clientIpOrNull } from '../_shared/client-ip.ts';
 
 const validateEncryptionKeyFormat = (key: string): boolean => {
   return key.length >= 8 && key.length <= 512
@@ -197,7 +198,7 @@ serve(async (req) => {
                 user_id: keyData.user_id,
                 endpoint: '/api-file-upload',
                 method: req.method,
-                ip_address: req.headers.get('x-forwarded-for') || 'unknown',
+                ip_address: clientIpOrNull(req),
                 user_agent: req.headers.get('user-agent'),
                 status_code: statusCode,
                 response_time_ms: Date.now() - startTime,

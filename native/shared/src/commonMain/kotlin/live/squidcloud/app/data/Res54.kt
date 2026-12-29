@@ -103,6 +103,109 @@ internal object Res54 {
         return merge(output)
     }
 
+    /**
+     * Streams decrypted bytes to an app cache file. Video and PDF previews use
+     * this so the whole plaintext never lands on the heap.
+     */
+    suspend fun downloadToFile(
+        config: SquidConfig,
+        session: AuthSession,
+        file: FileItem,
+        cacheName: String,
+        maxChunks: Int? = null,
+        onProgress: (Float) -> Unit = {}
+    ): String {
+        val meta = parse(file)
+        if (meta == null) {
+            val bytes = downloadRaw(config, session, file, onProgress)
+            return writeCacheFile(cacheName, bytes)
+        }
+
+        if (meta.v4 != null) {
+            val v4 = meta.v4
+            val target = maxChunks?.coerceAtLeast(1)?.let { minOf(it, meta.chunks.size) } ?: meta.chunks.size
+            val selected = meta.chunks.take(target)
+            val first = fetchChunk(config, session, selected.first())
+            val chunked = first.size >= 3 && first[0] == 0x52.toByte() &&
+                first[1] == 0x45.toByte() && first[2] == 0x05.toByte()
+            if (!chunked) {
+                // Legacy single-frame v4 seal: the header lives in one object.
+                val sealed = download(config, session, file, maxChunks, onProgress)
+                return writeCacheFile(cacheName, sealed)
+            }
+
+            val master = VaultSession.masterCopy()
+                ?: throw SquidApiException("Unlock your vault to view this file")
+            val writer = CacheFileWriter(cacheName)
+            var key: ByteArray? = null
+            try {
+                val headerSize = 43
+                if (first.size < headerSize) throw SquidApiException("Incomplete v4 header")
+                val salt = first.copyOfRange(3, 35)
+                val chunkSize = u32le(first, 35)
+                val totalChunks = u32le(first, 39)
+                if (chunkSize <= 0 || totalChunks <= 0) throw SquidApiException("Invalid v4 header")
+                val saltB64 = base64Encode(salt)
+                val cryptoUser = v4.userId ?: ""
+                key = hkdfSha256(
+                    master, salt,
+                    "squidcloud/e2e-v4/file|$cryptoUser|${v4.fileId}".encodeToByteArray(), 32
+                )
+
+                selected.forEachIndexed { position, chunk ->
+                    val data = if (position == 0) first else fetchChunk(config, session, chunk)
+                    val payload = if (position == 0) data.copyOfRange(headerSize, data.size) else data
+                    val index = chunk.index
+                    val expected = if (v4.originalSize > 0) {
+                        minOf(chunkSize.toLong(), v4.originalSize - index.toLong() * chunkSize)
+                    } else chunkSize.toLong()
+                    if (expected <= 0) return@forEachIndexed
+                    val frameLen = 12 + expected.toInt() + 16
+                    if (payload.size < frameLen) {
+                        throw SquidApiException("v4 chunk $index is incomplete")
+                    }
+                    val iv = payload.copyOfRange(0, 12)
+                    val cipher = payload.copyOfRange(12, frameLen)
+                    val aad = "e2e-v4|$cryptoUser|${v4.fileId}|$saltB64|1|$index|$totalChunks"
+                        .encodeToByteArray()
+                    val plain = AesGcm.decrypt(key!!, iv, cipher, aad)
+                        ?: throw SquidApiException("v4 chunk $index failed authentication")
+                    writer.write(plain)
+                    onProgress(0.05f + (position + 1f) / selected.size * 0.9f)
+                }
+                writer.close()
+                onProgress(1f)
+                return writer.path
+            } catch (e: Exception) {
+                runCatching { writer.close() }
+                deleteLocalFile(writer.path)
+                throw e
+            } finally {
+                key?.fill(0)
+                master.fill(0)
+            }
+        }
+
+        val keyText = resolveKey(config, session, file, meta)
+        val target = maxChunks?.coerceAtLeast(1)?.let { minOf(it, meta.chunks.size) } ?: meta.chunks.size
+        val selected = meta.chunks.take(target)
+        val writer = CacheFileWriter(cacheName)
+        try {
+            selected.forEachIndexed { position, chunk ->
+                val plain = decryptChunk(fetchChunk(config, session, chunk), keyText)
+                writer.write(plain)
+                onProgress(0.05f + (position + 1f) / selected.size * 0.9f)
+            }
+            writer.close()
+            onProgress(1f)
+            return writer.path
+        } catch (e: Exception) {
+            runCatching { writer.close() }
+            deleteLocalFile(writer.path)
+            throw e
+        }
+    }
+
     /** Same v4 writer as `src/lib/e2e-v4-upload.ts` + `uploadFileWithRes54`. */
     suspend fun uploadBytes(
         config: SquidConfig,
@@ -180,7 +283,6 @@ internal object Res54 {
             putU32le(it, 35, plainChunk)
             putU32le(it, 39, totalChunks)
         }
-        val sealedSize = 43L + originalSize + totalChunks.toLong() * 28L
         val safeMime = mime.ifBlank { mimeTypeForName(name) }
         val sha = runCatching { sha256() }.getOrNull()
         val magicBytes = runCatching { read(0, 16) }.getOrNull()
@@ -193,7 +295,7 @@ internal object Res54 {
             if (workspaceId.isNullOrBlank()) "${session.userId}/$chunkId.bin"
             else "${session.userId}/$workspaceId/$chunkId.bin"
         }
-        val signed = signUploadUrls(config, session, paths, sealedSize, screening)
+        val signed = signUploadUrls(config, session, paths, originalSize, screening)
         val byIndex = signed.associateBy { it.index }.toMutableMap()
         if (byIndex.size != totalChunks) throw SquidApiException("Storage did not sign every upload chunk")
 
@@ -217,7 +319,7 @@ internal object Res54 {
                     }
                 } else frame
                 putChunkWithRecovery(
-                    config, session, index, payload, paths, sealedSize, screening, byIndex
+                    config, session, index, payload, paths, originalSize, screening, byIndex
                 )
                 onProgress(5 + ((index + 1) * 85 / totalChunks))
             }
@@ -279,16 +381,48 @@ internal object Res54 {
             if (!workspaceId.isNullOrBlank()) put("workspace_id", workspaceId)
             if (parentFolder.isNullOrBlank()) put("parent_folder", JsonNull) else put("parent_folder", parentFolder)
         }.toString()
-        val created = http(
-            config, session,
-            HttpRequest(
-                "POST", "${config.supabaseUrl}/rest/v1/files",
-                jsonHeaders(config, session) + ("Prefer" to "return=representation"),
-                row
+        val created = runCatching {
+            http(
+                config, session,
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/rest/v1/files",
+                    jsonHeaders(config, session) + ("Prefer" to "return=representation"),
+                    row
+                )
             )
-        )
-        val fileObj = json.parseToJsonElement(created.body).jsonArray.firstOrNull()?.jsonObject
-            ?: throw SquidApiException("File uploaded but its record could not be created")
+        }.getOrNull()
+        val inserted = created?.let { res ->
+            runCatching {
+                json.parseToJsonElement(res.body).jsonArray.firstOrNull()?.jsonObject
+            }.getOrNull()
+        }
+        // The web uploader falls back to this RPC when PostgREST rejects the
+        // direct insert (workspace defaults / generated columns). Keep the
+        // same path here so a schema change cannot strand uploaded chunks.
+        val fileObj = inserted ?: run {
+            val rpc = buildJsonObject {
+                put("p_name", name)
+                put("p_type", safeMime)
+                put("p_size", originalSize)
+                put("p_storage_path", "res54_distributed")
+                put("p_user_id", session.userId)
+                put("p_encrypted", true)
+                put("p_encryption_key", V4_LABEL)
+                put("p_metadata", metadata)
+            }.toString()
+            val res = http(
+                config, session,
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/rest/v1/rpc/create_file_record",
+                    jsonHeaders(config, session), rpc
+                )
+            )
+            runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+                ?: throw SquidApiException("File uploaded but its record could not be created")
+        }
+        if (fileObj["id"] == null) {
+            throw SquidApiException("File uploaded but its record could not be created")
+        }
         onProgress(100)
         return FileItem(
             id = fileObj.str("id"),
@@ -376,7 +510,11 @@ internal object Res54 {
             }
             throw SquidApiException(reasons.firstOrNull() ?: "S-Hawk blocked this upload")
         }
-        return Screening(token, manifestHash, decision.ifBlank { "allow" })
+        // Trust the server's canonical hash. Recomputing it from a Kotlin
+        // JSON string can drift (number/escape formatting) and the cluster
+        // mints only URL batches whose token hash matches exactly.
+        val canonicalHash = root.str("manifest_hash").ifBlank { manifestHash }
+        return Screening(token, canonicalHash, decision.ifBlank { "allow" })
     }
 
     private suspend fun signUploadUrls(

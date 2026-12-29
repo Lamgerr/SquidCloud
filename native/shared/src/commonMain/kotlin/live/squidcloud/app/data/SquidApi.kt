@@ -30,6 +30,8 @@ import kotlinx.coroutines.withContext
  */
 interface SquidApi {
     // Auth (Supabase Auth REST)
+    /** Network/region gate the native shell runs before showing auth or files. */
+    suspend fun checkAppAccess(): AppAccess = AppAccess()
     suspend fun signIn(email: String, password: String): AuthSession
     suspend fun signUp(email: String, password: String, fullName: String): AuthSession
     suspend fun signOut(session: AuthSession)
@@ -327,6 +329,27 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
             expiresAtEpochSec = expiresIn?.let { (nowSec() + it) },
             fullName = user?.let { (it["user_metadata"] as? JsonObject)?.str("full_name").orEmpty() }
                 ?.ifBlank { user.str("full_name") }.orEmpty()
+        )
+    }
+
+    override suspend fun checkAppAccess(): AppAccess {
+        val res = runCatching {
+            call(
+                HttpRequest(
+                    "POST", "${config.supabaseUrl}/functions/v1/app-access",
+                    headers(jsonBody = true), "{}"
+                )
+            )
+        }.getOrNull() ?: return AppAccess()
+        val root = runCatching { json.parseToJsonElement(res.body).jsonObject }.getOrNull()
+            ?: return AppAccess()
+        return AppAccess(
+            blocked = root.prim("blocked")?.contentOrNull == "true",
+            type = root.str("type"),
+            reason = root.str("reason"),
+            detected = root.str("detected"),
+            country = root.strOrNull("country"),
+            reference = root.str("reference")
         )
     }
 
@@ -2303,11 +2326,10 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         val file = fileById(session, fileId)
             ?: throw SquidApiException("File not found")
         onProgress(0.05f)
-        val bytes = Res54.download(config, session, file, maxChunks = null) { p ->
-            onProgress(0.05f + p * 0.9f)
-        }
         val safe = fileName.replace(Regex("[^A-Za-z0-9._-]"), "_").take(72).ifBlank { "preview" }
-        val path = writeCacheFile("sq_preview_${fileId}_$safe", bytes)
+        val path = Res54.downloadToFile(
+            config, session, file, "sq_preview_${fileId}_$safe", maxChunks = null
+        ) { p -> onProgress(0.05f + p * 0.9f) }
         onProgress(1f)
         return path
     }
@@ -2773,6 +2795,8 @@ class FakeSquidApi(
 
     override suspend fun passkeySignIn(email: String?): PasskeyOutcome =
         PasskeyOutcome(available = isPasskeyAvailable(), message = "Passkeys are not available in demo mode.")
+
+    override suspend fun checkAppAccess(): AppAccess = AppAccess()
 
     override suspend fun passkeyRegister(session: AuthSession): PasskeyOutcome =
         PasskeyOutcome(available = isPasskeyAvailable(), message = "Passkeys are not available in demo mode.")

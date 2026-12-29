@@ -776,7 +776,7 @@ export async function handleFilesAPI(
       user_id: userId,
       endpoint: '/files/upload/init',
       method: 'POST',
-      ip_address: req.headers.get('x-forwarded-for') || null,
+      ip_address: requestIpOrNull(req),
       user_agent: req.headers.get('user-agent') || null,
       status_code: 200,
       error_message: null,
@@ -2765,6 +2765,17 @@ import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
 const API_VERSION = '4.0'
 
+
+/** x-forwarded-for may carry a list or a port; inet rejects both. */
+function requestIpOrNull(req: Request): string | null {
+  const raw = (req.headers.get('cf-connecting-ip') || req.headers.get('x-forwarded-for') || req.headers.get('x-real-ip') || '').trim()
+  const first = raw.split(',')[0].trim()
+  if (!first) return null
+  const bare = first.startsWith('[') && first.includes(']') ? first.slice(1, first.indexOf(']')) : first
+  const candidate = /^\d+\.\d+\.\d+\.\d+:\d+$/.test(bare) ? bare.split(':')[0] : bare
+  return /^[0-9a-fA-F:.]+$/.test(candidate) && (candidate.includes('.') || candidate.includes(':')) ? candidate : null
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { status: 204, headers: CORS_HEADERS })
@@ -2928,7 +2939,7 @@ serve(async (req) => {
         user_id: keyData?.user_id || null,
         endpoint: new URL(req.url).pathname,
         method: req.method,
-        ip_address: req.headers.get('x-forwarded-for') || null,
+        ip_address: requestIpOrNull(req),
         user_agent: req.headers.get('user-agent') || null,
         status_code: statusCode,
         response_time_ms: Date.now() - startTime,

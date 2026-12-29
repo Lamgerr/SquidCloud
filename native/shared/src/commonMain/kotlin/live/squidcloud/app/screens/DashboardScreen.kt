@@ -77,6 +77,8 @@ import live.squidcloud.app.components.icons.FolderPlusIcon
 import live.squidcloud.app.components.icons.HouseFillIcon
 import live.squidcloud.app.components.icons.HouseIcon
 import live.squidcloud.app.components.icons.ImageIcon
+import live.squidcloud.app.components.icons.PebbleFolderGlyph
+import live.squidcloud.app.components.icons.PebbleIconStyle
 import live.squidcloud.app.components.icons.InboxFillIcon
 import live.squidcloud.app.components.icons.InboxIcon
 import live.squidcloud.app.components.icons.InfoIcon
@@ -483,6 +485,70 @@ fun DashboardScreen(
         }
     }
 
+    fun iconColourSheet() {
+        sheet.open(
+            V6SheetSpec(
+                title = "File icon colour",
+                showOk = false,
+                cancelText = "Close",
+                content = {
+                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Text(
+                            "Folders and file art follow this colour on this device.",
+                            style = authText(font, 12), color = V6Color.Mute
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            PebbleFolderGlyph(42.dp)
+                            Column(Modifier.weight(1f)) {
+                                Text(PebbleIconStyle.label, style = authText(font, 15, bold = true), color = V6Color.Ink)
+                                Text("Tap a swatch to apply", style = authText(font, 11), color = V6Color.Mute)
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            (PebbleIconStyle.palettes.take(5)).forEach { p ->
+                                Box(
+                                    Modifier.size(42.dp)
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(p.base)
+                                        .clickable { PebbleIconStyle.set(p.key) },
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            (PebbleIconStyle.palettes.drop(5)).forEach { p ->
+                                Box(
+                                    Modifier.size(42.dp)
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(p.base)
+                                        .clickable { PebbleIconStyle.set(p.key) },
+                                )
+                            }
+                        }
+                        OptionRow(
+                            glyph = { PebbleFolderGlyph(40.dp, color = "green") },
+                            title = "Natural artwork",
+                            sub = "Keep the original multi-colour Pebble files",
+                            font = font,
+                            reduced = reduced
+                        ) {
+                            PebbleIconStyle.set("natural")
+                        }
+                    }
+                }
+            )
+        )
+    }
+
     fun profileSheet() {
         val initial = (session.fullName.ifBlank { null } ?: session.email)
             .firstOrNull()?.uppercase() ?: "A"
@@ -532,6 +598,16 @@ fun DashboardScreen(
                         ) {
                             sheet.close()
                             mediaOpen = true
+                        }
+                        OptionRow(
+                            glyph = { PebbleFolderGlyph(40.dp) },
+                            title = "File icon colour",
+                            sub = PebbleIconStyle.label,
+                            font = font,
+                            reduced = reduced
+                        ) {
+                            sheet.close()
+                            iconColourSheet()
                         }
                         OptionRow(
                             icon = SlidersIcon,
@@ -1899,119 +1975,6 @@ private fun OptionRow(
 }
 
 @Composable
-private fun DashboardTabBar(
-    tab: DashTab,
-    font: FontFamily,
-    reduced: Boolean,
-    onFiles: () -> Unit,
-    onShared: () -> Unit,
-    onRequests: () -> Unit,
-    onTrash: () -> Unit,
-    onAdd: () -> Unit
-) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(99.dp))
-            .background(V6Color.Row)
-            .padding(4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        TabPill(HouseIcon, HouseFillIcon, "Files", tab == DashTab.Files, font, reduced, Modifier.weight(1f), onFiles)
-        TabPill(UsersIcon, UsersFillIcon, "Shared", tab == DashTab.Shared, font, reduced, Modifier.weight(1f), onShared)
-        TabPill(InboxIcon, InboxFillIcon, "Requests", tab == DashTab.Requests, font, reduced, Modifier.weight(1f), onRequests)
-        TabPill(Trash2Icon, Trash2FillIcon, "Trash", tab == DashTab.Trash, font, reduced, Modifier.weight(1f), onTrash)
-        PressBox(
-            onClick = onAdd,
-            reduced = reduced,
-            modifier = Modifier
-                .padding(start = 4.dp)
-                .size(42.dp)
-                .clip(RoundedCornerShape(50))
-                .background(V6Color.Sage)
-                .semantics { contentDescription = "Add" }
-        ) {
-            V6Icon(PlusIcon, V6Color.CtaInk, 20.dp)
-        }
-    }
-}
-
-@Composable
-private fun TabPill(
-    icon: ImageVector,
-    activeIcon: ImageVector,
-    label: String,
-    active: Boolean,
-    font: FontFamily,
-    reduced: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    PressBox(
-        onClick = onClick,
-        reduced = reduced,
-        modifier = modifier
-            .height(42.dp)
-            .clip(RoundedCornerShape(99.dp))
-            .background(if (active) V6Color.Sage else Color.Transparent)
-    ) {
-        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            V6Icon(if (active) activeIcon else icon, if (active) V6Color.CtaInk else V6Color.Mute, 17.dp)
-            Text(
-                label,
-                style = authText(font, 8, bold = active),
-                color = if (active) V6Color.CtaInk else V6Color.Mute,
-                maxLines = 1
-            )
-        }
-    }
-}
-
-@Composable
-private fun DockButton(
-    icon: ImageVector,
-    active: Boolean,
-    label: String,
-    activeIcon: ImageVector = icon,
-    onClick: () -> Unit
-) {
-    val tint by animateColorAsState(
-        targetValue = if (active) V6Color.CtaInk else V6Color.Mute,
-        animationSpec = tween(220, easing = VarE),
-        label = "dock-tint"
-    )
-    val scale by animateFloatAsState(
-        targetValue = if (active) 1.06f else 1f,
-        animationSpec = tween(260, easing = VarE),
-        label = "dock-scale"
-    )
-    PressBox(
-        onClick = onClick,
-        reduced = false,
-        modifier = Modifier
-            .size(46.dp, 44.dp)
-            .clip(RoundedCornerShape(99.dp))
-            .semantics { contentDescription = label }
-    ) {
-        Box(
-            Modifier.fillMaxSize().graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
-            contentAlignment = Alignment.Center
-        ) {
-            Crossfade(
-                targetState = active,
-                animationSpec = tween(180, easing = VarE),
-                label = "dock-filled"
-            ) { isActive ->
-                V6Icon(if (isActive) activeIcon else icon, tint, 21.dp)
-            }
-        }
-    }
-}
-
-@Composable
 private fun DashEmpty(
     icon: ImageVector? = null,
     glyph: (@Composable () -> Unit)? = null,
@@ -2370,6 +2333,50 @@ private fun BackupStatusCard(
                     style = authText(font, 11),
                     color = V6Color.Mute
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DockButton(
+    icon: ImageVector,
+    active: Boolean,
+    label: String,
+    activeIcon: ImageVector = icon,
+    onClick: () -> Unit
+) {
+    val tint by animateColorAsState(
+        targetValue = if (active) V6Color.CtaInk else V6Color.Mute,
+        animationSpec = tween(220, easing = VarE),
+        label = "dock-tint"
+    )
+    val scale by animateFloatAsState(
+        targetValue = if (active) 1.06f else 1f,
+        animationSpec = tween(260, easing = VarE),
+        label = "dock-scale"
+    )
+    PressBox(
+        onClick = onClick,
+        reduced = false,
+        modifier = Modifier
+            .size(46.dp, 44.dp)
+            .clip(RoundedCornerShape(99.dp))
+            .semantics { contentDescription = label }
+    ) {
+        Box(
+            Modifier.fillMaxSize().graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            },
+            contentAlignment = Alignment.Center
+        ) {
+            Crossfade(
+                targetState = active,
+                animationSpec = tween(180, easing = VarE),
+                label = "dock-filled"
+            ) { isActive ->
+                V6Icon(if (isActive) activeIcon else icon, tint, 21.dp)
             }
         }
     }

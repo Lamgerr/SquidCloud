@@ -43,3 +43,9 @@ export function cdnCountry(req: Request): string | null {
   const raw = (req.headers.get('cf-ipcountry') ?? '').trim().toUpperCase();
   return /^[A-Z]{2}$/.test(raw) && raw !== 'XX' && raw !== 'T1' ? raw : null;
 }
+
+/** Same resolution as clientIp, but null instead of 'unknown' for inet columns. */
+export function clientIpOrNull(req: Request, socketAddr?: string): string | null {
+  const ip = clientIp(req, socketAddr);
+  return ip === 'unknown' ? null : ip;
+}

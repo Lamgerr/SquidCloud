@@ -1,5 +1,9 @@
 package live.squidcloud.app.data
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+
 /**
  * Vault cryptography in pure Kotlin so the exact web formats work on
  * both platforms with no JS engine and no platform crypto guessing:
@@ -279,19 +283,25 @@ object VaultSession {
     private var vaultKey: ByteArray? = null
     private var fallbackKey: ByteArray? = null
 
-    val isUnlocked: Boolean get() = master != null
-    val hasVaultKey: Boolean get() = vaultKey != null
+    // Compose reads this revision through the getters below, so lock/unlock
+    // instantly repaint every vault badge and preview gate on all screens.
+    private var revision by mutableStateOf(0)
+
+    val isUnlocked: Boolean get() { revision; return master != null }
+    val hasVaultKey: Boolean get() { revision; return vaultKey != null }
 
     /** Copy for local key derivation; callers should zero it after use. */
     fun masterCopy(): ByteArray? = master?.copyOf()
 
     fun setMaster(bytes: ByteArray) {
         master = bytes.copyOf()
+        revision++
     }
 
     fun setVaultKey(primary: ByteArray, fallback: ByteArray?) {
         vaultKey = primary.copyOf()
         fallbackKey = fallback?.copyOf()
+        revision++
     }
 
     fun lock() {
@@ -301,5 +311,6 @@ object VaultSession {
         master = null
         vaultKey = null
         fallbackKey = null
+        revision++
     }
 }

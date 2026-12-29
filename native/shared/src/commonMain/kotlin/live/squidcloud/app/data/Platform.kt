@@ -1,6 +1,9 @@
 package live.squidcloud.app.data
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 
 /**
@@ -53,6 +56,16 @@ expect fun deleteLocalFile(path: String)
 
 /** Writes decrypted preview bytes to the app cache and returns the path. */
 expect fun writeCacheFile(name: String, bytes: ByteArray): String
+
+/**
+ * Appends decrypted chunks straight to a cache file so a video/PDF preview
+ * never has to exist in the heap. [close] always leaves a complete file.
+ */
+expect class CacheFileWriter(name: String) {
+    val path: String
+    fun write(bytes: ByteArray)
+    fun close()
+}
 
 /** Persists the auth session between launches. Keys are the session fields. */
 /**
@@ -290,6 +303,13 @@ expect suspend fun credentialGet(requestOptionsJson: String): CredentialPromptRe
 /** System passkey creation prompt for [creationOptionsJson]; returns attestation JSON. */
 expect suspend fun credentialCreate(creationOptionsJson: String): CredentialPromptResult
 
+/** Hides the system bars while a media viewer is fullscreen. */
+expect fun setImmersiveMode(enabled: Boolean)
+
+/** Android back gesture; iOS uses the navigation host. */
+@Composable
+expect fun PlatformBackHandler(enabled: Boolean = true, onBack: () -> Unit)
+
 /** Base64url-decode (padding optional). */
 fun base64UrlDecode(value: String): ByteArray {
     val clean = value.trim().replace('-', '+').replace('_', '/').removeSuffix("=").removeSuffix("=")
@@ -323,11 +343,25 @@ data class SharedFileInfo(
 
 expect fun pendingSharedFiles(): List<SharedFileInfo>
 
+/** A file opened in SquidCloud from another app (ACTION_VIEW). */
+object ExternalFileStore {
+    var pending by mutableStateOf<SharedFileInfo?>(null)
+        private set
+    fun open(file: SharedFileInfo) { pending = file }
+    fun close() { pending = null }
+}
+
 /** Reads exactly [length] bytes at [offset] from a content URI without loading the whole file. */
 expect suspend fun readUriChunk(uri: String, offset: Long, length: Int): ByteArray?
 
 /** Streaming SHA-256 of a content URI, lowercase hex. Null when unreadable. */
 expect suspend fun sha256Uri(uri: String): String?
+
+/** Plain text pulled from OOXML/ODF documents, or null when unsupported. */
+expect suspend fun extractOfficeText(bytes: ByteArray, name: String): String?
+
+/** Copies an external content URI into the app cache for media players. */
+expect suspend fun copyUriToCache(uri: String, name: String): String?
 
 @Composable
 expect fun PlatformImage(

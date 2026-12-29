@@ -2,7 +2,7 @@ package live.squidcloud.app.screens.preview
 
 import live.squidcloud.app.data.FileItem
 
-enum class PreviewKind { Image, Video, Audio, Pdf, Text, Archive, Generic }
+enum class PreviewKind { Image, Video, Audio, Pdf, Text, Office, Model3D, Archive, Generic }
 
 private val imageExt = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif")
 private val videoExt = setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp", "avi", "ts")
@@ -13,6 +13,8 @@ private val textExt = setOf(
     "sql", "sh", "bash", "py", "rb", "go", "rs", "c", "h", "cpp", "swift", "gradle", "properties"
 )
 private val archiveExt = setOf("zip", "7z", "rar", "tar", "gz", "bz2", "xz")
+private val officeExt = setOf("docx", "xlsx", "pptx", "odt", "ods", "odp", "rtf")
+private val modelExt = setOf("obj", "stl", "glb", "gltf", "fbx", "3ds", "dae", "ply")
 
 fun extensionOf(name: String): String =
     name.substringAfterLast('.', "").lowercase().take(8)
@@ -27,6 +29,9 @@ fun previewKind(file: FileItem): PreviewKind {
         mime == "application/pdf" || ext == "pdf" -> PreviewKind.Pdf
         mime.startsWith("text/") || mime.contains("json") || mime.contains("xml") ||
             mime.contains("csv") || ext in textExt -> PreviewKind.Text
+        ext in officeExt || mime.contains("wordprocessingml") || mime.contains("spreadsheetml") ||
+            mime.contains("presentationml") || mime == "application/rtf" -> PreviewKind.Office
+        ext in modelExt || mime.contains("model/") || mime.contains("gltf") -> PreviewKind.Model3D
         mime.contains("zip") || mime.contains("archive") || mime.contains("compressed") ||
             ext in archiveExt -> PreviewKind.Archive
         else -> PreviewKind.Generic
@@ -39,6 +44,8 @@ fun previewLabel(kind: PreviewKind): String = when (kind) {
     PreviewKind.Audio -> "Audio"
     PreviewKind.Pdf -> "PDF"
     PreviewKind.Text -> "Text"
+    PreviewKind.Office -> "Document"
+    PreviewKind.Model3D -> "3D model"
     PreviewKind.Archive -> "Archive"
     PreviewKind.Generic -> "File"
 }

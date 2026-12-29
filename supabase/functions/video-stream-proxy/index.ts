@@ -1,6 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts"
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 import { withPrelGateway, jsonResponse, getCorsHeaders, PrelContext } from '../_shared/kza-prel.ts'
+import { clientIpOrNull } from '../_shared/client-ip.ts';
 
 interface StreamProxyRequest {
   fileId: string;
@@ -220,7 +221,7 @@ serve(async (req) => {
             file_id: fileId,
             response_time: 0,
             status_code: isRangeRequest ? 206 : 200,
-            ip_address: req.headers.get('x-forwarded-for') || 'unknown',
+            ip_address: clientIpOrNull(req),
             user_agent: req.headers.get('user-agent') || 'unknown',
           })
       } catch (logError) {

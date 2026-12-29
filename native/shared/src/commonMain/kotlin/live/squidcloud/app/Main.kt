@@ -19,6 +19,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -31,6 +32,11 @@ import androidx.compose.ui.unit.dp
 import live.squidcloud.app.components.PixelMark
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.data.SquidApi
+import live.squidcloud.app.data.AppUpdater
+import live.squidcloud.app.data.ExternalFileStore
+import live.squidcloud.app.data.authFontFamily
+import live.squidcloud.app.data.prefersReducedMotion
+import live.squidcloud.app.data.AppAccess
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.authenticateBiometric
 import live.squidcloud.app.data.isBiometricAvailable
@@ -40,10 +46,12 @@ import live.squidcloud.app.nav.AppViewModel
 import live.squidcloud.app.nav.MainTab
 import live.squidcloud.app.screens.AccountSettingsScreen
 import live.squidcloud.app.screens.AuthScreen
+import live.squidcloud.app.screens.AccessBlockedScreen
 import live.squidcloud.app.screens.DashboardScreen
 import live.squidcloud.app.screens.DeveloperApiScreen
 import live.squidcloud.app.screens.OnboardingScreen
 import live.squidcloud.app.screens.SupportScreen
+import live.squidcloud.app.screens.preview.ExternalPreviewScreen
 import live.squidcloud.app.screens.launchIfActive
 import live.squidcloud.app.theme.SquidColor
 import live.squidcloud.app.theme.SquidTheme
@@ -170,6 +178,12 @@ fun SquidApp(
             onDispose { viewModel.close() }
         }
         LaunchedEffect(Unit) { viewModel.restore() }
+        LaunchedEffect(Unit) {
+            while (true) {
+                runCatching { AppUpdater.latest()?.let { AppUpdater.notifyAvailable(it) } }
+                kotlinx.coroutines.delay(6 * 60 * 60 * 1000L)
+            }
+        }
 
         // Native device registry: the phone appears in Account settings →
         // Devices and can be revoked there. A revoked install signs out on
@@ -265,8 +279,27 @@ fun SquidApp(
             }
         }
 
+        val viewerFont = remember { authFontFamily() }
+        val viewerReduced = remember { prefersReducedMotion() }
+
+        // Network/region gate. The web gets this from edge middleware; the
+        // native clients talk to Supabase directly, so the same KZA decision
+        // runs here before auth or file keys are shown.
+        var access by remember { mutableStateOf(AppAccess()) }
+        var accessTick by remember { mutableIntStateOf(0) }
+        LaunchedEffect(accessTick, state.session?.userId) {
+            access = runCatching { api.checkAppAccess() }.getOrDefault(AppAccess())
+        }
+
         Box(Modifier.fillMaxSize().background(SquidColor.Canvas).safeDrawingPadding()) {
-            when (val gate = state.gate) {
+            if (access.blocked) {
+                AccessBlockedScreen(
+                    access = access,
+                    checking = false,
+                    publicAppUrl = publicAppUrl,
+                    onRetry = { accessTick++ }
+                )
+            } else when (val gate = state.gate) {
                 AppGate.Splash -> Splash()
                 AppGate.Auth -> AuthScreen(
                     api = api,
@@ -350,6 +383,15 @@ fun SquidApp(
                         Splash()
                     }
                 }
+            }
+
+            ExternalFileStore.pending?.let { external ->
+                ExternalPreviewScreen(
+                    info = external,
+                    font = viewerFont,
+                    reduced = viewerReduced,
+                    onClose = { ExternalFileStore.close() }
+                )
             }
         }
     }

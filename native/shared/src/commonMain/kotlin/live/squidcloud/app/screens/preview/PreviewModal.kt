@@ -3,6 +3,8 @@ package live.squidcloud.app.screens.preview
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,6 +31,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -54,20 +57,29 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import live.squidcloud.app.components.LiquidGlassSurface
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.DownloadIcon
 import live.squidcloud.app.components.icons.InfoIcon
+import live.squidcloud.app.components.icons.MaximizeIcon
+import live.squidcloud.app.components.icons.MinimizeIcon
 import live.squidcloud.app.components.icons.Share2Icon
 import live.squidcloud.app.components.icons.XIcon
 import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.FileItem
+import live.squidcloud.app.data.PlatformBackHandler
 import live.squidcloud.app.data.PlatformImage
+import live.squidcloud.app.data.Res54
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.copyToClipboard
+import live.squidcloud.app.data.deleteLocalFile
 import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.data.saveToDownloads
+import live.squidcloud.app.data.VaultSession
+import live.squidcloud.app.data.setImmersiveMode
 import live.squidcloud.app.data.shareText
+import live.squidcloud.app.data.extractOfficeText
 import live.squidcloud.app.screens.SpokeSpinner
 import live.squidcloud.app.screens.V6Color
 import live.squidcloud.app.screens.V6Icon
@@ -75,6 +87,7 @@ import live.squidcloud.app.screens.authText
 import live.squidcloud.app.screens.launchIfActive
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 
@@ -110,12 +123,50 @@ fun PreviewModal(
     val start = initialIndex.coerceIn(0, items.lastIndex)
     val pagerState = rememberPagerState(initialPage = start) { items.size }
     val payloads = remember { mutableStateMapOf<String, PreviewPayload>() }
+    DisposableEffect(Unit) {
+        onDispose {
+            payloads.values.forEach { if (it is PreviewPayload.LocalPath) deleteLocalFile(it.path) }
+            payloads.clear()
+        }
+    }
+    var fullscreen by remember { mutableStateOf(false) }
+    LaunchedEffect(fullscreen) { setImmersiveMode(fullscreen) }
+    DisposableEffect(Unit) { onDispose { setImmersiveMode(false) } }
     var pagerEnabled by remember { mutableStateOf(true) }
     var infoFile by remember { mutableStateOf<FileItem?>(null) }
     var busy by remember { mutableStateOf<String?>(null) }
+    var chromeVisible by remember { mutableStateOf(true) }
+    var chromePulse by remember { mutableIntStateOf(0) }
     val current = items.getOrNull(pagerState.currentPage) ?: items[start]
 
-    LaunchedEffect(pagerState.currentPage) { pagerEnabled = true }
+    LaunchedEffect(pagerState.currentPage) {
+        pagerEnabled = true
+        chromeVisible = true
+        chromePulse++
+    }
+    LaunchedEffect(VaultSession.isUnlocked, current.id) {
+        if (!VaultSession.isUnlocked && Res54.requiresVault(current)) {
+            onToast("Vault locked")
+            onClose()
+        }
+    }
+    LaunchedEffect(chromeVisible, chromePulse, busy, infoFile, pagerState.currentPage) {
+        if (!chromeVisible || busy != null || infoFile != null) return@LaunchedEffect
+        delay(3200)
+        chromeVisible = false
+    }
+
+    PlatformBackHandler(enabled = true) {
+        when {
+            infoFile != null -> infoFile = null
+            fullscreen -> {
+                fullscreen = false
+                chromeVisible = true
+                chromePulse++
+            }
+            else -> onClose()
+        }
+    }
 
     fun download(file: FileItem) {
         if (busy != null) return
@@ -155,7 +206,17 @@ fun PreviewModal(
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Color(0xFF070807))) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color(0xFF070807))
+            .pointerInput(Unit) {
+                detectTapGestures {
+                    chromeVisible = !chromeVisible
+                    chromePulse++
+                }
+            }
+    ) {
         HorizontalPager(
             state = pagerState,
             modifier = Modifier.fillMaxSize(),
@@ -170,25 +231,43 @@ fun PreviewModal(
                 payloads = payloads,
                 font = font,
                 reduced = reduced,
+                fullscreen = fullscreen,
                 onZoomChanged = { zoomed -> pagerEnabled = !zoomed }
             )
         }
 
-        PreviewHeader(
-            current = current,
-            index = pagerState.currentPage,
-            count = items.size,
-            busy = busy,
-            font = font,
-            reduced = reduced,
-            onClose = onClose,
-            onInfo = { infoFile = current },
-            onShare = { share(current) },
-            onDownload = { download(current) }
-        )
+        AnimatedVisibility(
+            visible = chromeVisible,
+            enter = fadeIn(tween(180)) + slideInVertically(tween(240)) { -it / 2 },
+            exit = fadeOut(tween(180)) + slideOutVertically(tween(220)) { -it / 2 }
+        ) {
+            PreviewHeader(
+                current = current,
+                index = pagerState.currentPage,
+                count = items.size,
+                busy = busy,
+                font = font,
+                reduced = reduced,
+                fullscreen = fullscreen,
+                onClose = onClose,
+                onToggleFullscreen = {
+                    fullscreen = !fullscreen
+                    chromeVisible = true
+                    chromePulse++
+                },
+                onInfo = { infoFile = current; chromeVisible = true; chromePulse++ },
+                onShare = { share(current); chromeVisible = true; chromePulse++ },
+                onDownload = { download(current); chromeVisible = true; chromePulse++ }
+            )
+        }
 
         infoFile?.let { file ->
-            PreviewInfoSheet(file = file, font = font, onDismiss = { infoFile = null })
+            PreviewInfoSheet(
+                file = file,
+                font = font,
+                reduced = reduced,
+                onDismiss = { infoFile = null }
+            )
         }
     }
 }
@@ -201,55 +280,73 @@ private fun PreviewHeader(
     busy: String?,
     font: FontFamily,
     reduced: Boolean,
+    fullscreen: Boolean,
     onClose: () -> Unit,
+    onToggleFullscreen: () -> Unit,
     onInfo: () -> Unit,
     onShare: () -> Unit,
     onDownload: () -> Unit
 ) {
-    Row(
-        Modifier
+    LiquidGlassSurface(
+        modifier = Modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color.Black.copy(alpha = 0.82f), Color.Black.copy(alpha = 0.45f), Color.Transparent)
-                )
-            )
             .statusBarsPadding()
-            .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 22.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(28.dp),
+        intensity = 1.05f,
+        reduced = reduced,
+        elevation = 18.dp
     ) {
-        PreviewGlassButton(description = "Close preview", size = 40.dp, onClick = onClose) {
-            V6Icon(XIcon, Color.White, 18.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                current.name,
-                style = authText(font, 14, bold = true),
-                color = Color.White,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                "${index + 1} of $count · ${formatBytes(current.sizeBytes)} · ${previewLabel(previewKind(current))}",
-                style = authText(font, 11),
-                color = Color.White.copy(alpha = 0.62f),
-                maxLines = 1
-            )
-        }
-        Spacer(Modifier.width(8.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PreviewGlassButton(description = "File details", size = 38.dp, onClick = onInfo) {
-                V6Icon(InfoIcon, Color.White, 17.dp)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(start = 8.dp, end = 8.dp, top = 7.dp, bottom = 7.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            PreviewGlassButton(description = "Close preview", size = 38.dp, onClick = onClose) {
+                V6Icon(XIcon, Color.White, 17.dp)
             }
-            PreviewGlassButton(description = "Share link", size = 38.dp, onClick = onShare) {
-                V6Icon(Share2Icon, Color.White, 17.dp)
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    current.name,
+                    style = authText(font, 14, bold = true),
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "${index + 1} of $count · ${formatBytes(current.sizeBytes)} · ${previewLabel(previewKind(current))}",
+                    style = authText(font, 10),
+                    color = Color.White.copy(alpha = 0.60f),
+                    maxLines = 1
+                )
             }
-            PreviewGlassButton(description = "Download", size = 38.dp, onClick = onDownload) {
-                if (busy == "download") {
-                    SpokeSpinner(color = Color.White, reduced = reduced, size = 16.dp)
-                } else {
-                    V6Icon(DownloadIcon, Color.White, 17.dp)
+            Spacer(Modifier.width(6.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                PreviewGlassButton(
+                    description = if (fullscreen) "Exit full screen" else "Full screen",
+                    size = 36.dp,
+                    onClick = onToggleFullscreen
+                ) {
+                    V6Icon(
+                        if (fullscreen) MinimizeIcon else MaximizeIcon,
+                        Color.White,
+                        16.dp
+                    )
+                }
+                PreviewGlassButton(description = "File details", size = 36.dp, onClick = onInfo) {
+                    V6Icon(InfoIcon, Color.White, 16.dp)
+                }
+                PreviewGlassButton(description = "Share link", size = 36.dp, onClick = onShare) {
+                    V6Icon(Share2Icon, Color.White, 16.dp)
+                }
+                PreviewGlassButton(description = "Download", size = 36.dp, onClick = onDownload) {
+                    if (busy == "download") {
+                        SpokeSpinner(color = Color.White, reduced = reduced, size = 15.dp)
+                    } else {
+                        V6Icon(DownloadIcon, Color.White, 16.dp)
+                    }
                 }
             }
         }
@@ -261,20 +358,19 @@ internal fun PreviewGlassButton(
     description: String,
     size: androidx.compose.ui.unit.Dp,
     enabled: Boolean = true,
+    reduced: Boolean = false,
     onClick: () -> Unit,
     content: @Composable () -> Unit
 ) {
-    Box(
-        Modifier
-            .size(size)
-            .clip(RoundedCornerShape(percent = 50))
-            .background(Color.White.copy(alpha = 0.10f))
-            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(percent = 50))
-            .clickable(enabled = enabled) { onClick() },
-        contentAlignment = Alignment.Center
-    ) {
-        content()
-    }
+    live.squidcloud.app.components.LiquidGlassIconButton(
+        description = description,
+        size = size,
+        enabled = enabled,
+        intensity = 0.72f,
+        reduced = reduced,
+        onClick = onClick,
+        content = content
+    )
 }
 
 @Composable
@@ -286,6 +382,7 @@ private fun PreviewPage(
     payloads: MutableMap<String, PreviewPayload>,
     font: FontFamily,
     reduced: Boolean,
+    fullscreen: Boolean,
     onZoomChanged: (Boolean) -> Unit
 ) {
     val kind = previewKind(file)
@@ -303,11 +400,34 @@ private fun PreviewPage(
         progress = 0f
         try {
             when (kind) {
-                PreviewKind.Image, PreviewKind.Text -> {
-                    // A partial image is a broken image, so images download in
-                    // full; text can render from the first three v4 frames.
-                    val maxChunks = if (kind == PreviewKind.Image) null else 3
-                    val bytes = api.previewFile(session, file, maxChunks) { p -> progress = p }
+                PreviewKind.Image -> {
+                    // The dashboard previews the first RES54 frames and falls
+                    // back to the full file only when those cannot decode.
+                    val bytes = try {
+                        api.previewFile(session, file, 3) { p -> progress = p }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        progress = 0f
+                        api.previewFile(session, file, null) { p -> progress = p }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    payloads[file.id] = PreviewPayload.Bytes(bytes)
+                }
+                PreviewKind.Text -> {
+                    val bytes = try {
+                        api.previewFile(session, file, 3) { p -> progress = p }
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        progress = 0f
+                        api.previewFile(session, file, null) { p -> progress = p }
+                    }
+                    currentCoroutineContext().ensureActive()
+                    payloads[file.id] = PreviewPayload.Bytes(bytes)
+                }
+                PreviewKind.Office, PreviewKind.Model3D -> {
+                    val bytes = api.previewFile(session, file, null) { p -> progress = p }
                     currentCoroutineContext().ensureActive()
                     payloads[file.id] = PreviewPayload.Bytes(bytes)
                 }
@@ -351,6 +471,17 @@ private fun PreviewPage(
                 font = font,
                 reduced = reduced
             )
+            payload is PreviewPayload.Bytes && kind == PreviewKind.Office -> OfficeStage(
+                bytes = payload.bytes,
+                file = file,
+                font = font,
+                reduced = reduced
+            )
+            payload is PreviewPayload.Bytes && kind == PreviewKind.Model3D -> ModelStage(
+                bytes = payload.bytes,
+                file = file,
+                font = font
+            )
             payload is PreviewPayload.LocalPath && (kind == PreviewKind.Video || kind == PreviewKind.Audio) ->
                 VideoStage(
                     file = file,
@@ -363,7 +494,8 @@ private fun PreviewPage(
                 path = payload.path,
                 file = file,
                 font = font,
-                reduced = reduced
+                reduced = reduced,
+                fullscreen = fullscreen
             )
             else -> GenericStage(file = file, font = font, reduced = reduced)
         }
@@ -513,7 +645,7 @@ internal fun PreviewPill(label: String, primary: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun GenericStage(file: FileItem, font: FontFamily, reduced: Boolean) {
+internal fun GenericStage(file: FileItem, font: FontFamily, reduced: Boolean) {
     Column(
         Modifier.fillMaxSize().padding(32.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -556,7 +688,7 @@ private fun GenericStage(file: FileItem, font: FontFamily, reduced: Boolean) {
 }
 
 @Composable
-private fun ZoomableImage(
+internal fun ZoomableImage(
     bytes: ByteArray,
     file: FileItem,
     reduced: Boolean,
@@ -641,7 +773,26 @@ private fun ZoomableImage(
 }
 
 @Composable
-private fun TextStage(bytes: ByteArray, file: FileItem, font: FontFamily, reduced: Boolean) {
+internal fun OfficeStage(bytes: ByteArray, file: FileItem, font: FontFamily, reduced: Boolean) {
+    val scope = rememberCoroutineScope()
+    var text by remember(file.id) { mutableStateOf<String?>(null) }
+    var loading by remember(file.id) { mutableStateOf(true) }
+    LaunchedEffect(file.id) {
+        text = extractOfficeText(bytes, file.name)
+        loading = false
+    }
+    when {
+        loading -> PreviewLoading(PreviewKind.Office, 0f, font, reduced)
+        text == null -> TextStage(
+            bytes = "Preview unavailable for this document. Use Download to open it in its native app.".encodeToByteArray(),
+            file = file, font = font, reduced = reduced
+        )
+        else -> TextStage(bytes = text!!.encodeToByteArray(), file = file, font = font, reduced = reduced)
+    }
+}
+
+@Composable
+internal fun TextStage(bytes: ByteArray, file: FileItem, font: FontFamily, reduced: Boolean) {
     var textScale by remember(bytes) { mutableFloatStateOf(1f) }
     val text = remember(bytes) { bytes.decodeToString().take(400_000) }
     Box(Modifier.fillMaxSize()) {
@@ -698,7 +849,12 @@ private fun TextToolButton(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PreviewInfoSheet(file: FileItem, font: FontFamily, onDismiss: () -> Unit) {
+private fun PreviewInfoSheet(
+    file: FileItem,
+    font: FontFamily,
+    reduced: Boolean,
+    onDismiss: () -> Unit
+) {
     Box(
         Modifier
             .fillMaxSize()
@@ -706,34 +862,37 @@ private fun PreviewInfoSheet(file: FileItem, font: FontFamily, onDismiss: () -> 
             .clickable { onDismiss() },
         contentAlignment = Alignment.BottomCenter
     ) {
-        Column(
-            Modifier
+        LiquidGlassSurface(
+            modifier = Modifier
                 .fillMaxWidth()
-                .clickable(enabled = false) {}
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .background(Color(0xFF151614))
-                .border(0.5.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
-                .padding(20.dp)
+                .clickable(enabled = false) {},
+            shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+            base = Color(0xFF0B0E0B),
+            intensity = 1.2f,
+            reduced = reduced,
+            elevation = 28.dp
         ) {
-            Box(
-                Modifier
-                    .align(Alignment.CenterHorizontally)
-                    .width(38.dp)
-                    .height(4.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(Color.White.copy(alpha = 0.22f))
-            )
-            Spacer(Modifier.height(18.dp))
-            Text("File details", style = authText(font, 17, bold = true), color = Color.White)
-            Spacer(Modifier.height(14.dp))
-            InfoRow("Name", file.name, font)
-            InfoRow("Type", file.type.ifBlank { previewLabel(previewKind(file)) }, font)
-            InfoRow("Size", formatBytes(file.sizeBytes), font)
-            InfoRow("Created", file.createdAt.ifBlank { "—" }, font)
-            InfoRow("Encryption", if (file.encrypted) "Client-side encrypted" else "Not encrypted", font)
-            InfoRow("Sharing", if (file.shared) "Link shared" else "Private", font)
-            InfoRow("File ID", file.id, font, mono = true)
-            Spacer(Modifier.height(8.dp))
+            Column(Modifier.fillMaxWidth().padding(20.dp)) {
+                Box(
+                    Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .width(38.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color.White.copy(alpha = 0.22f))
+                )
+                Spacer(Modifier.height(18.dp))
+                Text("File details", style = authText(font, 17, bold = true), color = Color.White)
+                Spacer(Modifier.height(14.dp))
+                InfoRow("Name", file.name, font)
+                InfoRow("Type", file.type.ifBlank { previewLabel(previewKind(file)) }, font)
+                InfoRow("Size", formatBytes(file.sizeBytes), font)
+                InfoRow("Created", file.createdAt.ifBlank { "—" }, font)
+                InfoRow("Encryption", if (file.encrypted) "Client-side encrypted" else "Not encrypted", font)
+                InfoRow("Sharing", if (file.shared) "Link shared" else "Private", font)
+                InfoRow("File ID", file.id, font, mono = true)
+                Spacer(Modifier.height(8.dp))
+            }
         }
     }
 }

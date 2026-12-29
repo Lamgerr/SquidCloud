@@ -565,3 +565,7 @@ does), and do not chase this by editing the Tailwind config.
 - `PlatformImage` lives in `data/Platform.kt`, not `components/`.
 - `components/TotpChallenge.kt` is shared by Auth; keep its parameter list stable.
 - Account settings passkey registration is native-first; the browser link is an explicit fallback row, never automatic.
+- `ANDROID_APP_CERT_SHA256_FINGERPRINTS` now carries the release (`39bd…`) and debug (`c254…`) certs. Add a new fingerprint before shipping a differently signed build, or passkey assertions fail origin validation.
+- Viewer chrome uses `components/LiquidGlass.kt` (`LiquidGlassSurface` / `LiquidGlassIconButton`): translucent body, drifting caustics, moving specular streak and rim. It is Compose-only so it works identically on Android and iOS; do not replace it with a flat `Color.White.copy(alpha=…)` panel.
+- `PreviewModal` fullscreen uses `setImmersiveMode` (Android `WindowInsetsControllerCompat`, iOS no-op) and `PlatformBackHandler`. Android back dismisses details, then fullscreen, then the preview.
+- Back handling lives in `Platform.kt` (`PlatformBackHandler`); settings, developer API and preview all consume it.

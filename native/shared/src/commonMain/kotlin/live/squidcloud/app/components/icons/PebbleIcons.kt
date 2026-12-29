@@ -77,7 +77,7 @@ fun pebbleDrawableForName(name: String): DrawableResource {
 }
 
 @Composable
-fun PebbleFileIcon(name: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = null) {
+fun PebbleFileIcon(name: String, size: Dp, modifier: Modifier = Modifier, tint: Color? = PebbleIconStyle.fileTint) {
     Image(
         painter = painterResource(pebbleDrawableForName(name)),
         contentDescription = null,
@@ -87,7 +87,7 @@ fun PebbleFileIcon(name: String, size: Dp, modifier: Modifier = Modifier, tint: 
 }
 
 @Composable
-fun PebbleFolderGlyph(size: Dp, modifier: Modifier = Modifier, color: String = "green") {
+fun PebbleFolderGlyph(size: Dp, modifier: Modifier = Modifier, color: String = PebbleIconStyle.folderColor) {
     val res = when (color) {
         "blue" -> Res.drawable.pebble_folder_blue
         "orange" -> Res.drawable.pebble_folder_orange

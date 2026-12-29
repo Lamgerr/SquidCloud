@@ -59,6 +59,7 @@ import live.squidcloud.app.data.AuthSession
 import live.squidcloud.app.data.EndpointHealth
 import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.authFontFamily
+import live.squidcloud.app.data.PlatformBackHandler
 import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.prefersReducedMotion
 
@@ -173,6 +174,10 @@ fun DeveloperApiScreen(
             launch { openAlpha.animateTo(0f, tween(if (reduced) 1 else 700, easing = CssEase)) }
             if (!opened) page = DevPage.Home
         }
+    }
+
+    PlatformBackHandler(enabled = true) {
+        if (opened) closePage() else onBack()
     }
 
     fun copy(value: String, message: String) {
@@ -306,165 +311,118 @@ fun DeveloperApiScreen(
                     V6RoundButton(onClick = onBack, reduced = reduced, description = "Back", size = 44.dp) {
                         V6Icon(ChevronLeftIcon, V6Color.Ink, 20.dp)
                     }
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Row(
-                            Modifier
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(V6Color.Sage.copy(alpha = 0.12f))
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(Modifier.size(6.dp).clip(RoundedCornerShape(50)).background(V6Color.Sage))
-                            Spacer(Modifier.width(6.dp))
-                            Text(
-                                if (health.any { !it.online } && health.isNotEmpty()) "DEGRADED" else "LIVE",
-                                style = authText(font, 10, bold = true).copy(letterSpacing = 1.2.sp),
-                                color = V6Color.Sage
-                            )
+                    Box(
+                        Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(percent = 50))
+                            .background(V6Color.Ink)
+                            .clickable { onOpenAccount() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val initial = remember(session.email, session.fullName) {
+                            (session.fullName.ifBlank { null } ?: session.email)
+                                .firstOrNull()?.uppercase() ?: "A"
                         }
-                        Spacer(Modifier.width(10.dp))
-                        Box(
-                            Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(percent = 50))
-                                .background(V6Color.Ink)
-                                .clickable { onOpenAccount() },
-                            contentAlignment = Alignment.Center
-                        ) {
-                            val initial = remember(session.email, session.fullName) {
-                                (session.fullName.ifBlank { null } ?: session.email)
-                                    .firstOrNull()?.uppercase() ?: "A"
-                            }
-                            Text(initial, style = authText(font, 18, bold = true), color = Color.Black)
-                        }
+                        Text(initial, style = authText(font, 18, bold = true), color = Color.Black)
                     }
                 }
                 Text(
-                    "DEVELOPER PLATFORM",
-                    style = authText(font, 10, bold = true).copy(letterSpacing = 2.0.sp),
-                    color = V6Color.Mute,
+                    "Developer API",
+                    style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
+                    color = V6Color.Ink,
                     modifier = Modifier.padding(top = 26.dp)
                 )
                 Text(
-                    "Ship on SquidCloud",
-                    style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
-                    color = V6Color.Ink,
-                    modifier = Modifier.padding(top = 6.dp)
-                )
-                Text(
-                    "Encrypted storage, API keys and live usage in one place.",
-                    style = authText(font, 14),
+                    "Keys and endpoints for your scripts.",
+                    style = authText(font, 15),
                     color = V6Color.Mute,
-                    modifier = Modifier.padding(top = 7.dp)
-                )
-
-                DevHeroCard(
-                    baseUrl = baseUrl,
-                    requests = if (usageLoading) "…" else formatCount(usage.requestsMonth),
-                    keys = if (keysLoading) "…" else keys.size.toString(),
-                    credits = if (usageLoading) "…" else (usage.creditsRemaining?.let { formatCount(it) } ?: "∞"),
-                    font = font,
-                    reduced = reduced,
-                    onCopy = { copy(baseUrl, "Base URL copied") }
+                    modifier = Modifier.padding(top = 8.dp)
                 )
 
                 Row(
-                    Modifier.fillMaxWidth().padding(top = 16.dp),
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 18.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color.Black)
+                        .clickable { copy(baseUrl, "Base URL copied") }
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    V6Icon(LockKeyholeIcon, V6Color.Sage, 16.dp)
+                    Spacer(Modifier.width(10.dp))
                     Text(
-                        "TODAY",
-                        style = authText(font, 10, bold = true).copy(letterSpacing = 1.8.sp),
-                        color = V6Color.Mute
+                        baseUrl,
+                        style = authText(font, 12).copy(fontFamily = FontFamily.Monospace),
+                        color = V6Color.Ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        if (usageLoading) "…" else "${formatCount(usage.requestsToday)} requests",
-                        style = authText(font, 12, bold = true).copy(fontFamily = FontFamily.Monospace),
-                        color = V6Color.Ink
+                    V6Icon(CopyIcon, V6Color.Sage, 14.dp)
+                }
+
+                Row(
+                    Modifier.fillMaxWidth().padding(top = 14.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    DevTile(
+                        label = "Requests",
+                        value = if (usageLoading) "…" else formatCount(usage.requestsMonth),
+                        sub = "This month",
+                        icon = ActivityIcon,
+                        sage = true,
+                        font = font,
+                        modifier = Modifier.weight(1f)
+                    )
+                    DevTile(
+                        label = "API keys",
+                        value = if (keysLoading) "…" else "${keys.size} keys",
+                        sub = if (keys.isEmpty()) "None yet" else "Tap to manage",
+                        icon = KeyRoundIcon,
+                        sage = false,
+                        font = font,
+                        modifier = Modifier.weight(1f),
+                        onClick = { openPage(DevPage.Keys) }
                     )
                 }
 
-                // 7-day requests chart (api_request_logs).
                 Column(
                     Modifier
                         .fillMaxWidth()
-                        .padding(top = 12.dp)
-                        .clip(RoundedCornerShape(24.dp))
+                        .padding(top = 14.dp)
+                        .clip(RoundedCornerShape(26.dp))
                         .background(V6Color.Row)
                         .padding(18.dp)
                 ) {
-                    Row(
-                        Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.Bottom
-                    ) {
-                        Column {
-                            Text("Traffic", style = authText(font, 14, bold = true), color = V6Color.Ink)
-                            Text("Last 7 days", style = authText(font, 11), color = V6Color.Mute)
-                        }
-                        Text(
-                            formatCount(usage.last7Days.sum()),
-                            style = authText(font, 24, bold = true).copy(fontFamily = FontFamily.Monospace),
-                            color = V6Color.Sage
-                        )
-                    }
+                    Text("Requests · last 7 days", style = authText(font, 12), color = V6Color.Mute)
                     val max = (usage.last7Days.maxOrNull() ?: 0).coerceAtLeast(1)
                     Row(
-                        Modifier.fillMaxWidth().height(104.dp).padding(top = 16.dp),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        Modifier.fillMaxWidth().height(96.dp).padding(top = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
                         usage.last7Days.forEach { value ->
                             val pct = (value * 100 / max).coerceIn(6, 100)
                             Box(
-                                Modifier.weight(1f).height(88.dp),
-                                contentAlignment = Alignment.BottomCenter
-                            ) {
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height(88.dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(Color.White.copy(alpha = 0.04f))
-                                )
-                                Box(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .height((88 * pct / 100).dp)
-                                        .clip(RoundedCornerShape(7.dp))
-                                        .background(if (pct >= 100) V6Color.Sage else V6Color.Sage.copy(alpha = 0.7f))
-                                )
-                            }
+                                Modifier
+                                    .weight(1f)
+                                    .height((88 * pct / 100).dp)
+                                    .clip(RoundedCornerShape(topStart = 8.dp, topEnd = 8.dp))
+                                    .background(V6Color.Sage)
+                            )
                         }
                     }
                     Row(
                         Modifier.fillMaxWidth().padding(top = 10.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun").forEach { day ->
+                        listOf("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Today").forEach { day ->
                             Text(day, style = authText(font, 10), color = V6Color.Mute)
                         }
                     }
                 }
-                if (!keysLoading && keys.isNotEmpty()) {
-                    V6SectionLabel("Recent keys", font)
-                    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        keys.take(3).forEach { key ->
-                            V6Row(
-                                icon = KeyRoundIcon,
-                                title = key.name,
-                                sub = listOfNotNull(
-                                    key.keyPrefix.ifBlank { "sqc_live_" } + "••••••••",
-                                    key.lastUsedAt?.take(10)?.let { "used $it" } ?: "never used"
-                                ).joinToString(" · "),
-                                font = font,
-                                reduced = reduced,
-                                onClick = { openPage(DevPage.Keys) }
-                            )
-                        }
-                    }
-                }
+
                 V6SectionLabel("Manage", font)
                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     V6Row(
@@ -754,6 +712,53 @@ fun DeveloperApiScreen(
 
         V6SheetHost(controller = sheet, maxHeight = rootMaxHeight, font = font, reduced = reduced)
         V6ToastHost(state = toast, reduced = reduced, font = font)
+    }
+}
+
+@Composable
+private fun DevTile(
+    label: String,
+    value: String,
+    sub: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    sage: Boolean,
+    font: FontFamily,
+    modifier: Modifier = Modifier,
+    onClick: (() -> Unit)? = null
+) {
+    val bg = if (sage) V6Color.Sage else V6Color.Row
+    val ink = if (sage) V6Color.CtaInk else V6Color.Ink
+    val muted = if (sage) V6Color.CtaInk.copy(alpha = 0.62f) else V6Color.Mute
+    Column(
+        modifier
+            .height(148.dp)
+            .clip(RoundedCornerShape(26.dp))
+            .background(bg)
+            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
+            .padding(16.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+            Box(
+                Modifier
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(if (sage) Color(0xFF0C0D0C) else Color.White),
+                contentAlignment = Alignment.Center
+            ) {
+                V6Icon(icon, if (sage) V6Color.Sage else V6Color.Ink, 17.dp)
+            }
+        }
+        Column {
+            Text(label, style = authText(font, 12), color = muted)
+            Text(
+                value,
+                style = authText(font, 26, bold = true).copy(lineHeight = 30.sp),
+                color = ink,
+                maxLines = 1
+            )
+            Text(sub, style = authText(font, 11), color = muted, maxLines = 1)
+        }
     }
 }
 

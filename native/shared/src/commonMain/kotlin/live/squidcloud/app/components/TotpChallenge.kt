@@ -2,7 +2,11 @@ package live.squidcloud.app.components
 
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.keyframes
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -146,6 +150,32 @@ fun TotpChallenge(
 
     var focused by remember { mutableStateOf(false) }
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(68.dp), contentAlignment = Alignment.Center) {
+            Canvas(Modifier.fillMaxSize()) {
+                val stroke = 2.5.dp.toPx()
+                val inset = stroke / 2f
+                drawArc(
+                    color = Color(0xFF2A2C2A),
+                    startAngle = -90f,
+                    sweepAngle = 360f,
+                    useCenter = false,
+                    style = Stroke(stroke),
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - stroke, size.height - stroke)
+                )
+                drawArc(
+                    color = if (secondsLeft < 6) AuthColor.Coral else AuthColor.Sage,
+                    startAngle = -90f,
+                    sweepAngle = 360f * windowProgress,
+                    useCenter = false,
+                    style = Stroke(stroke, cap = StrokeCap.Round),
+                    topLeft = Offset(inset, inset),
+                    size = Size(size.width - stroke, size.height - stroke)
+                )
+            }
+            V6Icon(ShieldCheckIcon, if (secondsLeft < 6) AuthColor.Coral else AuthColor.Sage, 30.dp)
+        }
+        Spacer(Modifier.height(20.dp))
         Text(
             "Two-factor\nauthentication",
             style = authText(font, 34, bold = true).copy(lineHeight = 39.sp),
@@ -192,8 +222,29 @@ fun TotpChallenge(
                             .fillMaxHeight()
                             .clip(RoundedCornerShape(21.dp))
                             .background(AuthColor.Sage.copy(alpha = 0.11f))
-                            .border(1.5.dp, AuthColor.Sage, RoundedCornerShape(21.dp))
-                    )
+                            .border(1.5.dp, AuthColor.Sage, RoundedCornerShape(21.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (code.length < 6) {
+                            val blink = rememberInfiniteTransition(label = "otp-caret")
+                            val caret by blink.animateFloat(
+                                initialValue = 1f,
+                                targetValue = 0f,
+                                animationSpec = infiniteRepeatable(
+                                    animation = tween(560, easing = VarE),
+                                    repeatMode = RepeatMode.Reverse
+                                ),
+                                label = "otp-caret-alpha"
+                            )
+                            Box(
+                                Modifier
+                                    .width(2.dp)
+                                    .height(28.dp)
+                                    .clip(RoundedCornerShape(2.dp))
+                                    .background(AuthColor.Sage.copy(alpha = caret))
+                            )
+                        }
+                    }
                 }
                 Canvas(Modifier.fillMaxSize()) {
                     val top = 20.dp.toPx()
@@ -240,7 +291,6 @@ fun TotpChallenge(
                 )
             }
         }
-
         Spacer(Modifier.height(12.dp))
         Row(
             Modifier.fillMaxWidth().heightIn(min = 40.dp),
@@ -305,7 +355,7 @@ fun TotpChallenge(
         }
 
         if (factors.size > 1) {
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(20.dp))
             Row(
                 Modifier
                     .fillMaxWidth()

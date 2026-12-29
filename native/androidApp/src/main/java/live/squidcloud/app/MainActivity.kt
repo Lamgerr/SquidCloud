@@ -4,6 +4,7 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -14,6 +15,8 @@ import androidx.compose.runtime.setValue
 import live.squidcloud.app.AuthDeepLink
 import live.squidcloud.app.parseSquidDeepLink
 import live.squidcloud.app.data.AndroidHost
+import live.squidcloud.app.data.AppVersion
+import live.squidcloud.app.data.ExternalFileStore
 import live.squidcloud.app.data.FakeSquidApi
 import live.squidcloud.app.data.SquidConfig
 import live.squidcloud.app.data.SupabaseHttpApi
@@ -38,6 +41,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        // Vault app: keep decrypted previews, TOTP seeds and API secrets out of
+        // screenshots, screen recordings and the recents thumbnail.
+        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        if (Build.VERSION.SDK_INT >= 33) {
+            setRecentsScreenshotEnabled(false)
+        }
         AndroidHost.context = applicationContext
         AndroidHost.activity = this
         AndroidHost.photoLauncher = registerForActivityResult(
@@ -51,6 +60,8 @@ class MainActivity : ComponentActivity() {
         ) { result -> AndroidHost.deliverMediaPermission(result) }
         handleIntent(intent)
 
+        AppVersion.name = BuildConfig.VERSION_NAME
+        AppVersion.code = BuildConfig.VERSION_CODE
         val config = SquidConfig(BuildConfig.SQUID_SUPABASE_URL, BuildConfig.SQUID_SUPABASE_ANON_KEY)
         val api = if (config.isConfigured) SupabaseHttpApi(config) else FakeSquidApi()
 
@@ -80,6 +91,17 @@ class MainActivity : ComponentActivity() {
     @Suppress("DEPRECATION")
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
+
+        // External viewer: another app asked SquidCloud to display a local
+        // file. The content URI remains readable for the lifetime of this
+        // activity; the shared viewer reads it directly.
+        if (intent.action == Intent.ACTION_VIEW) {
+            val data = intent.data
+            if (data != null && (data.scheme == "content" || data.scheme == "file")) {
+                ExternalFileStore.open(AndroidHost.describeUri(data))
+                return
+            }
+        }
 
         // Share targets: files shared into SquidCloud from other apps.
         when (intent.action) {

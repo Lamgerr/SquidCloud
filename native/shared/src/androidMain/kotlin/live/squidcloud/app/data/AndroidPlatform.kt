@@ -9,6 +9,8 @@ import kotlinx.coroutines.withContext
 import java.net.HttpURLConnection
 import java.net.URL
 import androidx.compose.foundation.Image
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.size
 import androidx.browser.customtabs.CustomTabsIntent
 import androidx.credentials.CreatePublicKeyCredentialRequest
@@ -124,6 +126,22 @@ actual fun writeCacheFile(name: String, bytes: ByteArray): String {
     val path = cacheFilePath(name)
     java.io.File(path).writeBytes(bytes)
     return path
+}
+
+actual class CacheFileWriter actual constructor(name: String) {
+    private val file = java.io.File(cacheFilePath(name))
+    private val stream = java.io.FileOutputStream(file)
+
+    actual val path: String get() = file.absolutePath
+
+    actual fun write(bytes: ByteArray) {
+        stream.write(bytes)
+    }
+
+    actual fun close() {
+        runCatching { stream.fd.sync() }
+        stream.close()
+    }
 }
 
 actual fun nowEpochSec(): Long = System.currentTimeMillis() / 1000
@@ -353,6 +371,58 @@ actual suspend fun sha256Uri(uri: String): String? = withContext(Dispatchers.IO)
             }
         } ?: return@runCatching null
         digest.digest().joinToString("") { (it.toInt() and 0xFF).toString(16).padStart(2, '0') }
+    }.getOrNull()
+}
+
+actual suspend fun extractOfficeText(bytes: ByteArray, name: String): String? = withContext(Dispatchers.IO) {
+    runCatching {
+        val ext = name.substringAfterLast('.', "").lowercase()
+        val wanted = when (ext) {
+            "docx" -> listOf("word/document.xml")
+            "xlsx" -> listOf("xl/sharedStrings.xml", "xl/worksheets/sheet1.xml")
+            "pptx" -> emptyList()
+            "odt", "ods", "odp" -> listOf("content.xml")
+            else -> emptyList()
+        }
+        if (ext == "rtf") {
+            return@runCatching bytes.decodeToString().replace(Regex("\\\\[a-zA-Z]+-?\\d* ?"), " ")
+                .replace(Regex("[{}]"), "").trim().ifBlank { null }
+        }
+        val out = StringBuilder()
+        java.util.zip.ZipInputStream(java.io.ByteArrayInputStream(bytes)).use { zip ->
+            var entry = zip.nextEntry
+            while (entry != null) {
+                val entryName = entry.name
+                val take = wanted.isEmpty() && entryName.startsWith("ppt/slides/slide") && entryName.endsWith(".xml") ||
+                    wanted.any { entryName == it }
+                if (take) {
+                    val xml = zip.readBytes().decodeToString()
+                    val values = Regex("<(?:w:t|a:t|text:p|text:span)[^>]*>(.*?)</(?:w:t|a:t|text:p|text:span)>", RegexOption.DOT_MATCHES_ALL)
+                        .findAll(xml).map { it.groupValues[1] }
+                        .map { it.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").trim() }
+                        .filter { it.isNotEmpty() }.toList()
+                    if (values.isNotEmpty()) {
+                        if (out.isNotEmpty()) out.append("\n\n")
+                        out.append(values.joinToString("  "))
+                    }
+                }
+                zip.closeEntry()
+                entry = zip.nextEntry
+            }
+        }
+        out.toString().trim().ifBlank { null }
+    }.getOrNull()
+}
+
+actual suspend fun copyUriToCache(uri: String, name: String): String? = withContext(Dispatchers.IO) {
+    val ctx = AndroidHost.context ?: return@withContext null
+    runCatching {
+        val safe = name.replace(Regex("[^A-Za-z0-9._-]"), "_").take(72).ifBlank { "external" }
+        val file = java.io.File(ctx.cacheDir, "sq_external_${nowEpochMs()}_$safe")
+        ctx.contentResolver.openInputStream(android.net.Uri.parse(uri))?.use { input ->
+            file.outputStream().use { output -> input.copyTo(output) }
+        } ?: return@runCatching null
+        file.absolutePath
     }.getOrNull()
 }
 
@@ -766,6 +836,28 @@ actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptRe
         CredentialPromptResult.Error(e.message ?: e.type)
     } catch (e: Exception) {
         CredentialPromptResult.Error(e.message ?: "Passkey sign-in failed.")
+    }
+}
+
+@Composable
+actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
+    androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+}
+
+actual fun setImmersiveMode(enabled: Boolean) {
+    val activity = AndroidHost.activity ?: return
+    activity.runOnUiThread {
+        val window = activity.window
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        // The activity is already edge-to-edge; only the bars' visibility
+        // changes, so the Compose inset tree stays stable.
+        if (enabled) {
+            controller.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
     }
 }
 
