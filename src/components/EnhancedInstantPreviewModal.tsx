@@ -153,13 +153,14 @@ interface EnhancedInstantPreviewModalProps {
   onDownload?: () => void; onShare?: () => void; onNext?: () => void;
   onPrevious?: () => void; hasNext?: boolean; hasPrevious?: boolean;
   currentIndex?: number; totalFiles?: number; shareId?: string;
+  shareCredentials?: { password?: string; country?: string; deviceFingerprint?: string };
   onOpenEpubReader?: (file: any) => void; onShareChange?: () => void;
   siblingFiles?: any[]; onNavigateToFile?: (file: any) => void;
 }
 
 const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = ({
   file, isOpen, onClose, onDownload, onShare, onNext, onPrevious,
-  hasNext = false, hasPrevious = false, shareId, onShareChange,
+  hasNext = false, hasPrevious = false, shareId, shareCredentials, onShareChange,
 }) => {
   const reduce = !!useReducedMotion();
   const isMobile = useIsMobile();
@@ -283,7 +284,7 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
           const { downloadV4Preview } = await import('@/lib/res54');
           const { data: { user } } = await supabase.auth.getUser();
           if (!user) throw new Error('Sign in to preview this file');
-          const preview = await downloadV4Preview(file.id, user.id, 3, { fileRecord: file, shareId });
+          const preview = await downloadV4Preview(file.id, user.id, 3, { fileRecord: file, shareId, shareCredentials });
           v4PreviewRef.current = true;
           setBlobUrl(null);
           setDecodedBlob(preview.blob);
@@ -294,10 +295,10 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
         const quick = kind === 'text' || kind === 'markdown' || kind === 'image';
         let blob: Blob;
         if (quick) {
-          const p = await downloadFilePreview(file.id, 3, { shareId });
+          const p = await downloadFilePreview(file.id, 3, { shareId, shareCredentials });
           blob = p.blob;
           if (p.isPartial) {
-            smartDownload(file.id, { reason: 'preview', fileName: file.name, shareId })
+            smartDownload(file.id, { reason: 'preview', fileName: file.name, shareId, shareCredentials })
               .then(async full => {
                 if (loadGen.current !== gen) return;
                 const m = await getVaultFileMeta(file.id);
@@ -319,7 +320,7 @@ const EnhancedInstantPreviewModal: React.FC<EnhancedInstantPreviewModalProps> = 
               }).catch(() => {});
           }
         } else {
-          blob = await smartDownload(file.id, { reason: 'preview', fileName: file.name, shareId });
+          blob = await smartDownload(file.id, { reason: 'preview', fileName: file.name, shareId, shareCredentials });
         }
         if (loadGen.current !== gen) return;
 

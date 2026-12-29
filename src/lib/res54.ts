@@ -1013,7 +1013,12 @@ function ensureBucketCorsOnce(): Promise<void> {
   return corsFixPromise;
 }
 
-export const downloadChunk = async (chunk: ChunkMetadata, _attempt = 0, shareId?: string): Promise<any> => {
+export const downloadChunk = async (
+  chunk: ChunkMetadata,
+  _attempt = 0,
+  shareId?: string,
+  shareCredentials?: Res54DownloadOptions['shareCredentials'],
+): Promise<any> => {
   if (!chunk.path) throw new Error(`Chunk ${chunk.index} has no storage location`);
   // Older indexes omitted the repo for B2 objects; B2 is the default cluster.
   const repo = chunk.repo || (chunk.providerId ? chunk.repo : 'b2');
@@ -1034,10 +1039,10 @@ export const downloadChunk = async (chunk: ChunkMetadata, _attempt = 0, shareId?
       }
       // Legacy GitHub repo path
       else if (chunk.repo && chunk.repo !== 'b2' && chunk.repo !== 'supabase') {
-        const { data, error } = await supabase.functions.invoke('squidcloud-cluster', {
+        const { data, error } = await supabase.functions.invoke(shareId ? 'share-chunk' : 'squidcloud-cluster', {
           body: {
             action: 'download', path: chunk.path, repo: repo!,
-            ...(shareId ? { shareId } : { userId: session?.user?.id }),
+            ...(shareId ? { shareId, ...shareCredentials } : { userId: session?.user?.id }),
             nodeId: chunk.accountId ? (chunk.accountId - 1) : undefined
           }
         });
@@ -1060,12 +1065,12 @@ export const downloadChunk = async (chunk: ChunkMetadata, _attempt = 0, shareId?
       }
       // B2 via squidcloud-cluster
       else {
-        const { data, error } = await supabase.functions.invoke('squidcloud-cluster', {
+        const { data, error } = await supabase.functions.invoke(shareId ? 'share-chunk' : 'squidcloud-cluster', {
           body: {
             action: 'download', path: chunk.path, repo: repo!,
             clusterId: chunk.clusterId,
             bucket: chunk.bucket,
-            ...(shareId ? { shareId } : { userId: session?.user?.id }),
+            ...(shareId ? { shareId, ...shareCredentials } : { userId: session?.user?.id }),
           }
         });
         if (error) throw new Error(`Download error: ${error.message}`);
@@ -1190,7 +1195,7 @@ export const downloadFileWithRes54 = async (
     const downloadedChunks = await processChunksInParallel(
       metadata.chunks,
       async (chunk, index, attempt) => {
-        const result = await downloadChunk(chunk, attempt, options.shareId);
+        const result = await downloadChunk(chunk, attempt, options.shareId, options.shareCredentials);
         progressCallback?.(20 + (index / metadata.chunks.length) * 40, 'downloading', { current: index + 1, total: metadata.chunks.length });
         return result;
       },
@@ -1395,7 +1400,7 @@ export interface FilePreviewResult {
   isPartial: boolean;
 }
 
-export const downloadFilePreview = async (fileId: string, maxChunks: number = 3, options?: { fileRecord?: Record<string, any>; shareId?: string }): Promise<FilePreviewResult> => {
+export const downloadFilePreview = async (fileId: string, maxChunks: number = 3, options?: { fileRecord?: Record<string, any>; shareId?: string; shareCredentials?: Res54DownloadOptions['shareCredentials'] }): Promise<FilePreviewResult> => {
   assertFileId(fileId);
   // ZK files are decrypted at the caller (preview modal / api.smartDownload)
   // through zk-mode; this function returns the stored bytes as-is.
@@ -1434,7 +1439,7 @@ export const downloadFilePreview = async (fileId: string, maxChunks: number = 3,
   const isPartial = metadata.chunks.length > maxChunks;
   const targetChunks = isPartial ? metadata.chunks.slice(0, maxChunks) : metadata.chunks;
 
-  const downloaded = await processChunksInParallel(targetChunks, async (chunk, index, attempt) => await downloadChunk(chunk, attempt, options?.shareId), 6);
+  const downloaded = await processChunksInParallel(targetChunks, async (chunk, index, attempt) => await downloadChunk(chunk, attempt, options?.shareId, options?.shareCredentials), 6);
   const sortedChunks = downloaded.sort((a: any, b: any) => a.index - b.index).map((c: any) => c.data);
 
   if (!metadata.encryptionKey) throw new Error('No encryption key available for preview');
@@ -1460,7 +1465,7 @@ export const downloadV4Preview = async (
   fileId: string,
   userId: string,
   maxChunks = 3,
-  options?: { fileRecord?: Record<string, any>; shareId?: string },
+  options?: { fileRecord?: Record<string, any>; shareId?: string; shareCredentials?: Res54DownloadOptions['shareCredentials'] },
 ): Promise<{ blob: Blob; totalChunks: number; downloadedChunks: number; isPartial: boolean }> => {
   assertFileId(fileId);
   const file = options?.fileRecord || (() => supabase.from('files').select('*').eq('id', fileId).single()
@@ -1483,7 +1488,7 @@ export const downloadV4Preview = async (
   for (let i = 0; i < budget; i++) {
     const c = metadata.chunks[i];
     // downloadChunk resolves to { index, data } with `data` base64-encoded.
-    fetched.push(await downloadChunk(c, 0, options?.shareId));
+    fetched.push(await downloadChunk(c, 0, options?.shareId, options?.shareCredentials));
     const bytes = fetched.map(x => base64ToArrayBuffer(x.data));
     const total = bytes.reduce((n, b) => n + b.byteLength, 0);
     const joined = new Uint8Array(total);

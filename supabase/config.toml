@@ -179,6 +179,9 @@ verify_jwt = false
 
 [functions.squidcloud-cluster]
 
+[functions.share-chunk]
+verify_jwt = false
+
 [functions.s3-usage-tracker]
 
 [functions.subscription-manager]

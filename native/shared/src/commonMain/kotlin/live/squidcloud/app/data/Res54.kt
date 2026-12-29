@@ -266,7 +266,7 @@ internal object Res54 {
             tags = item.tags
         )
         val meta = parse(file)
-        if (meta == null) return downloadSharedRaw(config, item, shareId, onProgress)
+        if (meta == null) return downloadSharedRaw(config, item, shareId, password, country, onProgress)
         if (meta.v4 != null) {
             val marker = item.encryptionKey
             val explicit = if (marker.startsWith("v4k:")) base64UrlDecode(marker.removePrefix("v4k:")) else null
@@ -308,6 +308,8 @@ internal object Res54 {
         config: SquidConfig,
         item: PublicShareDownload,
         shareId: String,
+        password: String?,
+        country: String?,
         onProgress: (Float) -> Unit
     ): ByteArray {
         if (item.storagePath.isBlank()) throw SquidApiException("This share has no storage location.")
@@ -319,10 +321,12 @@ internal object Res54 {
             put("path", item.storagePath)
             put("repo", "b2")
             put("shareId", shareId)
+            password?.takeIf { it.isNotBlank() }?.let { put("password", it) }
+            country?.takeIf { it.isNotBlank() }?.let { put("country", it) }
         }.toString()
         val res = HttpTransport.execute(
             HttpRequest(
-                "POST", "${config.supabaseUrl}/functions/v1/squidcloud-cluster",
+                "POST", "${config.supabaseUrl}/functions/v1/share-chunk",
                 anonHeaders(config), body
             )
         )
@@ -378,7 +382,7 @@ internal object Res54 {
         }.toString()
         val res = HttpTransport.execute(
             HttpRequest(
-                "POST", "${config.supabaseUrl}/functions/v1/squidcloud-cluster",
+                "POST", "${config.supabaseUrl}/functions/v1/share-chunk",
                 anonHeaders(config), body
             )
         )

@@ -727,6 +727,11 @@ const SharePage: React.FC = () => {
             onClose={() => setPreviewOpen(false)}
             onDownload={() => handleDownload()}
             shareId={actualShareId}
+            shareCredentials={{
+              password: sharePasswordRef.current,
+              country: userCountry || undefined,
+              deviceFingerprint: deviceFp,
+            }}
             onOpenEpubReader={() => { setPreviewOpen(false); setReadingEpubFile(fileData); }}
           />
         )}
@@ -777,6 +782,11 @@ const SharePage: React.FC = () => {
           onClose={() => setPreviewOpen(false)}
           onDownload={() => handleDownload()}
           shareId={actualShareId}
+          shareCredentials={{
+            password: sharePasswordRef.current,
+            country: userCountry || undefined,
+            deviceFingerprint: deviceFp,
+          }}
           onOpenEpubReader={() => { setPreviewOpen(false); setReadingEpubFile(fileData); }}
         />
       )}
