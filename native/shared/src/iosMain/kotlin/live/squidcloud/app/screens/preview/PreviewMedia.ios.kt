@@ -17,8 +17,14 @@ import androidx.compose.ui.unit.dp
  */
 
 @Composable
-actual fun PlatformVideo(path: String, state: VideoPlaybackState, modifier: Modifier) {
-    LaunchedEffect(path) {
+actual fun PlatformVideo(
+    path: String,
+    stream: live.squidcloud.app.data.MediaStream?,
+    mimeType: String?,
+    state: VideoPlaybackState,
+    modifier: Modifier
+) {
+    LaunchedEffect(path, stream) {
         state.error = "Video playback on iOS is not wired up in this build."
     }
     Box(modifier.fillMaxSize().background(Color.Black))

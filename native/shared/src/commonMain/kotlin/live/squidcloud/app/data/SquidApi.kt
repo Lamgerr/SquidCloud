@@ -221,6 +221,13 @@ interface SquidApi {
         onProgress: (Float) -> Unit = {}
     ): String
 
+    /**
+     * Opens a seekable decrypted stream for video/audio. Only the chunks the
+     * player asks for are fetched, so playback starts before the full file is
+     * downloaded.
+     */
+    suspend fun openMediaStream(session: AuthSession, file: FileItem): MediaStream
+
     /** Profile names (web: profiles update full_name/display_name). */
     suspend fun updateProfileNames(session: AuthSession, fullName: String, displayName: String)
 
@@ -2417,6 +2424,11 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
         return path
     }
 
+    override suspend fun openMediaStream(session: AuthSession, file: FileItem): MediaStream =
+        withContext(Dispatchers.Default) {
+            Res54.openStream(config, session, file)
+        }
+
     private suspend fun fileById(session: AuthSession, fileId: String): FileItem? {
         val res = call(
             HttpRequest(
@@ -3040,6 +3052,9 @@ class FakeSquidApi(
         fileName: String,
         onProgress: (Float) -> Unit
     ): String = cacheFilePath("sq_preview_$fileId")
+
+    override suspend fun openMediaStream(session: AuthSession, file: FileItem): MediaStream =
+        throw SquidApiException("Streaming is unavailable in preview mode")
 
     override suspend fun listTrash(session: AuthSession, workspaceId: String?): List<FileItem> = listOf(
         FileItem("t1", "old-backup.zip", "application/zip", 14_000_000, "2026-12-18T08:00:00Z",

@@ -69,6 +69,7 @@ import live.squidcloud.app.components.icons.ZoomInIcon
 import live.squidcloud.app.components.icons.ZoomOutIcon
 import live.squidcloud.app.components.icons.PebbleFileIcon
 import live.squidcloud.app.data.FileItem
+import live.squidcloud.app.data.MediaStream
 import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.screens.SpokeSpinner
 import live.squidcloud.app.screens.V6Color
@@ -85,9 +86,10 @@ internal fun VideoStage(
     path: String,
     audioOnly: Boolean,
     font: FontFamily,
-    reduced: Boolean
+    reduced: Boolean,
+    stream: MediaStream? = null
 ) {
-    val state = remember(path) { VideoPlaybackState() }
+    val state = remember(path, stream) { VideoPlaybackState() }
     var chrome by remember { mutableStateOf(true) }
     var interaction by remember { mutableIntStateOf(0) }
     var flash by remember { mutableStateOf<String?>(null) }
@@ -120,6 +122,8 @@ internal fun VideoStage(
     ) {
         PlatformVideo(
             path = path,
+            stream = stream,
+            mimeType = file.type,
             state = state,
             modifier = if (audioOnly) Modifier.size(1.dp) else Modifier.fillMaxSize()
         )

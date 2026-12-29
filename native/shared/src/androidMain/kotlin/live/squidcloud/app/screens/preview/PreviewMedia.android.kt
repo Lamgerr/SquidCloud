@@ -27,32 +27,67 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import live.squidcloud.app.data.AndroidHost
+import live.squidcloud.app.data.MediaStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.IOException
 
 @Composable
-actual fun PlatformVideo(path: String, state: VideoPlaybackState, modifier: Modifier) {
+actual fun PlatformVideo(
+    path: String,
+    stream: MediaStream?,
+    mimeType: String?,
+    state: VideoPlaybackState,
+    modifier: Modifier
+) {
     val context = LocalContext.current
-    val player = remember(path) {
-        ExoPlayer.Builder(context).build().apply {
-            setMediaItem(MediaItem.fromUri(Uri.fromFile(File(path))))
+    val player = remember(path, stream) {
+        val builder = ExoPlayer.Builder(context)
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(4_000, 20_000, 1_000, 2_000)
+                    .build()
+            )
+        val mediaItem: MediaItem
+        if (stream != null) {
+            val uri = Uri.parse("res54://media/${stream.hashCode()}")
+            builder.setMediaSourceFactory(
+                DefaultMediaSourceFactory(object : DataSource.Factory {
+                    override fun createDataSource(): DataSource = Res54DataSource(stream, uri)
+                })
+            )
+            val item = MediaItem.Builder().setUri(uri)
+            if (!mimeType.isNullOrBlank()) item.setMimeType(mimeType)
+            mediaItem = item.build()
+        } else {
+            mediaItem = MediaItem.fromUri(Uri.fromFile(File(path)))
+        }
+        builder.build().apply {
+            setMediaItem(mediaItem)
             prepare()
             playWhenReady = false
         }
     }
 
-    DisposableEffect(player, path) {
+    DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 state.isPlaying = isPlaying
@@ -131,6 +166,58 @@ actual fun PlatformVideo(path: String, state: VideoPlaybackState, modifier: Modi
         modifier = modifier,
         update = { it.player = player }
     )
+}
+
+/**
+ * ExoPlayer DataSource over the decrypted RES54 stream. Reads are blocking on
+ * ExoPlayer's loading thread; each read only touches the covering chunks.
+ */
+private class Res54DataSource(
+    private val stream: MediaStream,
+    private val uri: Uri
+) : BaseDataSource(false) {
+    private var position = 0L
+    private var remaining = 0L
+    private var opened = false
+
+    override fun open(dataSpec: DataSpec): Long {
+        transferInitializing(dataSpec)
+        position = dataSpec.position.coerceAtLeast(0)
+        remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) {
+            (stream.length - position).coerceAtLeast(0)
+        } else {
+            dataSpec.length.coerceAtMost((stream.length - position).coerceAtLeast(0))
+        }
+        opened = true
+        transferStarted(dataSpec)
+        return remaining
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (remaining <= 0) return C.RESULT_END_OF_INPUT
+        val ask = minOf(length.toLong(), remaining).toInt()
+        val bytes = try {
+            runBlocking(kotlinx.coroutines.Dispatchers.IO) { stream.read(position, ask) }
+        } catch (e: Exception) {
+            throw IOException(e.message ?: "Could not read this video", e)
+        }
+        if (bytes == null || bytes.isEmpty()) return C.RESULT_END_OF_INPUT
+        bytes.copyInto(buffer, offset)
+        position += bytes.size
+        remaining -= bytes.size
+        bytesTransferred(bytes.size)
+        return bytes.size
+    }
+
+    override fun close() {
+        if (opened) {
+            opened = false
+            transferEnded()
+        }
+    }
+
+    override fun getUri(): Uri = uri
 }
 
 @Composable

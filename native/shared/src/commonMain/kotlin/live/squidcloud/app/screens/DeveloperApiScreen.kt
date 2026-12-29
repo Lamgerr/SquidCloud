@@ -39,6 +39,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -52,6 +53,7 @@ import live.squidcloud.app.components.icons.CopyIcon
 import live.squidcloud.app.components.icons.HardDriveIcon
 import live.squidcloud.app.components.icons.KeyRoundIcon
 import live.squidcloud.app.components.icons.LockKeyholeIcon
+import live.squidcloud.app.components.icons.PlusIcon
 import live.squidcloud.app.components.icons.ShieldCheckIcon
 import live.squidcloud.app.data.ApiKey
 import live.squidcloud.app.data.ApiUsageStats
@@ -366,24 +368,27 @@ fun DeveloperApiScreen(
                     Modifier.fillMaxWidth().padding(top = 14.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    DevTile(
+                    V6NotchCard(
+                        sage = true,
                         label = "Requests",
                         value = if (usageLoading) "…" else formatCount(usage.requestsMonth),
                         sub = "This month",
-                        icon = ActivityIcon,
-                        sage = true,
+                        pinIcon = ActivityIcon,
                         font = font,
+                        reduced = reduced,
                         modifier = Modifier.weight(1f)
                     )
-                    DevTile(
+                    V6NotchCard(
+                        sage = false,
                         label = "API keys",
                         value = if (keysLoading) "…" else "${keys.size} keys",
                         sub = if (keys.isEmpty()) "None yet" else "Tap to manage",
-                        icon = KeyRoundIcon,
-                        sage = false,
+                        pinIcon = KeyRoundIcon,
                         font = font,
+                        reduced = reduced,
                         modifier = Modifier.weight(1f),
-                        onClick = { openPage(DevPage.Keys) }
+                        onFace = { openPage(DevPage.Keys) },
+                        onPin = { openPage(DevPage.Keys) }
                     )
                 }
 
@@ -463,46 +468,83 @@ fun DeveloperApiScreen(
                 }
                 when (page) {
                     DevPage.Keys -> {
+                        Row(
+                            Modifier.fillMaxWidth().padding(top = 16.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    "API keys",
+                                    style = authText(font, 32, bold = true).copy(lineHeight = 36.sp),
+                                    color = V6Color.Ink
+                                )
+                                Text(
+                                    if (keysLoading) "Loading…" else "${keys.size} active",
+                                    style = authText(font, 13),
+                                    color = V6Color.Mute,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
+                            PressBox(
+                                onClick = { newKeySheet() },
+                                reduced = reduced,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(99.dp))
+                                    .background(V6Color.Sage)
+                                    .padding(horizontal = 16.dp, vertical = 10.dp)
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    V6Icon(PlusIcon, V6Color.CtaInk, 15.dp)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("New", style = authText(font, 13, bold = true), color = V6Color.CtaInk)
+                                }
+                            }
+                        }
                         Text(
-                            "Keys",
-                            style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
-                            color = V6Color.Ink,
-                            modifier = Modifier.padding(top = 16.dp)
-                        )
-                        Text(
-                            "Keys are shown once. Revoke any you don’t use.",
-                            style = authText(font, 15),
+                            "Shown once. Store them like passwords and revoke any you no longer use.",
+                            style = authText(font, 14),
                             color = V6Color.Mute,
-                            modifier = Modifier.padding(top = 8.dp, bottom = 14.dp)
+                            modifier = Modifier.padding(top = 10.dp, bottom = 16.dp)
                         )
                         if (keysLoading) {
                             Text("Loading keys…", style = authText(font, 13), color = V6Color.Mute)
                         } else if (keys.isEmpty()) {
-                            Text("No keys yet.", style = authText(font, 15), color = V6Color.Mute)
+                            Column(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(28.dp))
+                                    .background(V6Color.Row)
+                                    .padding(vertical = 34.dp, horizontal = 24.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally
+                            ) {
+                                Box(
+                                    Modifier
+                                        .size(52.dp)
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(V6Color.Sage.copy(alpha = 0.12f)),
+                                    contentAlignment = Alignment.Center
+                                ) { V6Icon(KeyRoundIcon, V6Color.Sage, 24.dp) }
+                                Text(
+                                    "No keys yet",
+                                    style = authText(font, 17, bold = true),
+                                    color = V6Color.Ink,
+                                    modifier = Modifier.padding(top = 14.dp)
+                                )
+                                Text(
+                                    "Create a key to connect a script or the CLI.",
+                                    style = authText(font, 13),
+                                    color = V6Color.Mute,
+                                    textAlign = TextAlign.Center,
+                                    modifier = Modifier.padding(top = 4.dp)
+                                )
+                            }
                         } else {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 keys.take(keyLimit).forEach { key ->
-                                    val prefix = key.keyPrefix.ifBlank { "sqc_live_" }
-                                    V6Row(
-                                        icon = KeyRoundIcon,
-                                        title = key.name,
-                                        sub = listOfNotNull(
-                                            "$prefix••••••••",
-                                            key.lastUsedAt?.take(10)?.let { "used $it" } ?: "never used"
-                                        ).joinToString(" · "),
+                                    DevKeyCard(
+                                        key = key,
                                         font = font,
-                                        reduced = reduced,
-                                        onClick = {},
-                                        trailing = {
-                                            Text(
-                                                "Revoke",
-                                                style = authText(font, 12, bold = true),
-                                                color = V6Color.Coral,
-                                                modifier = Modifier
-                                                    .clickable { revokeSheet(key) }
-                                                    .padding(horizontal = 6.dp, vertical = 4.dp)
-                                            )
-                                        }
+                                        onRevoke = { revokeSheet(key) }
                                     )
                                 }
                                 if (keys.size > keyLimit) {
@@ -516,7 +558,7 @@ fun DeveloperApiScreen(
                                             .background(V6Color.Row)
                                     ) {
                                         Text(
-                                            "Show more · ${keys.size - keyLimit} remaining",
+                                            "Show ${minOf(24, keys.size - keyLimit)} more",
                                             style = authText(font, 12, bold = true),
                                             color = V6Color.Mute
                                         )
@@ -531,7 +573,7 @@ fun DeveloperApiScreen(
                     DevPage.Status -> {
                         Text(
                             "Status",
-                            style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
+                            style = authText(font, 32, bold = true).copy(lineHeight = 36.sp),
                             color = V6Color.Ink,
                             modifier = Modifier.padding(top = 16.dp)
                         )
@@ -604,7 +646,7 @@ fun DeveloperApiScreen(
                     DevPage.Docs -> {
                         Text(
                             "Docs",
-                            style = authText(font, 34, bold = true).copy(lineHeight = 38.sp),
+                            style = authText(font, 32, bold = true).copy(lineHeight = 36.sp),
                             color = V6Color.Ink,
                             modifier = Modifier.padding(top = 16.dp)
                         )
@@ -625,7 +667,15 @@ fun DeveloperApiScreen(
                         ) {
                             V6Icon(LockKeyholeIcon, V6Color.Sage, 16.dp)
                             Spacer(Modifier.width(10.dp))
-                            Text(baseUrl, style = authText(font, 13), color = V6Color.Ink)
+                            Text(
+                                baseUrl,
+                                style = authText(font, 12).copy(fontFamily = FontFamily.Monospace),
+                                color = V6Color.Ink,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            V6Icon(CopyIcon, V6Color.Sage, 14.dp)
                         }
                         V6SectionLabel("Authentication", font)
                         Text(
@@ -716,175 +766,7 @@ fun DeveloperApiScreen(
 }
 
 @Composable
-private fun DevTile(
-    label: String,
-    value: String,
-    sub: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    sage: Boolean,
-    font: FontFamily,
-    modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null
-) {
-    val bg = if (sage) V6Color.Sage else V6Color.Row
-    val ink = if (sage) V6Color.CtaInk else V6Color.Ink
-    val muted = if (sage) V6Color.CtaInk.copy(alpha = 0.62f) else V6Color.Mute
-    Column(
-        modifier
-            .height(148.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(bg)
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.SpaceBetween
-    ) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-            Box(
-                Modifier
-                    .size(36.dp)
-                    .clip(RoundedCornerShape(percent = 50))
-                    .background(if (sage) Color(0xFF0C0D0C) else Color.White),
-                contentAlignment = Alignment.Center
-            ) {
-                V6Icon(icon, if (sage) V6Color.Sage else V6Color.Ink, 17.dp)
-            }
-        }
-        Column {
-            Text(label, style = authText(font, 12), color = muted)
-            Text(
-                value,
-                style = authText(font, 26, bold = true).copy(lineHeight = 30.sp),
-                color = ink,
-                maxLines = 1
-            )
-            Text(sub, style = authText(font, 11), color = muted, maxLines = 1)
-        }
-    }
-}
-
-@Composable
-private fun DevHeroCard(
-    baseUrl: String,
-    requests: String,
-    keys: String,
-    credits: String,
-    font: FontFamily,
-    reduced: Boolean,
-    onCopy: () -> Unit
-) {
-    Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(top = 20.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(Color(0xFF141614))
-            .border(1.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(28.dp))
-            .padding(18.dp)
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "BASE URL",
-                style = authText(font, 10, bold = true).copy(letterSpacing = 1.8.sp),
-                color = V6Color.Mute,
-                modifier = Modifier.weight(1f)
-            )
-            PressBox(
-                onClick = onCopy,
-                reduced = reduced,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 12.dp, vertical = 7.dp)
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    V6Icon(CopyIcon, V6Color.Sage, 13.dp)
-                    Spacer(Modifier.width(6.dp))
-                    Text("Copy", style = authText(font, 11, bold = true), color = V6Color.Sage)
-                }
-            }
-        }
-        Text(
-            baseUrl,
-            style = authText(font, 12).copy(fontFamily = FontFamily.Monospace),
-            color = V6Color.Ink,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.padding(top = 8.dp)
-        )
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .padding(vertical = 16.dp)
-                .height(1.dp)
-                .background(Color.White.copy(alpha = 0.07f))
-        )
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            DevMetric("Requests", requests, "This month", font, Modifier.weight(1f))
-            Box(Modifier.width(1.dp).height(38.dp).background(Color.White.copy(alpha = 0.07f)))
-            DevMetric("Keys", keys, "Active", font, Modifier.weight(1f))
-            Box(Modifier.width(1.dp).height(38.dp).background(Color.White.copy(alpha = 0.07f)))
-            DevMetric("Credits", credits, "Balance", font, Modifier.weight(1f))
-        }
-    }
-}
-
-@Composable
-private fun DevMetric(
-    label: String,
-    value: String,
-    sub: String,
-    font: FontFamily,
-    modifier: Modifier = Modifier
-) {
-    Column(modifier.padding(horizontal = 12.dp)) {
-        Text(
-            value,
-            style = authText(font, 24, bold = true).copy(fontFamily = FontFamily.Monospace, lineHeight = 28.sp),
-            color = V6Color.Ink
-        )
-        Text(label, style = authText(font, 11, bold = true), color = V6Color.Sage)
-        Text(sub, style = authText(font, 10), color = V6Color.Mute)
-    }
-}
-
-@Composable
-private fun DevStatCard(
-    label: String,
-    value: String,
-    sub: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    font: FontFamily,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    Column(
-        modifier
-            .clip(RoundedCornerShape(22.dp))
-            .background(V6Color.Row)
-            .clickable(onClick = onClick)
-            .padding(16.dp)
-    ) {
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                label.uppercase(),
-                style = authText(font, 10, bold = true).copy(letterSpacing = 1.4.sp),
-                color = V6Color.Mute
-            )
-            Spacer(Modifier.weight(1f))
-            V6Icon(icon, V6Color.Mute, 15.dp)
-        }
-        Text(
-            value,
-            style = authText(font, 32, bold = true).copy(fontFamily = FontFamily.Monospace, lineHeight = 34.sp),
-            color = V6Color.Ink,
-            modifier = Modifier.padding(top = 10.dp)
-        )
-        Text(sub, style = authText(font, 11), color = V6Color.Mute)
-    }
-}
-
-@Composable
-private fun DocEndpointRow(endpoint: DocEndpoint, font: androidx.compose.ui.text.font.FontFamily) {
+private fun DocEndpointRow(endpoint: DocEndpoint, font: FontFamily) {
     val (bg, ink) = when (endpoint.method) {
         "GET" -> V6Color.Sage to V6Color.CtaInk
         "POST" -> V6Color.Ink to Color.Black
@@ -906,11 +788,7 @@ private fun DocEndpointRow(endpoint: DocEndpoint, font: androidx.compose.ui.text
                     .background(bg)
                     .padding(horizontal = 9.dp, vertical = 4.dp)
             ) {
-                Text(
-                    endpoint.method,
-                    style = authText(font, 10, bold = true),
-                    color = ink
-                )
+                Text(endpoint.method, style = authText(font, 10, bold = true), color = ink)
             }
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
@@ -921,54 +799,55 @@ private fun DocEndpointRow(endpoint: DocEndpoint, font: androidx.compose.ui.text
     }
 }
 
-
 @Composable
-private fun BaseUrlCard(url: String, font: FontFamily, reduced: Boolean, onCopy: () -> Unit) {
-    Row(
+private fun DevKeyCard(key: ApiKey, font: FontFamily, onRevoke: () -> Unit) {
+    val prefix = key.keyPrefix.ifBlank { "sqc_live_" }
+    Column(
         Modifier
             .fillMaxWidth()
-            .padding(top = 18.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .background(Color.Black)
-            .padding(14.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clip(RoundedCornerShape(24.dp))
+            .background(V6Color.Row)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
-        Box(
-            Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(V6Color.Sage.copy(alpha = 0.14f)),
-            contentAlignment = Alignment.Center
-        ) {
-            V6Icon(LockKeyholeIcon, V6Color.Sage, 18.dp)
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(percent = 50))
+                    .background(V6Color.Sage.copy(alpha = 0.13f)),
+                contentAlignment = Alignment.Center
+            ) { V6Icon(KeyRoundIcon, V6Color.Sage, 19.dp) }
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    key.name.ifBlank { "Untitled key" },
+                    style = authText(font, 15, bold = true),
+                    color = V6Color.Ink,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    "$prefix••••••••",
+                    style = authText(font, 11).copy(fontFamily = FontFamily.Monospace),
+                    color = V6Color.Mute,
+                    maxLines = 1
+                )
+            }
             Text(
-                "BASE URL",
-                style = authText(font, 10, bold = true).copy(letterSpacing = 1.6.sp),
-                color = V6Color.Mute
-            )
-            Text(
-                url,
-                style = authText(font, 12).copy(fontFamily = FontFamily.Monospace),
-                color = V6Color.Ink,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.padding(top = 3.dp)
+                "Revoke",
+                style = authText(font, 12, bold = true),
+                color = V6Color.Coral,
+                modifier = Modifier
+                    .clickable { onRevoke() }
+                    .padding(horizontal = 6.dp, vertical = 6.dp)
             )
         }
-        Spacer(Modifier.width(10.dp))
-        PressBox(
-            onClick = onCopy,
-            reduced = reduced,
-            modifier = Modifier
-                .size(38.dp)
-                .clip(RoundedCornerShape(percent = 50))
-                .background(Color.White.copy(alpha = 0.06f))
-        ) {
-            V6Icon(CopyIcon, V6Color.Ink, 16.dp)
-        }
+        Text(
+            key.lastUsedAt?.take(10)?.let { "Last used $it" } ?: "Never used",
+            style = authText(font, 11),
+            color = V6Color.Mute.copy(alpha = 0.7f),
+            modifier = Modifier.padding(start = 52.dp, top = 8.dp)
+        )
     }
 }
 

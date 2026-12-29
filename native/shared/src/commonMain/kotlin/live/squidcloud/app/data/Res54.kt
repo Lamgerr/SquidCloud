@@ -13,6 +13,8 @@ import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /**
  * Client-side reader for the web's RES54 pipeline (`src/lib/res54.ts`).
@@ -32,7 +34,9 @@ internal object Res54 {
         val repo: String?,
         val clusterId: String?,
         val bucket: String?,
-        val providerId: String?
+        val providerId: String?,
+        val offset: Long? = null,
+        val size: Long? = null
     )
 
     data class V4Meta(
@@ -204,6 +208,187 @@ internal object Res54 {
             deleteLocalFile(writer.path)
             throw e
         }
+    }
+
+    /**
+     * Opens a random-access stream over the encrypted chunks. The player asks
+     * for byte ranges; only the covering 1 MiB chunks are fetched and
+     * decrypted. A tiny FIFO keeps the current play window in memory.
+     */
+    suspend fun openStream(
+        config: SquidConfig,
+        session: AuthSession,
+        file: FileItem
+    ): MediaStream {
+        val meta = parse(file) ?: throw SquidApiException("This file has no streaming metadata")
+        if (meta.chunks.isEmpty()) throw SquidApiException("This file has no chunks")
+
+        if (meta.v4 != null) {
+            val v4 = meta.v4
+            val firstChunk = meta.chunks.first()
+            val first = fetchChunk(config, session, firstChunk)
+            val chunked = first.size >= 3 && first[0] == 0x52.toByte() &&
+                first[1] == 0x45.toByte() && first[2] == 0x05.toByte()
+            if (!chunked) {
+                throw SquidApiException("This v4 file uses the legacy single-frame seal")
+            }
+            val headerSize = 43
+            if (first.size < headerSize) throw SquidApiException("Incomplete v4 header")
+            val salt = first.copyOfRange(3, 35)
+            val chunkSize = u32le(first, 35)
+            val totalChunks = u32le(first, 39)
+            if (chunkSize <= 0 || totalChunks <= 0) throw SquidApiException("Invalid v4 header")
+            val cryptoUser = v4.userId.orEmpty()
+            val saltB64 = base64Encode(salt)
+            val master = VaultSession.masterCopy()
+                ?: throw SquidApiException("Unlock your vault to view this file")
+            val key = try {
+                hkdfSha256(
+                    master, salt,
+                    "squidcloud/e2e-v4/file|$cryptoUser|${v4.fileId}".encodeToByteArray(), 32
+                )
+            } finally {
+                master.fill(0)
+            }
+            val length = when {
+                v4.originalSize > 0 -> v4.originalSize
+                meta.fileSize > 0 -> meta.fileSize
+                else -> chunkSize.toLong() * totalChunks
+            }
+            val cache = mutableMapOf<Int, ByteArray>()
+            val order = ArrayDeque<Int>()
+            var cacheBytes = 0L
+            val mutex = Mutex()
+
+            fun remember(index: Int, bytes: ByteArray) {
+                cache[index] = bytes
+                order.addLast(index)
+                cacheBytes += bytes.size
+                while (order.size > 1 && cacheBytes > 12L * 1024 * 1024) {
+                    val evicted = order.removeFirst()
+                    cacheBytes -= cache.remove(evicted)?.size ?: 0
+                }
+            }
+
+            suspend fun load(index: Int): ByteArray {
+                cache[index]?.let { return it }
+                val raw = if (index == 0) first else {
+                    val chunk = meta.chunks.firstOrNull { it.index == index }
+                        ?: throw SquidApiException("Missing v4 chunk $index")
+                    fetchChunk(config, session, chunk)
+                }
+                val payload = if (index == 0) raw.copyOfRange(headerSize, raw.size) else raw
+                val expected = minOf(chunkSize.toLong(), length - index.toLong() * chunkSize)
+                if (expected <= 0) throw SquidApiException("v4 chunk $index is outside the file")
+                val frameLen = 12 + expected.toInt() + 16
+                if (payload.size < frameLen) throw SquidApiException("v4 chunk $index is incomplete")
+                val iv = payload.copyOfRange(0, 12)
+                val cipher = payload.copyOfRange(12, frameLen)
+                val aad = "e2e-v4|$cryptoUser|${v4.fileId}|$saltB64|1|$index|$totalChunks"
+                    .encodeToByteArray()
+                val plain = AesGcm.decrypt(key, iv, cipher, aad)
+                    ?: throw SquidApiException("v4 chunk $index failed authentication")
+                remember(index, plain)
+                return plain
+            }
+
+            return MediaStream(
+                length = length,
+                reader = { offset, size ->
+                    mutex.withLock {
+                        val out = ByteArray(size)
+                        var written = 0
+                        var position = offset
+                        while (written < size && position < length) {
+                            val index = (position / chunkSize).toInt()
+                            if (index >= totalChunks) break
+                            val plain = load(index)
+                            val inside = (position - index.toLong() * chunkSize).toInt()
+                            if (inside >= plain.size) break
+                            val take = minOf(size - written, plain.size - inside)
+                            plain.copyInto(out, written, inside, inside + take)
+                            written += take
+                            position += take
+                        }
+                        if (written == 0) null else if (written == size) out else out.copyOf(written)
+                    }
+                },
+                closer = {}
+            )
+        }
+
+        val keyText = resolveKey(config, session, file, meta)
+        val count = meta.chunks.size
+        val firstOffset = meta.chunks.getOrNull(0)?.offset
+        val secondOffset = meta.chunks.getOrNull(1)?.offset
+        val chunkSize = when {
+            firstOffset != null && secondOffset != null && secondOffset > firstOffset ->
+                secondOffset - firstOffset
+            meta.chunks.firstOrNull()?.size?.let { it > 0 } == true ->
+                meta.chunks.first().size!!
+            meta.fileSize > 0 -> ((meta.fileSize + count - 1) / count).coerceAtLeast(1)
+            else -> 1L
+        }
+        val length = when {
+            meta.fileSize > 0 -> meta.fileSize
+            file.sizeBytes > 0 -> file.sizeBytes
+            else -> chunkSize * count
+        }
+        val starts = LongArray(count) { i -> meta.chunks[i].offset ?: (i * chunkSize) }
+        val cache = mutableMapOf<Int, ByteArray>()
+        val order = ArrayDeque<Int>()
+        var cacheBytes = 0L
+        val mutex = Mutex()
+
+        fun remember(index: Int, bytes: ByteArray) {
+            cache[index] = bytes
+            order.addLast(index)
+            cacheBytes += bytes.size
+            while (order.size > 1 && cacheBytes > 12L * 1024 * 1024) {
+                val evicted = order.removeFirst()
+                cacheBytes -= cache.remove(evicted)?.size ?: 0
+            }
+        }
+
+        suspend fun load(position: Int): ByteArray {
+            cache[position]?.let { return it }
+            val plain = decryptChunk(fetchChunk(config, session, meta.chunks[position]), keyText)
+            remember(position, plain)
+            return plain
+        }
+
+        fun positionFor(offset: Long): Int {
+            var low = 0
+            var high = count - 1
+            while (low < high) {
+                val mid = (low + high + 1) / 2
+                if (starts[mid] <= offset) low = mid else high = mid - 1
+            }
+            return low
+        }
+
+        return MediaStream(
+            length = length,
+            reader = { offset, size ->
+                mutex.withLock {
+                    val out = ByteArray(size)
+                    var written = 0
+                    var position = offset
+                    while (written < size && position < length) {
+                        val index = positionFor(position)
+                        val plain = load(index)
+                        val inside = (position - starts[index]).toInt()
+                        if (inside >= plain.size) break
+                        val take = minOf(size - written, plain.size - inside)
+                        plain.copyInto(out, written, inside, inside + take)
+                        written += take
+                        position += take
+                    }
+                    if (written == 0) null else if (written == size) out else out.copyOf(written)
+                }
+            },
+            closer = {}
+        )
     }
 
     /** Same v4 writer as `src/lib/e2e-v4-upload.ts` + `uploadFileWithRes54`. */
@@ -814,7 +999,9 @@ internal object Res54 {
                 repo = o.str("repo").ifBlank { null },
                 clusterId = o.str("clusterId").ifBlank { null },
                 bucket = o.str("bucket").ifBlank { null },
-                providerId = o.str("providerId").ifBlank { null }
+                providerId = o.str("providerId").ifBlank { null },
+                offset = o.prim("offset")?.contentOrNull?.toLongOrNull(),
+                size = o.prim("size")?.contentOrNull?.toLongOrNull()
             )
         }.sortedBy { it.index }
         if (chunks.isEmpty()) return null

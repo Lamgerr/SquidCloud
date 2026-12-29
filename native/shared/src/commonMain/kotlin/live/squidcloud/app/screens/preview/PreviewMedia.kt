@@ -8,11 +8,14 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import live.squidcloud.app.data.MediaStream
 
 /**
  * Platform video/audio playback. The common HUD owns every control and the
  * platform actual only translates commands into ExoPlayer (Android) or
- * AVPlayer (iOS), reporting state back through snapshot state.
+ * AVPlayer (iOS), reporting state back through snapshot state. Android reads
+ * the RES54 stream through a custom DataSource so seeking fetches only the
+ * needed chunks.
  */
 class VideoPlaybackState {
     var isPlaying by mutableStateOf(false)
@@ -79,7 +82,13 @@ internal interface VideoController {
 }
 
 @Composable
-expect fun PlatformVideo(path: String, state: VideoPlaybackState, modifier: Modifier)
+expect fun PlatformVideo(
+    path: String,
+    stream: MediaStream? = null,
+    mimeType: String? = null,
+    state: VideoPlaybackState,
+    modifier: Modifier
+)
 
 /** PDF page renderer state (page count is discovered from the document). */
 class PdfPageState {

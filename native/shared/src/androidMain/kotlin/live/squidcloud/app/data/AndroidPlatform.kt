@@ -805,7 +805,7 @@ actual fun sha256Base64Url(input: String): String =
 actual fun isPasskeyAvailable(): Boolean = true
 
 actual fun performHaptic(kind: HapticKind) {
-    val view = AndroidHost.activity?.window?.decorView ?: return
+    val context = AndroidHost.activity ?: AndroidHost.context
     val feedback = when (kind) {
         HapticKind.Tap -> android.view.HapticFeedbackConstants.VIRTUAL_KEY
         HapticKind.Success ->
@@ -815,7 +815,44 @@ actual fun performHaptic(kind: HapticKind) {
             if (android.os.Build.VERSION.SDK_INT >= 30) android.view.HapticFeedbackConstants.REJECT
             else android.view.HapticFeedbackConstants.LONG_PRESS
     }
-    runCatching { view.performHapticFeedback(feedback) }
+    val performed = runCatching {
+        AndroidHost.activity?.window?.decorView?.performHapticFeedback(feedback) == true
+    }.getOrDefault(false)
+    if (performed && kind == HapticKind.Tap) return
+    if (context == null) return
+
+    val vibrator = runCatching {
+        if (android.os.Build.VERSION.SDK_INT >= 31) {
+            context.getSystemService(android.os.VibratorManager::class.java)?.defaultVibrator
+        } else {
+            @Suppress("DEPRECATION")
+            context.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+        }
+    }.getOrNull() ?: return
+
+    runCatching {
+        when {
+            android.os.Build.VERSION.SDK_INT >= 26 -> {
+                val effect = if (kind == HapticKind.Error) {
+                    android.os.VibrationEffect.createWaveform(
+                        longArrayOf(0L, 16L, 42L, 22L),
+                        intArrayOf(0, 110, 0, 110),
+                        -1
+                    )
+                } else {
+                    android.os.VibrationEffect.createOneShot(
+                        if (kind == HapticKind.Success) 18L else 10L,
+                        if (kind == HapticKind.Success) 95 else 45
+                    )
+                }
+                vibrator.vibrate(effect)
+            }
+            else -> {
+                @Suppress("DEPRECATION")
+                vibrator.vibrate(if (kind == HapticKind.Error) 70L else 14L)
+            }
+        }
+    }
 }
 
 actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptResult {

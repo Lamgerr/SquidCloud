@@ -96,14 +96,15 @@ import kotlinx.coroutines.launch
 internal sealed interface PreviewPayload {
     class Bytes(val bytes: ByteArray) : PreviewPayload
     class LocalPath(val path: String) : PreviewPayload
+    class Stream(val stream: live.squidcloud.app.data.MediaStream) : PreviewPayload
 }
 
 /**
  * Full-screen file viewer shared by My Files, media and search.
  *
  * Layout: a pager of files, one always-on glass header, and per-kind stages
- * that own only their content. Large media streams to the app cache and is
- * played/rendered by the platform; the heap only ever holds images and text.
+ * that own only their content. Video/audio is range-decrypted on demand, so
+ * playback starts before the file is downloaded; PDFs still use the cache.
  */
 @Composable
 fun PreviewModal(
@@ -127,7 +128,13 @@ fun PreviewModal(
     val payloads = remember { mutableStateMapOf<String, PreviewPayload>() }
     DisposableEffect(Unit) {
         onDispose {
-            payloads.values.forEach { if (it is PreviewPayload.LocalPath) deleteLocalFile(it.path) }
+            payloads.values.forEach {
+                when (it) {
+                    is PreviewPayload.LocalPath -> deleteLocalFile(it.path)
+                    is PreviewPayload.Stream -> it.stream.close()
+                    else -> Unit
+                }
+            }
             payloads.clear()
         }
     }
@@ -398,6 +405,13 @@ private fun PreviewPage(
     var retry by remember(file.id) { mutableIntStateOf(0) }
     val payload = payloads[file.id]
 
+    LaunchedEffect(active, file.id) {
+        if (!active) {
+            (payloads[file.id] as? PreviewPayload.Stream)?.stream?.close()
+            payloads.remove(file.id)
+        }
+    }
+
     LaunchedEffect(file.id, active, retry) {
         if (!active || payloads.containsKey(file.id)) return@LaunchedEffect
         if (kind == PreviewKind.Archive || kind == PreviewKind.Generic) return@LaunchedEffect
@@ -437,7 +451,23 @@ private fun PreviewPage(
                     currentCoroutineContext().ensureActive()
                     payloads[file.id] = PreviewPayload.Bytes(bytes)
                 }
-                PreviewKind.Video, PreviewKind.Audio, PreviewKind.Pdf -> {
+                PreviewKind.Video, PreviewKind.Audio -> {
+                    try {
+                        val stream = api.openMediaStream(session, file)
+                        currentCoroutineContext().ensureActive()
+                        payloads[file.id] = PreviewPayload.Stream(stream)
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        // Legacy seals and BYOK files cannot be range-decrypted.
+                        // Fall back to the old cache path instead of failing.
+                        progress = 0f
+                        val path = api.downloadToCache(session, file.id, file.name) { p -> progress = p }
+                        currentCoroutineContext().ensureActive()
+                        payloads[file.id] = PreviewPayload.LocalPath(path)
+                    }
+                }
+                PreviewKind.Pdf -> {
                     val path = api.downloadToCache(session, file.id, file.name) { p -> progress = p }
                     currentCoroutineContext().ensureActive()
                     payloads[file.id] = PreviewPayload.LocalPath(path)
@@ -507,6 +537,15 @@ private fun PreviewPage(
                 file = file,
                 font = font
             )
+            payload is PreviewPayload.Stream && (kind == PreviewKind.Video || kind == PreviewKind.Audio) ->
+                VideoStage(
+                    file = file,
+                    path = "",
+                    stream = payload.stream,
+                    audioOnly = kind == PreviewKind.Audio,
+                    font = font,
+                    reduced = reduced
+                )
             payload is PreviewPayload.LocalPath && (kind == PreviewKind.Video || kind == PreviewKind.Audio) ->
                 VideoStage(
                     file = file,

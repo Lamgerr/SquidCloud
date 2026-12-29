@@ -80,7 +80,14 @@ object UploadManager {
         backup: Boolean = false
     ) {
         if (items.isEmpty()) return
-        val alreadyQueued = tasks.filter { it.state == UploadState.Queued || it.state == UploadState.Running }
+        // A backup pass can finish and clear its rows before a second pass has
+        // read the cloud listing. Treat recently completed backup rows as
+        // queued too, or every relaunch re-uploads the same media.
+        val alreadyQueued = tasks
+            .filter {
+                it.state == UploadState.Queued || it.state == UploadState.Running ||
+                    (backup && it.backup && it.state == UploadState.Done)
+            }
             .mapTo(mutableSetOf()) { it.uri }
         val fresh = items.filter { it.uri !in alreadyQueued }
         if (fresh.isEmpty()) return

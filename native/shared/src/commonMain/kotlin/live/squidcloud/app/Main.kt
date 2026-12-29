@@ -1,5 +1,13 @@
 package live.squidcloud.app
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,7 +35,11 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import live.squidcloud.app.components.PixelMark
 import live.squidcloud.app.components.Text
@@ -397,16 +409,56 @@ fun SquidApp(
 
 @Composable
 private fun Splash() {
+    val reduced = remember { prefersReducedMotion() }
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        appear.animateTo(1f, tween(if (reduced) 1 else 650))
+    }
+    val phase = rememberInfiniteTransition(label = "splash-line").animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(if (reduced) 1 else 1400, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "splash-line-phase"
+    )
     Column(
         Modifier.fillMaxSize().background(SquidColor.Canvas).padding(28.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Spacer(Modifier.height(120.dp))
-        PixelMark(size = 44.dp)
-        Spacer(Modifier.height(20.dp))
-        Text("// zero-knowledge vault //", style = SquidType.MonoData, color = SquidColor.Brand)
-        Spacer(Modifier.height(10.dp))
-        Text("SquidCloud", style = SquidType.HeroClaim, color = SquidColor.Ink)
+        Spacer(Modifier.weight(1f))
+        Column(
+            Modifier.graphicsLayer {
+                alpha = appear.value
+                translationY = (1f - appear.value) * 18f
+            },
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            PixelMark(size = 52.dp)
+            Spacer(Modifier.height(22.dp))
+            Text("SquidCloud", style = SquidType.HeroClaim, color = SquidColor.Ink)
+            Spacer(Modifier.height(8.dp))
+            Text("PRIVATE CLOUD STORAGE", style = SquidType.Eyebrow, color = SquidColor.Mute)
+        }
+        Spacer(Modifier.weight(1f))
+        Canvas(Modifier.width(96.dp).height(2.dp)) {
+            val radius = CornerRadius(size.height / 2f)
+            drawRoundRect(
+                color = SquidColor.Ink.copy(alpha = 0.08f),
+                size = Size(size.width, size.height),
+                cornerRadius = radius
+            )
+            val bar = size.width * 0.36f
+            val x = (size.width + bar) * phase.value - bar
+            drawRoundRect(
+                color = Color(0xFFA6CBAC),
+                topLeft = Offset(x, 0f),
+                size = Size(bar, size.height),
+                cornerRadius = radius
+            )
+        }
+        Spacer(Modifier.height(34.dp))
     }
 }
 

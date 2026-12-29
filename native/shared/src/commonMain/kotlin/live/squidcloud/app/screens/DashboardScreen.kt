@@ -163,6 +163,7 @@ fun DashboardScreen(
     var tab by remember { mutableStateOf(DashTab.Files) }
     var workspaces by remember { mutableStateOf<List<Workspace>>(emptyList()) }
     var activeWorkspaceId by remember { mutableStateOf<String?>(null) }
+    var workspaceReady by remember { mutableStateOf(false) }
     var folderPath by remember { mutableStateOf("") }
     var query by remember { mutableStateOf("") }
     var findMode by remember { mutableStateOf(false) }
@@ -358,8 +359,9 @@ fun DashboardScreen(
         }
     }
 
-    LaunchedEffect(session.userId, activeWorkspaceId) {
+    LaunchedEffect(session.userId, activeWorkspaceId, workspaceReady) {
         if (!AppPrefs.getBool("media_auto_backup")) return@LaunchedEffect
+        if (!workspaceReady) return@LaunchedEffect
         requestMediaAccess { granted ->
             if (!granted) return@requestMediaAccess
             scope.launchIfActive {

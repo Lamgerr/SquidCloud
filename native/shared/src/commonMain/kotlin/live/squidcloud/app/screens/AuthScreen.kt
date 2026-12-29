@@ -1210,9 +1210,7 @@ private fun OAuthButton(
             modifier = Modifier.size(
                 when (provider) {
                     "github" -> 22.dp
-                    // The official Discord mark sits inside a square viewBox with
-                    // vertical padding, so give it a larger box than the others.
-                    "discord" -> 30.dp
+                    "discord" -> 26.dp
                     else -> 23.dp
                 }
             )

@@ -4,7 +4,6 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -42,12 +41,6 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Vault app: keep decrypted previews, TOTP seeds and API secrets out of
-        // screenshots, screen recordings and the recents thumbnail.
-        window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
-        if (Build.VERSION.SDK_INT >= 33) {
-            setRecentsScreenshotEnabled(false)
-        }
         AndroidHost.context = applicationContext
         AndroidHost.activity = this
         AndroidHost.photoLauncher = registerForActivityResult(
