@@ -96,6 +96,10 @@ class MainActivity : ComponentActivity() {
         // activity; the shared viewer reads it directly.
         if (intent.action == Intent.ACTION_VIEW) {
             val data = intent.data
+            if (data != null && data.scheme.equals("magnet", ignoreCase = true)) {
+                ExternalFileStore.openMagnet(data.toString())
+                return
+            }
             if (data != null && (data.scheme == "content" || data.scheme == "file")) {
                 ExternalFileStore.open(AndroidHost.describeUri(data))
                 return

@@ -2340,8 +2340,9 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
     }
 
     override suspend fun resolveFileKeyForShare(session: AuthSession, fileId: String): String? {
-        val file = fileById(session, fileId) ?: return null
-        return runCatching { Res54.resolveShareKeyMaterial(config, session, file) }.getOrNull()
+        val file = fileById(session, fileId)
+            ?: throw SquidApiException("Could not read this file before sharing. Try again.")
+        return Res54.resolveShareKeyMaterial(config, session, file)
     }
 
     override suspend fun downloadPublicShare(

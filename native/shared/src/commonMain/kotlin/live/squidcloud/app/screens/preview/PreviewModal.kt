@@ -74,6 +74,7 @@ import live.squidcloud.app.data.PlatformBackHandler
 import live.squidcloud.app.data.PlatformImage
 import live.squidcloud.app.data.Res54
 import live.squidcloud.app.data.SquidApi
+import live.squidcloud.app.data.TorrentSource
 import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.deleteLocalFile
 import live.squidcloud.app.data.formatBytes
@@ -457,7 +458,7 @@ private fun PreviewPage(
                     currentCoroutineContext().ensureActive()
                     payloads[file.id] = PreviewPayload.Bytes(bytes)
                 }
-                PreviewKind.Office, PreviewKind.Model3D -> {
+                PreviewKind.Office, PreviewKind.Model3D, PreviewKind.Torrent -> {
                     val bytes = api.previewFile(session, file, null) { p -> progress = p }
                     currentCoroutineContext().ensureActive()
                     payloads[file.id] = PreviewPayload.Bytes(bytes)
@@ -548,6 +549,13 @@ private fun PreviewPage(
                 file = file,
                 font = font
             )
+            payload is PreviewPayload.Bytes && kind == PreviewKind.Torrent -> TorrentStage(
+                source = TorrentSource.TorrentFile(file.name, payload.bytes),
+                file = file,
+                font = font,
+                reduced = reduced,
+                onToast = onToast
+            )
             payload is PreviewPayload.Stream && (kind == PreviewKind.Video || kind == PreviewKind.Audio) ->
                 VideoStage(
                     file = file,
@@ -593,6 +601,7 @@ internal fun PreviewLoading(kind: PreviewKind, progress: Float, font: FontFamily
                 PreviewKind.Pdf -> "Preparing document…"
                 PreviewKind.Image -> "Loading image…"
                 PreviewKind.Text -> "Loading text…"
+                PreviewKind.Torrent -> "Opening torrent…"
                 else -> "Loading…"
             },
             style = authText(font, 13),

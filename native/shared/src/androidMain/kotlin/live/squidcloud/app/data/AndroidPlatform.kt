@@ -288,6 +288,9 @@ actual fun readUriBytes(uri: String): ByteArray? {
     }.getOrNull()
 }
 
+actual fun readLocalFileBytes(path: String): ByteArray? =
+    runCatching { java.io.File(path).readBytes() }.getOrNull()
+
 actual fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String? {
     val ctx = AndroidHost.context ?: return null
     val safeName = name.ifBlank { "squidcloud-file" }

@@ -78,7 +78,12 @@ actual fun PlatformVideo(
             if (!mimeType.isNullOrBlank()) item.setMimeType(mimeType)
             mediaItem = item.build()
         } else {
-            mediaItem = MediaItem.fromUri(Uri.fromFile(File(path)))
+            val localOrHttp = if (path.startsWith("http://") || path.startsWith("https://")) {
+                Uri.parse(path)
+            } else {
+                Uri.fromFile(File(path))
+            }
+            mediaItem = MediaItem.fromUri(localOrHttp)
         }
         builder.build().apply {
             setMediaItem(mediaItem)

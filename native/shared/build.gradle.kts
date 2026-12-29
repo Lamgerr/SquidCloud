@@ -46,6 +46,9 @@ kotlin {
             implementation(libs.androidx.media3.exoplayer)
             implementation(libs.androidx.media3.ui)
             implementation(libs.zxing.core)
+            implementation(libs.libtorrent4j)
+            implementation(libs.libtorrent4j.android.arm64)
+            implementation(libs.libtorrent4j.android.arm)
         }
     }
 }

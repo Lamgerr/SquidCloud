@@ -66,6 +66,7 @@ import live.squidcloud.app.data.SquidApi
 import live.squidcloud.app.data.copyToClipboard
 import live.squidcloud.app.data.deleteLocalFile
 import live.squidcloud.app.data.formatBytes
+import live.squidcloud.app.data.isWrappedShareKey
 import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.shareText
 import live.squidcloud.app.data.unwrapShareKey
@@ -115,8 +116,12 @@ fun PublicShareScreen(
 
     fun resolveShareKey(raw: String?): String? {
         if (raw.isNullOrBlank()) return null
+        if (raw.startsWith("v4k:")) return raw
         val unwrapped = shareSecret?.let { unwrapShareKey(raw, it) }
-        return unwrapped ?: raw
+        if (unwrapped != null) return unwrapped
+        // Legacy shares carry a raw key; a wrapped envelope without the URL
+        // fragment cannot be opened, and returning it would mask the cause.
+        return raw.takeUnless { isWrappedShareKey(it) }
     }
 
     fun reasonText(reason: String?): String = when (reason) {
@@ -184,6 +189,10 @@ fun PublicShareScreen(
             notice = "The owner made this link view only."
             return
         }
+        if (targetKey == null && !file?.sharedEncryptionKey.isNullOrBlank()) {
+            notice = "This link is missing its private decryption fragment. Open the full link the owner sent."
+            return
+        }
         downloading = targetId
         progress = 0f
         notice = null
@@ -231,6 +240,10 @@ fun PublicShareScreen(
 
     fun loadPreview(targetId: String, targetKey: String?) {
         if (downloading != null) return
+        if (targetKey == null && !file?.sharedEncryptionKey.isNullOrBlank()) {
+            notice = "This link is missing its private decryption fragment. Open the full link the owner sent."
+            return
+        }
         downloading = targetId
         progress = 0f
         scope.launchIfActive {

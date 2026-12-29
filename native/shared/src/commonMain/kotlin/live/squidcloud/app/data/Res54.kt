@@ -67,21 +67,31 @@ internal object Res54 {
      * v2 files get the raw file key. The caller wraps it with the share secret.
      */
     suspend fun resolveShareKeyMaterial(config: SquidConfig, session: AuthSession, file: FileItem): String? {
-        val meta = parse(file) ?: return null
+        val meta = parse(file)
+        if (meta == null) {
+            if (file.encryptionKey == V4_LABEL) {
+                throw SquidApiException("This file's vault metadata is unreadable. Try again.")
+            }
+            return null
+        }
         val v4 = meta.v4
         if (v4 == null) return resolveKey(config, session, file, meta)
         val master = VaultSession.masterCopy()
             ?: throw SquidApiException("Unlock your vault to share this file")
         return try {
-            val salt = base64UrlDecode(v4.saltB64)
-            val key = hkdfSha256(
-                master, salt,
-                "squidcloud/e2e-v4/file|${v4.userId.orEmpty()}|${v4.fileId}".encodeToByteArray(), 32
-            )
+            val key = deriveV4FileKey(master, v4)
             try { "v4k:" + base64Encode(key) } finally { key.fill(0) }
         } finally {
             master.fill(0)
         }
+    }
+
+    private fun deriveV4FileKey(master: ByteArray, v4: V4Meta): ByteArray {
+        val salt = base64UrlDecode(v4.saltB64)
+        return hkdfSha256(
+            master, salt,
+            "squidcloud/e2e-v4/file|${v4.userId.orEmpty()}|${v4.fileId}".encodeToByteArray(), 32
+        )
     }
 
     fun parse(file: FileItem): Meta? {
@@ -259,10 +269,15 @@ internal object Res54 {
         if (meta == null) return downloadSharedRaw(config, item, shareId, onProgress)
         if (meta.v4 != null) {
             val marker = item.encryptionKey
-            if (!marker.startsWith("v4k:")) {
-                throw SquidApiException("This share was created before vault sharing was supported. Ask the owner for a new link.")
-            }
-            val key = base64UrlDecode(marker.removePrefix("v4k:"))
+            val explicit = if (marker.startsWith("v4k:")) base64UrlDecode(marker.removePrefix("v4k:")) else null
+            // Shares created before the native v4 share flow carry the literal
+            // `e2e_v4` label. The owner's own device can still open its own
+            // link while the vault is unlocked.
+            val key = explicit ?: VaultSession.masterCopy()?.let { master ->
+                try { deriveV4FileKey(master, meta.v4) } finally { master.fill(0) }
+            } ?: throw SquidApiException(
+                "This link does not contain the file key. Ask the owner to share it again from the latest SquidCloud app."
+            )
             val sealed = ArrayList<ByteArray>(meta.chunks.size)
             meta.chunks.forEachIndexed { index, chunk ->
                 sealed += fetchSharedChunk(config, chunk, shareId, password, country)

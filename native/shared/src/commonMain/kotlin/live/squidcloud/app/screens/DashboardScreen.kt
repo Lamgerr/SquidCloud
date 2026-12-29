@@ -110,6 +110,7 @@ import live.squidcloud.app.data.FolderItem
 import live.squidcloud.app.data.AppPrefs
 import live.squidcloud.app.data.MediaBackup
 import live.squidcloud.app.data.requestMediaAccess
+import live.squidcloud.app.data.Res54
 import live.squidcloud.app.data.ShareLink
 import live.squidcloud.app.data.SignalItem
 import live.squidcloud.app.data.SharedFileInfo
@@ -618,7 +619,7 @@ fun DashboardScreen(
         }
     }
 
-    fun shareFile(file: FileItem) {
+    fun openShare(file: FileItem) {
         shareTarget = ShareTarget(
             id = file.id,
             name = file.name,
@@ -626,6 +627,14 @@ fun DashboardScreen(
             type = file.type,
             sizeBytes = file.sizeBytes
         )
+    }
+
+    fun shareFile(file: FileItem) {
+        if (!file.isFolder && Res54.requiresVault(file) && !VaultSession.isUnlocked) {
+            unlockVaultSheet { openShare(file) }
+            return
+        }
+        openShare(file)
     }
 
     fun iconColourSheet() {

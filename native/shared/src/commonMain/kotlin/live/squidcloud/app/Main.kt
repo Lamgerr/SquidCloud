@@ -69,6 +69,7 @@ import live.squidcloud.app.screens.PublicShareScreen
 import live.squidcloud.app.screens.UpdateDialog
 import live.squidcloud.app.screens.SupportScreen
 import live.squidcloud.app.screens.preview.ExternalPreviewScreen
+import live.squidcloud.app.screens.preview.MagnetPreviewScreen
 import live.squidcloud.app.screens.launchIfActive
 import live.squidcloud.app.theme.SquidColor
 import live.squidcloud.app.theme.SquidTheme
@@ -277,8 +278,7 @@ fun SquidApp(
             }
             link.magnet?.let {
                 onDeepLinkHandled()
-                // Magnet links belong to the system torrent/video client.
-                openUrl(it)
+                ExternalFileStore.openMagnet(it)
                 return@LaunchedEffect
             }
             // Web auth redirects: ?next= (stored pre-OAuth) and ?tab=signup.
@@ -457,6 +457,15 @@ fun SquidApp(
             ExternalFileStore.pending?.let { external ->
                 ExternalPreviewScreen(
                     info = external,
+                    font = viewerFont,
+                    reduced = viewerReduced,
+                    onClose = { ExternalFileStore.close() }
+                )
+            }
+
+            ExternalFileStore.pendingMagnet?.let { magnet ->
+                MagnetPreviewScreen(
+                    magnet = magnet,
                     font = viewerFont,
                     reduced = viewerReduced,
                     onClose = { ExternalFileStore.close() }

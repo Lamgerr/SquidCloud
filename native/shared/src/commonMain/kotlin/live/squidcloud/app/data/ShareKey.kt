@@ -25,6 +25,20 @@ internal fun wrapShareKey(rawKey: String, shareSecret: String): String {
     return base64Encode(combined)
 }
 
+/** True when [raw] is a `wrapShareKey` envelope rather than a usable key. */
+internal fun isWrappedShareKey(raw: String): Boolean {
+    val bytes = runCatching { base64UrlDecode(raw) }.getOrNull() ?: return false
+    if (bytes.size < 4 + 12 + 16) return false
+    val aadLen = (bytes[0].toInt() and 0xFF) or
+        ((bytes[1].toInt() and 0xFF) shl 8) or
+        ((bytes[2].toInt() and 0xFF) shl 16) or
+        ((bytes[3].toInt() and 0xFF) shl 24)
+    if (aadLen <= 0 || 4 + aadLen + 12 + 16 > bytes.size) return false
+    return runCatching {
+        bytes.copyOfRange(4, 4 + aadLen).decodeToString().startsWith("res54-v2-")
+    }.getOrDefault(false)
+}
+
 internal fun unwrapShareKey(wrapped: String, shareSecret: String): String? {
     val bytes = runCatching { base64UrlDecode(wrapped) }.getOrNull() ?: return null
     if (bytes.size < 4 + 12 + 16) return null

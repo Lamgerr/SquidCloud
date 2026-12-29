@@ -2,7 +2,7 @@ package live.squidcloud.app.screens.preview
 
 import live.squidcloud.app.data.FileItem
 
-enum class PreviewKind { Image, Video, Audio, Pdf, Text, Office, Model3D, Archive, Generic }
+enum class PreviewKind { Image, Video, Audio, Pdf, Text, Office, Model3D, Archive, Torrent, Generic }
 
 private val imageExt = setOf("jpg", "jpeg", "png", "gif", "webp", "bmp", "heic", "heif", "avif")
 private val videoExt = setOf("mp4", "m4v", "mov", "webm", "mkv", "3gp", "avi", "ts")
@@ -32,6 +32,7 @@ fun previewKind(file: FileItem): PreviewKind {
         ext in officeExt || mime.contains("wordprocessingml") || mime.contains("spreadsheetml") ||
             mime.contains("presentationml") || mime == "application/rtf" -> PreviewKind.Office
         ext in modelExt || mime.contains("model/") || mime.contains("gltf") -> PreviewKind.Model3D
+        ext == "torrent" || mime.contains("bittorrent") -> PreviewKind.Torrent
         mime.contains("zip") || mime.contains("archive") || mime.contains("compressed") ||
             ext in archiveExt -> PreviewKind.Archive
         else -> PreviewKind.Generic
@@ -47,6 +48,7 @@ fun previewLabel(kind: PreviewKind): String = when (kind) {
     PreviewKind.Office -> "Document"
     PreviewKind.Model3D -> "3D model"
     PreviewKind.Archive -> "Archive"
+    PreviewKind.Torrent -> "Torrent"
     PreviewKind.Generic -> "File"
 }
 

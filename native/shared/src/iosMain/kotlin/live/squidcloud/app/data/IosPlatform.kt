@@ -195,6 +195,7 @@ actual object DocumentPicker {
 }
 
 actual fun readUriBytes(uri: String): ByteArray? = null
+actual fun readLocalFileBytes(path: String): ByteArray? = null
 
 actual fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String? = null
 

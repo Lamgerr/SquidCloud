@@ -369,8 +369,11 @@ expect fun pendingSharedFiles(): List<SharedFileInfo>
 object ExternalFileStore {
     var pending by mutableStateOf<SharedFileInfo?>(null)
         private set
-    fun open(file: SharedFileInfo) { pending = file }
-    fun close() { pending = null }
+    var pendingMagnet by mutableStateOf<String?>(null)
+        private set
+    fun open(file: SharedFileInfo) { pending = file; pendingMagnet = null }
+    fun openMagnet(uri: String) { pendingMagnet = uri; pending = null }
+    fun close() { pending = null; pendingMagnet = null }
 }
 
 /** Reads exactly [length] bytes at [offset] from a content URI without loading the whole file. */
@@ -417,6 +420,9 @@ expect object DocumentPicker {
 
 /** Reads bytes for a content URI (shared/picked files). */
 expect fun readUriBytes(uri: String): ByteArray?
+
+/** Reads an app-local file (torrent cache) from an absolute path. */
+expect fun readLocalFileBytes(path: String): ByteArray?
 
 /** Saves a downloaded file into the system Downloads folder; returns a display path or null. */
 expect fun saveToDownloads(name: String, mime: String, bytes: ByteArray): String?

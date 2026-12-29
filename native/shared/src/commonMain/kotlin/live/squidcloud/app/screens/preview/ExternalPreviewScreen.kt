@@ -32,6 +32,7 @@ import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.XIcon
 import live.squidcloud.app.data.FileItem
 import live.squidcloud.app.data.SharedFileInfo
+import live.squidcloud.app.data.TorrentSource
 import live.squidcloud.app.data.copyUriToCache
 import live.squidcloud.app.data.formatBytes
 import live.squidcloud.app.data.mimeTypeForName
@@ -90,6 +91,15 @@ fun ExternalPreviewScreen(
             kind == PreviewKind.Pdf -> {
                 val p = path
                 if (p != null) PdfStage(p, file, font, reduced) else GenericStage(file, font, reduced)
+            }
+            kind == PreviewKind.Torrent -> {
+                val b = bytes
+                if (b != null) TorrentStage(
+                    source = TorrentSource.TorrentFile(info.name, b),
+                    file = file,
+                    font = font,
+                    reduced = reduced
+                ) else GenericStage(file, font, reduced)
             }
             kind == PreviewKind.Image -> {
                 val b = bytes
