@@ -902,7 +902,7 @@ private fun AuthMore(
                     ).forEachIndexed { i, (provider, icon) ->
                         if (i > 0) Spacer(Modifier.width(8.dp))
                         OAuthButton(
-                            provider = provider, icon = icon, reduced = reduced,
+                            provider = provider, icon = icon, font = font, reduced = reduced,
                             modifier = Modifier.weight(1f),
                             onClick = { onOAuth(provider) }
                         )
@@ -1186,10 +1186,18 @@ private fun FingerprintMark(modifier: Modifier = Modifier.size(30.dp)) {
 
 @Composable
 private fun OAuthButton(
-    provider: String, icon: ImageVector, reduced: Boolean,
+    provider: String, icon: ImageVector,
+    font: androidx.compose.ui.text.font.FontFamily,
+    reduced: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
+    val label = when (provider) {
+        "github" -> "GitHub"
+        "google" -> "Google"
+        "discord" -> "Discord"
+        else -> provider.replaceFirstChar { it.uppercase() }
+    }
     PressBox(
         onClick = onClick, reduced = reduced,
         modifier = modifier
@@ -1201,18 +1209,27 @@ private fun OAuthButton(
                 )
             )
             .border(1.dp, Color(0xFF2A2C2A), RoundedCornerShape(99.dp))
-            .semantics { contentDescription = "Continue with ${provider.replaceFirstChar { it.uppercase() }}" }
+            .semantics { contentDescription = "Continue with $label" }
     ) {
-        androidx.compose.foundation.Image(
-            imageVector = icon,
-            contentDescription = null,
-            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-            modifier = if (provider == "discord") {
-                Modifier.size(22.dp)
-            } else {
-                Modifier.size(if (provider == "github") 22.dp else 23.dp)
-            }
-        )
+        Row(
+            Modifier.fillMaxSize().padding(horizontal = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            androidx.compose.foundation.Image(
+                imageVector = icon,
+                contentDescription = null,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier.size(19.dp)
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                label,
+                style = authText(font, 12, bold = true),
+                color = AuthColor.Ink,
+                maxLines = 1
+            )
+        }
     }
 }
 
