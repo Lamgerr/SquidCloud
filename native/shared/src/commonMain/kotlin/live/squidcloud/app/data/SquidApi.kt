@@ -533,8 +533,10 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
     }
 
     override suspend fun signUp(email: String, password: String, fullName: String): AuthSession {
-        // Server-side abuse gate first (AuthContext.signUp; fails open).
-        runCatching {
+        // Server-side abuse gate first. Fail closed: the auth.users trigger
+        // rejects an email signup unless this guard recorded an allowed decision.
+        var guardAllowed = false
+        try {
             val guardBody = buildJsonObject { put("email", email) }.toString()
             val guardRes = HttpTransport.execute(
                 HttpRequest(
@@ -542,19 +544,26 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
                     headers(jsonBody = true), guardBody
                 )
             )
-            if (guardRes.statusCode in 200..299) {
-                val guard = json.parseToJsonElement(guardRes.body).jsonObject
-                if (guard["allowed"]?.let { it is JsonPrimitive && it.content == "false" } == true) {
-                    val reasons = (guard["reasons"] as? JsonArray)?.mapNotNull { el ->
-                        (el as? JsonPrimitive)?.contentOrNull
-                            ?: (el as? JsonObject)?.let { it.str("reason").ifBlank { it.str("code") } }
-                    }?.filter { it.isNotBlank() } ?: emptyList()
-                    throw SquidApiException(guardMessage(reasons))
-                }
+            if (guardRes.statusCode !in 200..299) {
+                throw SquidApiException("Signup blocked: verification is temporarily unavailable. Please try again.")
             }
-        }.onFailure { e ->
-            // Explicit denies always block; transport errors fail open.
-            if (e is SquidApiException && e.message?.startsWith("Signup blocked") == true) throw e
+            val guard = json.parseToJsonElement(guardRes.body).jsonObject
+            val allowed = (guard["allowed"] as? JsonPrimitive)?.booleanOrNull == true
+            if (!allowed) {
+                val reasons = (guard["reasons"] as? JsonArray)?.mapNotNull { el ->
+                    (el as? JsonPrimitive)?.contentOrNull
+                        ?: (el as? JsonObject)?.let { it.str("reason").ifBlank { it.str("code") } }
+                }?.filter { it.isNotBlank() } ?: emptyList()
+                throw SquidApiException(guardMessage(reasons))
+            }
+            guardAllowed = true
+        } catch (e: SquidApiException) {
+            throw e
+        } catch (e: Throwable) {
+            throw SquidApiException("Signup blocked: verification is temporarily unavailable. Please try again.")
+        }
+        if (!guardAllowed) {
+            throw SquidApiException("Signup blocked: verification is temporarily unavailable. Please try again.")
         }
         val body = buildJsonObject {
             put("email", email); put("password", password)

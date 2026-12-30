@@ -309,6 +309,38 @@ fun TotpChallenge(
                     .padding(horizontal = 8.dp, vertical = 8.dp)
             )
         }
+        if (factors.size > 1) {
+            Spacer(Modifier.height(14.dp))
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                factors.forEachIndexed { index, factor ->
+                    val selected = factor.id == selectedFactorId
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .height(38.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (selected) AuthColor.Sage.copy(alpha = 0.14f) else Color(0xFF1D1E1D))
+                            .border(
+                                1.dp,
+                                if (selected) AuthColor.Sage.copy(alpha = 0.7f) else Color(0xFF343634),
+                                RoundedCornerShape(99.dp)
+                            )
+                            .clickable(enabled = !verifying) { onSelectFactor(factor.id) },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            factor.name.ifBlank { "Authenticator ${index + 1}" },
+                            style = authText(font, 12, bold = selected),
+                            color = if (selected) AuthColor.Ink else AuthColor.Mute,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+        }
         Spacer(Modifier.height(22.dp))
         ContinueButton(
             verifying = verifying,
