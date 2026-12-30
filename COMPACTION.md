@@ -284,7 +284,9 @@ All work stayed in `native/` except the optional web snapshot crypto helper + mi
   `assert_pin_authorized_operation` are service-role only; the PIN
   authorization table and `api_credit_log` no longer accept client writes;
   public `file_requests` enumeration is closed while the definer lookup RPC
-  remains for upload pages.
+  remains for upload pages. `kza-signup-guard` was redeployed (version 12)
+  with the hardened IP resolution and fail-closed decision insert; a live
+  smoke test returns a normal decision payload.
 - Native build: versionCode 17 / 12.0.11, CI run `52793955378` green. Release
   APK stored locally at `native/releases/squidcloud-android-12.0.11.apk`
   (SHA-256 `043c2fcc2264a619e81333fa4fe6cd2678777ad4c81538a20e9f66d7edb194ac`,
