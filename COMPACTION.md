@@ -276,15 +276,17 @@ All work stayed in `native/` except the optional web snapshot crypto helper + mi
   gained self-only guards. `profiles` regained column-scoped UPDATE so profile
   saves stop returning 403.
 - Native TOTP now shows authenticator chips when an account has multiple
-  factors; signup fails closed through the same guard.
+  factors; signup fails closed through the same guard. Auth providers render
+  as icon + visible name in one row, so the Discord glyph is no longer an
+  unlabelled squeezed icon.
 - Additional production grants removed: `reset_all_api_credits`,
   `get_credit_usage_stats`, `grant_pin_operation_authorization`, and
   `assert_pin_authorized_operation` are service-role only; the PIN
   authorization table and `api_credit_log` no longer accept client writes;
   public `file_requests` enumeration is closed while the definer lookup RPC
   remains for upload pages.
-- Native build: versionCode 16 / 12.0.10, CI run `52791908121` green. Release
-  APK stored locally at `native/releases/squidcloud-android-12.0.10.apk`
-  (41 MB, SHA-256 `c9511e5f0e05f1a09c83f941a89e08bc8b664dd34a635b0e720ee9c77b943cfe`,
+- Native build: versionCode 17 / 12.0.11, CI run `52793955378` green. Release
+  APK stored locally at `native/releases/squidcloud-android-12.0.11.apk`
+  (SHA-256 `043c2fcc2264a619e81333fa4fe6cd2678777ad4c81538a20e9f66d7edb194ac`,
   same `CN=SquidCloud` upload key as prior builds).
 
