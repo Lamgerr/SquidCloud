@@ -1212,7 +1212,7 @@ private fun OAuthButton(
             .semantics { contentDescription = "Continue with $label" }
     ) {
         Row(
-            Modifier.fillMaxSize().padding(horizontal = 10.dp),
+            Modifier.fillMaxSize().padding(horizontal = 6.dp),
             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1220,12 +1220,12 @@ private fun OAuthButton(
                 imageVector = icon,
                 contentDescription = null,
                 contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(18.dp)
             )
-            Spacer(Modifier.width(6.dp))
+            Spacer(Modifier.width(5.dp))
             Text(
                 label,
-                style = authText(font, 12, bold = true),
+                style = authText(font, 11, bold = true),
                 color = AuthColor.Ink,
                 maxLines = 1
             )
