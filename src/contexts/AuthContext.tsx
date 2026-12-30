@@ -283,18 +283,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const signUp = async (email: string, password: string, fullName: string) => {
     try {
       // Server-side abuse gate: disposable mail, duplicate identities, VPN and
-      // hosting IPs, geo fence. Fails open on transport errors so a guard
-      // outage cannot stop all registrations; an explicit deny always blocks.
+      // hosting IPs, geo fence. Fail closed: the auth.users trigger rejects an
+      // email signup unless this guard recorded an allowed decision.
+      let guard: { allowed?: boolean; reasons?: string[] } | null = null;
       try {
-        const { data: guard } = await supabase.functions.invoke('kza-signup-guard', {
+        const { data, error } = await supabase.functions.invoke('kza-signup-guard', {
           body: { email },
         });
-        if (guard && guard.allowed === false) {
-          throw new Error(guardMessage(guard.reasons));
-        }
+        if (error) throw error;
+        guard = data;
       } catch (guardErr) {
-        if (guardErr instanceof Error && guardErr.message.startsWith('Signup blocked')) throw guardErr;
-        console.warn('[signup-guard] unavailable, proceeding', guardErr);
+        console.warn('[signup-guard] unavailable', guardErr);
+        throw new Error('Signup blocked: verification is temporarily unavailable. Please try again.');
+      }
+      if (!guard || guard.allowed !== true) {
+        throw new Error(guardMessage(guard?.reasons));
       }
 
       const { error } = await supabase.auth.signUp({ 

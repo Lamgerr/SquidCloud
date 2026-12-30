@@ -1,7 +1,7 @@
 import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { getIpIntel } from "../_shared/net-intel.ts";
-import { clientIp, cdnCountry } from "../_shared/client-ip.ts";
+import { clientIp } from "../_shared/client-ip.ts";
 
 // Pre-signup gate. Runs before auth.signUp, so it must stay callable without a
 // session; the per-IP decision cap is what keeps it from being a free oracle.
@@ -91,7 +91,9 @@ serve(async (req: Request, info?: { remoteAddr?: { hostname?: string } }) => {
     score += 60;
   }
 
-  const country = intel.country ?? cdnCountry(req);
+  // Only the resolved IP-intel country is trusted. cf-ipcountry is a client
+  // header on this runtime and must not be able to pick an allowed region.
+  const country = intel.country;
   if (country) {
     const { data: geo } = await supabase.rpc("kza_geo_evaluate", { p_country: country, p_context: "signup" });
     if (geo?.blocked === true) {
@@ -125,7 +127,11 @@ serve(async (req: Request, info?: { remoteAddr?: { hostname?: string } }) => {
 
   const allowed = reasons.length === 0;
 
-  await supabase.from("kza_signup_decisions").insert({
+  if (!emailHash) {
+    return json({ allowed: false, reasons: ["guard_unavailable"] }, 503);
+  }
+
+  const { error: decisionError } = await supabase.from("kza_signup_decisions").insert({
     email_hash: emailHash,
     email_domain: domain,
     ip,
@@ -134,6 +140,13 @@ serve(async (req: Request, info?: { remoteAddr?: { hostname?: string } }) => {
     score,
     reasons,
   });
+
+  // The auth.users trigger requires this row for an allowed signup. Never
+  // return allowed when the decision was not durably recorded.
+  if (decisionError) {
+    console.error("[signup-guard] decision insert failed", decisionError.message);
+    return json({ allowed: false, reasons: ["guard_unavailable"] }, 503);
+  }
 
   return json({
     allowed,

@@ -1,11 +1,10 @@
 // Client IP resolution for the Supabase edge runtime.
 //
 // The runtime reports the socket address as 0.0.0.0, so headers are the only
-// source. Preference order is by who writes the header last:
-//   1. cf-connecting-ip  - Cloudflare overwrites this, so it cannot be spoofed
-//   2. x-forwarded-for   - take the LAST hop: proxies append, so the last entry
-//                          is the one added closest to us, not a client guess
-//   3. x-real-ip
+// source. Supabase does not terminate on Cloudflare, so a client-supplied
+// cf-connecting-ip must never outrank the proxy-written x-forwarded-for. Take
+// the LAST forwarded hop: proxies append, so the last entry is the one added
+// closest to us, not a client guess. x-real-ip is a fallback, then the socket.
 // Anything that does not parse as a public address becomes 'unknown' so callers
 // can decide their own fail-open/fail-closed behaviour.
 
@@ -22,9 +21,7 @@ const clean = (value: string | null | undefined): string => {
 };
 
 export function clientIp(req: Request, socketAddr?: string): string {
-  const cf = (req.headers.get('cf-connecting-ip') ?? '').trim();
   const candidates = [
-    cf,
     clean(req.headers.get('x-forwarded-for')),
     (req.headers.get('x-real-ip') ?? '').trim(),
     (socketAddr ?? '').trim(),
