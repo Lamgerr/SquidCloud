@@ -8,6 +8,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
@@ -116,6 +117,19 @@ interface SquidApi {
 
     /** Resolves the owner-side file key that a share link may wrap. */
     suspend fun resolveFileKeyForShare(session: AuthSession, fileId: String): String?
+
+    // Vault-encrypted thumbnails (client-side encryption; server stores opaque envelopes)
+    suspend fun listFileSnapshots(session: AuthSession): List<FileSnapshotRecord> = emptyList()
+    suspend fun putFileSnapshot(
+        session: AuthSession,
+        fileId: String,
+        ciphertext: String,
+        iv: String,
+        salt: String
+    ) = Unit
+    suspend fun deleteFileSnapshot(session: AuthSession, fileId: String) = Unit
+    suspend fun getFileSnapshotSetting(session: AuthSession): Boolean = false
+    suspend fun setFileSnapshotSetting(session: AuthSession, enabled: Boolean) = Unit
 
     /** Downloads one file through a public share using the released chunk index. */
     suspend fun downloadPublicShare(
@@ -940,6 +954,76 @@ class SupabaseHttpApi(private val config: SquidConfig) : SquidApi {
             json.parseToJsonElement(res.body).jsonArray.firstOrNull()?.jsonObject
         }.getOrNull() ?: return JsonObject(emptyMap())
         return row["settings"] as? JsonObject ?: JsonObject(emptyMap())
+    }
+
+    override suspend fun listFileSnapshots(session: AuthSession): List<FileSnapshotRecord> {
+        val res = call(
+            HttpRequest(
+                "GET",
+                "${config.supabaseUrl}/rest/v1/file_snapshots?select=file_id,ciphertext,iv,salt" +
+                    "&user_id=eq.${session.userId}&order=created_at.desc&limit=5000",
+                headers(session)
+            )
+        )
+        val rows = runCatching { json.parseToJsonElement(res.body).jsonArray }.getOrElse { JsonArray(emptyList()) }
+        return rows.mapNotNull { element ->
+            val row = element as? JsonObject ?: return@mapNotNull null
+            val fileId = row.str("file_id").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val cipher = row.str("ciphertext").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val iv = row.str("iv").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val salt = row.str("salt").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            FileSnapshotRecord(fileId, cipher, iv, salt)
+        }
+    }
+
+    override suspend fun putFileSnapshot(
+        session: AuthSession,
+        fileId: String,
+        ciphertext: String,
+        iv: String,
+        salt: String
+    ) {
+        val body = buildJsonObject {
+            put("file_id", fileId)
+            put("user_id", session.userId)
+            put("version", 1)
+            put("ciphertext", ciphertext)
+            put("iv", iv)
+            put("salt", salt)
+        }.toString()
+        call(
+            HttpRequest(
+                "POST",
+                "${config.supabaseUrl}/rest/v1/file_snapshots?on_conflict=file_id",
+                headers(session, jsonBody = true) +
+                    ("Prefer" to "resolution=merge-duplicates,return=minimal"),
+                body
+            )
+        )
+    }
+
+    override suspend fun deleteFileSnapshot(session: AuthSession, fileId: String) {
+        call(
+            HttpRequest(
+                "DELETE",
+                "${config.supabaseUrl}/rest/v1/file_snapshots?file_id=eq.$fileId&user_id=eq.${session.userId}",
+                headers(session)
+            )
+        )
+    }
+
+    override suspend fun getFileSnapshotSetting(session: AuthSession): Boolean {
+        val settings = runCatching { getEncryptionSettings(session) }.getOrDefault(JsonObject(emptyMap()))
+        return (settings["file_snapshots_enabled"] as? JsonPrimitive)?.booleanOrNull ?: false
+    }
+
+    override suspend fun setFileSnapshotSetting(session: AuthSession, enabled: Boolean) {
+        val settings = getEncryptionSettings(session)
+        val updated = buildJsonObject {
+            for ((k, v) in settings) put(k, v)
+            put("file_snapshots_enabled", enabled)
+        }
+        upsertEncryptionSettings(session, updated)
     }
 
     private suspend fun upsertEncryptionSettings(session: AuthSession, settings: JsonObject) {

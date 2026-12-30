@@ -382,6 +382,7 @@ fun AccountSettingsScreen(
     var initialFull by remember { mutableStateOf(profile?.fullName.orEmpty()) }
     var initialDisplay by remember { mutableStateOf(profile?.displayName.orEmpty()) }
     var profileTouched by remember { mutableStateOf(false) }
+    var snapshotPreviews by remember { mutableStateOf(live.squidcloud.app.data.FileSnapshotStore.isEnabled()) }
 
     // ---- load account state ----
     LaunchedEffect(session) {
@@ -403,6 +404,12 @@ fun AccountSettingsScreen(
         secMfa = runSuspendCatching { api.listMfaFactors(session) }.getOrNull()?.isNotEmpty() ?: false
         bioSettings = runSuspendCatching { api.getBiometricSettings(session) }.getOrDefault(BioSettings())
         apiKeys = runSuspendCatching { api.listApiKeys(session) }.getOrDefault(emptyList())
+        runSuspendCatching { api.getFileSnapshotSetting(session) }.onSuccess { enabled ->
+            snapshotPreviews = enabled
+            if (enabled && VaultSession.isUnlocked) {
+                live.squidcloud.app.data.FileSnapshotStore.load(api, session)
+            }
+        }
     }
 
     LaunchedEffect(detail, storageTick) {
@@ -428,6 +435,24 @@ fun AccountSettingsScreen(
     val initial = firstName.firstOrNull()?.uppercase() ?: "A"
 
     // ---- helpers bound to this screen's state (declared as local fns via ctx) ----
+    fun snapshotToggle() {
+        scope.launchIfActive {
+            val next = !snapshotPreviews
+            runSuspendCatching {
+                api.setFileSnapshotSetting(session, next)
+                live.squidcloud.app.data.FileSnapshotStore.applyEnabled(next)
+            }.onSuccess {
+                snapshotPreviews = next
+                toast(if (next) "Encrypted previews on" else "Encrypted previews off")
+                if (next && VaultSession.isUnlocked) {
+                    live.squidcloud.app.data.FileSnapshotStore.load(api, session)
+                }
+            }.onFailure {
+                toast(it.message ?: "Could not update previews")
+            }
+        }
+    }
+
     fun vaultPinAction() {
         if (VaultSession.isUnlocked) {
             VaultSession.lock()
@@ -542,6 +567,8 @@ fun AccountSettingsScreen(
         },
         secPk = secPk,
         secMfa = secMfa,
+        snapshotPreviews = snapshotPreviews,
+        onSnapshotToggle = { snapshotToggle() },
         bioEnabled = bioSettings.enabled && bioSettings.requireOnStartup,
         notifPrefs = notifPrefs,
         apiKeys = apiKeys,
@@ -2066,6 +2093,15 @@ private fun SettingsDetail(
                 }
                 animChild {
                     SettingsSwitchRow(
+                        ShieldCheckIcon,
+                        ctx.snapshotPreviews,
+                        "File previews",
+                        "Encrypted thumbnails on this device",
+                        reduced
+                    ) { ctx.onSnapshotToggle() }
+                }
+                animChild {
+                    SettingsSwitchRow(
                         LockKeyholeIcon,
                         AppLock.configured,
                         "App lock",
@@ -2679,6 +2715,8 @@ private class SettingsCtx(
     val onSaveProfile: () -> Unit,
     val secPk: Boolean,
     val secMfa: Boolean,
+    val snapshotPreviews: Boolean,
+    val onSnapshotToggle: () -> Unit,
     val bioEnabled: Boolean,
     val notifPrefs: NotifPrefs,
     val apiKeys: List<ApiKey>,

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.CheckSmallIcon
 import live.squidcloud.app.components.icons.ChevronLeftIcon
@@ -62,6 +63,7 @@ import live.squidcloud.app.components.icons.GaugeIcon
 import live.squidcloud.app.components.icons.PauseIcon
 import live.squidcloud.app.components.icons.PlayIcon
 import live.squidcloud.app.components.icons.Rewind10Icon
+import live.squidcloud.app.components.icons.MaximizeIcon
 import live.squidcloud.app.components.icons.RotateCwIcon
 import live.squidcloud.app.components.icons.VolumeIcon
 import live.squidcloud.app.components.icons.VolumeXIcon
@@ -87,7 +89,8 @@ internal fun VideoStage(
     audioOnly: Boolean,
     font: FontFamily,
     reduced: Boolean,
-    stream: MediaStream? = null
+    stream: MediaStream? = null,
+    onToggleFullscreen: (() -> Unit)? = null
 ) {
     val state = remember(path, stream) { VideoPlaybackState() }
     var chrome by remember { mutableStateOf(true) }
@@ -96,9 +99,10 @@ internal fun VideoStage(
     var flashLeft by remember { mutableStateOf(true) }
     var widthPx by remember { mutableIntStateOf(1) }
     var speedMenu by remember { mutableStateOf(false) }
+    var trackMenu by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(state.isPlaying, chrome, interaction) {
-        if (state.isPlaying && chrome && !speedMenu) {
+        if (state.isPlaying && chrome && !speedMenu && trackMenu == null) {
             delay(3200)
             chrome = false
         }
@@ -137,6 +141,7 @@ internal fun VideoStage(
                         onTap = {
                             chrome = !chrome
                             speedMenu = false
+                            trackMenu = null
                             interaction++
                         },
                         onDoubleTap = { offset ->
@@ -202,12 +207,28 @@ internal fun VideoStage(
                 font = font,
                 reduced = reduced,
                 speedMenu = speedMenu,
-                onSpeedMenu = { speedMenu = !speedMenu },
+                trackMenu = trackMenu,
+                onSpeedMenu = { speedMenu = !speedMenu; trackMenu = null },
                 onSpeed = {
                     state.setSpeed(it)
                     speedMenu = false
                     interaction++
                 },
+                onTrackMenu = { menu ->
+                    trackMenu = if (trackMenu == menu) null else menu
+                    speedMenu = false
+                },
+                onSelectAudio = {
+                    state.selectAudio(it)
+                    trackMenu = null
+                    interaction++
+                },
+                onSelectSubtitle = {
+                    state.selectSubtitle(it)
+                    trackMenu = null
+                    interaction++
+                },
+                onToggleFullscreen = onToggleFullscreen,
                 onInteract = { interaction++ }
             )
         }
@@ -221,8 +242,13 @@ private fun VideoChrome(
     font: FontFamily,
     reduced: Boolean,
     speedMenu: Boolean,
+    trackMenu: String?,
     onSpeedMenu: () -> Unit,
     onSpeed: (Float) -> Unit,
+    onTrackMenu: (String) -> Unit,
+    onSelectAudio: (String) -> Unit,
+    onSelectSubtitle: (String?) -> Unit,
+    onToggleFullscreen: (() -> Unit)?,
     onInteract: () -> Unit
 ) {
     Box(Modifier.fillMaxSize()) {
@@ -315,13 +341,41 @@ private fun VideoChrome(
                     V6Icon(if (state.volume > 0f) VolumeIcon else VolumeXIcon, Color.White, 16.dp)
                 }
                 Spacer(Modifier.weight(1f))
-                if (!audioOnly) {
+                if (!audioOnly && state.videoWidth > 0) {
                     Text(
-                        if (state.videoWidth > 0) "${state.videoWidth}×${state.videoHeight}" else "",
+                        "${state.videoWidth}×${state.videoHeight}",
                         style = authText(font, 10).copy(fontFamily = FontFamily.Monospace),
                         color = Color.White.copy(alpha = 0.38f)
                     )
-                    Spacer(Modifier.width(10.dp))
+                    Spacer(Modifier.width(8.dp))
+                }
+                if (state.audioTracks.size > 1) {
+                    TrackChip(
+                        label = "Audio",
+                        active = trackMenu == "audio",
+                        font = font,
+                        onClick = { onTrackMenu("audio") }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (state.subtitleTracks.isNotEmpty() || state.selectedSubtitleId != null) {
+                    TrackChip(
+                        label = "CC",
+                        active = trackMenu == "subs" || state.selectedSubtitleId != null,
+                        font = font,
+                        onClick = { onTrackMenu("subs") }
+                    )
+                    Spacer(Modifier.width(6.dp))
+                }
+                if (onToggleFullscreen != null && !audioOnly) {
+                    PreviewGlassButton(
+                        description = "Full screen landscape",
+                        size = 34.dp,
+                        onClick = { onToggleFullscreen(); onInteract() }
+                    ) {
+                        V6Icon(MaximizeIcon, Color.White, 15.dp)
+                    }
+                    Spacer(Modifier.width(6.dp))
                 }
                 Row(
                     Modifier
@@ -373,6 +427,94 @@ private fun VideoChrome(
                 }
             }
         }
+
+        if (trackMenu != null) {
+            val isAudio = trackMenu == "audio"
+            val options = if (isAudio) state.audioTracks else state.subtitleTracks
+            Column(
+                Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 20.dp, bottom = 122.dp)
+                    .width(220.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(Color(0xF21A1B19))
+                    .border(0.5.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(18.dp))
+                    .padding(6.dp)
+            ) {
+                Text(
+                    if (isAudio) "Audio track" else "Subtitles",
+                    style = authText(font, 9, bold = true).copy(letterSpacing = 0.8.sp),
+                    color = Color.White.copy(alpha = 0.45f),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                )
+                if (!isAudio) {
+                    TrackRow(
+                        label = "Off",
+                        selected = state.selectedSubtitleId == null,
+                        font = font,
+                        onClick = { onSelectSubtitle(null) }
+                    )
+                }
+                options.forEach { track ->
+                    TrackRow(
+                        label = track.label,
+                        selected = if (isAudio) state.selectedAudioId == track.id
+                        else state.selectedSubtitleId == track.id,
+                        font = font,
+                        onClick = {
+                            if (isAudio) onSelectAudio(track.id) else onSelectSubtitle(track.id)
+                        }
+                    )
+                }
+                if (options.isEmpty()) {
+                    Text(
+                        "No embedded tracks",
+                        style = authText(font, 11),
+                        color = Color.White.copy(alpha = 0.45f),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 9.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TrackChip(label: String, active: Boolean, font: FontFamily, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(if (active) V6Color.Sage else Color.White.copy(alpha = 0.08f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 9.dp, vertical = 6.dp)
+    ) {
+        Text(
+            label,
+            style = authText(font, 10, bold = true),
+            color = if (active) V6Color.CtaInk else Color.White
+        )
+    }
+}
+
+@Composable
+private fun TrackRow(label: String, selected: Boolean, font: FontFamily, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            label,
+            style = authText(font, 12),
+            color = Color.White,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        if (selected) V6Icon(CheckSmallIcon, V6Color.Sage, 14.dp)
     }
 }
 

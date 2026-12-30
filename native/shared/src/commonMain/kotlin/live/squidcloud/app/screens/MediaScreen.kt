@@ -639,7 +639,8 @@ fun MediaScreen(
                                     name = displayName,
                                     kind = mediaKind(displayName),
                                     pending = cloudFile == null,
-                                    imageBytes = matchedLocal?.let { localThumbs[it.uri] },
+                                    imageBytes = matchedLocal?.let { localThumbs[it.uri] }
+                                        ?: cloudFile?.let { live.squidcloud.app.data.FileSnapshotStore.bytesFor(it.id) },
                                     index = rowIndex * 3 + colIndex,
                                     font = font,
                                     reduced = reduced,

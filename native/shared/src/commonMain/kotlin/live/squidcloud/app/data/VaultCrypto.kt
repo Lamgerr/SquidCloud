@@ -295,6 +295,9 @@ object VaultSession {
     /** Copy for local key derivation; callers should zero it after use. */
     fun masterCopy(): ByteArray? = master?.copyOf()
 
+    /** Copy of the vault key (snapshot encryption); zero it after use. */
+    fun vaultKeyCopy(): ByteArray? = vaultKey?.copyOf()
+
     fun setMaster(bytes: ByteArray) {
         master = bytes.copyOf()
         revision++
@@ -313,6 +316,7 @@ object VaultSession {
         master = null
         vaultKey = null
         fallbackKey = null
+        FileSnapshotStore.clear()
         revision++
     }
 }

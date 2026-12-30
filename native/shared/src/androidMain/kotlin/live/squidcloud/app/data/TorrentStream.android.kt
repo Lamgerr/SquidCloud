@@ -329,6 +329,7 @@ private class TorrentHttpServer(
             val base = storage.fileOffset(index)
             val pieceLength = torrent.pieceLength().coerceAtLeast(1).toLong()
             awaitPiece(((base + start) / pieceLength).toInt())
+            awaitFile(file, base + start)
             RandomAccessFile(file, "r").use { raf ->
                 var offset = start
                 var remaining = length
@@ -356,6 +357,16 @@ private class TorrentHttpServer(
             if (System.currentTimeMillis() > deadline) throw IOException("Torrent piece timeout")
             if (!handle.isValid) throw IOException("Torrent stopped")
             Thread.sleep(200)
+        }
+    }
+
+    /** libtorrent reports a piece as have before the file length catches up. */
+    private fun awaitFile(file: File, neededLength: Long) {
+        val deadline = System.currentTimeMillis() + 30_000
+        while (!file.exists() || file.length() < neededLength) {
+            if (System.currentTimeMillis() > deadline) throw IOException("Torrent file was not written")
+            if (!handle.isValid) throw IOException("Torrent stopped")
+            Thread.sleep(100)
         }
     }
 

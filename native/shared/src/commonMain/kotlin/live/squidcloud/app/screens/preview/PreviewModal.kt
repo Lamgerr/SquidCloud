@@ -82,6 +82,7 @@ import live.squidcloud.app.data.saveToDownloads
 import live.squidcloud.app.data.VaultSession
 import live.squidcloud.app.data.base64Encode
 import live.squidcloud.app.data.setImmersiveMode
+import live.squidcloud.app.data.setPreviewOrientation
 import live.squidcloud.app.data.shareText
 import live.squidcloud.app.screens.ShareSheet
 import live.squidcloud.app.screens.ShareTarget
@@ -143,8 +144,16 @@ fun PreviewModal(
         }
     }
     var fullscreen by remember { mutableStateOf(false) }
-    LaunchedEffect(fullscreen) { setImmersiveMode(fullscreen) }
-    DisposableEffect(Unit) { onDispose { setImmersiveMode(false) } }
+    LaunchedEffect(fullscreen) {
+        setImmersiveMode(fullscreen)
+        setPreviewOrientation(fullscreen)
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            setImmersiveMode(false)
+            setPreviewOrientation(false)
+        }
+    }
     var pagerEnabled by remember { mutableStateOf(true) }
     var infoFile by remember { mutableStateOf<FileItem?>(null) }
     var shareTarget by remember { mutableStateOf<ShareTarget?>(null) }
@@ -237,6 +246,11 @@ fun PreviewModal(
                 font = font,
                 reduced = reduced,
                 fullscreen = fullscreen,
+                onToggleFullscreen = {
+                    fullscreen = !fullscreen
+                    chromeVisible = true
+                    chromePulse++
+                },
                 onZoomChanged = { zoomed -> pagerEnabled = !zoomed },
                 onToggleChrome = {
                     chromeVisible = !chromeVisible
@@ -300,7 +314,7 @@ fun PreviewModal(
 }
 
 @Composable
-private fun PreviewHeader(
+internal fun PreviewHeader(
     current: FileItem,
     index: Int,
     count: Int,
@@ -311,7 +325,7 @@ private fun PreviewHeader(
     onClose: () -> Unit,
     onToggleFullscreen: () -> Unit,
     onInfo: () -> Unit,
-    onShare: () -> Unit,
+    onShare: (() -> Unit)?,
     onDownload: () -> Unit
 ) {
     Row(
@@ -357,8 +371,10 @@ private fun PreviewHeader(
             PreviewGlassButton(description = "File details", size = 38.dp, onClick = onInfo) {
                 V6Icon(InfoIcon, Color.White, 17.dp)
             }
-            PreviewGlassButton(description = "Share link", size = 38.dp, onClick = onShare) {
-                V6Icon(Share2Icon, Color.White, 17.dp)
+            if (onShare != null) {
+                PreviewGlassButton(description = "Share link", size = 38.dp, onClick = onShare) {
+                    V6Icon(Share2Icon, Color.White, 17.dp)
+                }
             }
             PreviewGlassButton(description = "Download", size = 38.dp, onClick = onDownload) {
                 if (busy == "download") {
@@ -406,6 +422,7 @@ private fun PreviewPage(
     font: FontFamily,
     reduced: Boolean,
     fullscreen: Boolean,
+    onToggleFullscreen: () -> Unit,
     onZoomChanged: (Boolean) -> Unit,
     onToggleChrome: () -> Unit,
     onToast: (String) -> Unit
@@ -445,6 +462,11 @@ private fun PreviewPage(
                     }
                     currentCoroutineContext().ensureActive()
                     payloads[file.id] = PreviewPayload.Bytes(bytes)
+                    if (live.squidcloud.app.data.FileSnapshotStore.isEnabled()) {
+                        live.squidcloud.app.data.FileSnapshotStore.capture(
+                            api, session, file.id, file.name, file.type, bytes
+                        )
+                    }
                 }
                 PreviewKind.Text -> {
                     val bytes = try {
@@ -483,6 +505,13 @@ private fun PreviewPage(
                     val path = api.downloadToCache(session, file.id, file.name) { p -> progress = p }
                     currentCoroutineContext().ensureActive()
                     payloads[file.id] = PreviewPayload.LocalPath(path)
+                    if (live.squidcloud.app.data.FileSnapshotStore.isEnabled()) {
+                        live.squidcloud.app.data.readLocalFileBytes(path)?.let { pdfBytes ->
+                            live.squidcloud.app.data.FileSnapshotStore.capture(
+                                api, session, file.id, file.name, file.type, pdfBytes
+                            )
+                        }
+                    }
                 }
                 else -> Unit
             }
@@ -563,7 +592,8 @@ private fun PreviewPage(
                     stream = payload.stream,
                     audioOnly = kind == PreviewKind.Audio,
                     font = font,
-                    reduced = reduced
+                    reduced = reduced,
+                    onToggleFullscreen = onToggleFullscreen
                 )
             payload is PreviewPayload.LocalPath && (kind == PreviewKind.Video || kind == PreviewKind.Audio) ->
                 VideoStage(
@@ -571,7 +601,8 @@ private fun PreviewPage(
                     path = payload.path,
                     audioOnly = kind == PreviewKind.Audio,
                     font = font,
-                    reduced = reduced
+                    reduced = reduced,
+                    onToggleFullscreen = onToggleFullscreen
                 )
             payload is PreviewPayload.LocalPath && kind == PreviewKind.Pdf -> PdfStage(
                 path = payload.path,
@@ -1138,7 +1169,7 @@ private fun TextToolButton(label: String, onClick: () -> Unit) {
 }
 
 @Composable
-private fun PreviewInfoSheet(
+internal fun PreviewInfoSheet(
     file: FileItem,
     font: FontFamily,
     reduced: Boolean,

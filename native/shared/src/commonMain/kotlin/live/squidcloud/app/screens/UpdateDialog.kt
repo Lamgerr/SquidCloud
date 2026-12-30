@@ -62,7 +62,7 @@ fun UpdateDialog(
         if (busy) return
         busy = true
         status = "Preparing update…"
-        scope.launch {
+        scope.launchIfActive {
             try {
                 val result = AppUpdater.install(release) { update ->
                     progress = update.fraction

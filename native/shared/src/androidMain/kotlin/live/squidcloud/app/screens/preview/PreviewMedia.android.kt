@@ -31,6 +31,9 @@ import androidx.media3.common.C
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
+import androidx.media3.common.Format
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
 import androidx.media3.common.VideoSize
 import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
@@ -38,6 +41,7 @@ import androidx.media3.datasource.DataSpec
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import live.squidcloud.app.data.AndroidHost
@@ -59,8 +63,10 @@ actual fun PlatformVideo(
     modifier: Modifier
 ) {
     val context = LocalContext.current
+    val trackSelector = remember(path, stream) { DefaultTrackSelector(context) }
     val player = remember(path, stream) {
         val builder = ExoPlayer.Builder(context)
+            .setTrackSelector(trackSelector)
             .setLoadControl(
                 DefaultLoadControl.Builder()
                     .setBufferDurationsMs(4_000, 20_000, 1_000, 2_000)
@@ -116,6 +122,30 @@ actual fun PlatformVideo(
                 state.videoWidth = videoSize.width
                 state.videoHeight = videoSize.height
             }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                val audio = mutableListOf<MediaTrackOption>()
+                val subs = mutableListOf<MediaTrackOption>()
+                tracks.groups.forEachIndexed { groupIndex, group ->
+                    val type = group.type
+                    if (type != C.TRACK_TYPE_AUDIO && type != C.TRACK_TYPE_TEXT) return@forEachIndexed
+                    for (trackIndex in 0 until group.length) {
+                        val format = group.getTrackFormat(trackIndex)
+                        val label = trackLabel(format, trackIndex)
+                        val option = MediaTrackOption(
+                            id = "$groupIndex:$trackIndex",
+                            label = label,
+                            language = format.language,
+                            selected = group.isTrackSelected(trackIndex)
+                        )
+                        if (type == C.TRACK_TYPE_AUDIO) audio += option else subs += option
+                    }
+                }
+                state.audioTracks = audio
+                state.subtitleTracks = subs
+                state.selectedAudioId = audio.firstOrNull { it.selected }?.id
+                state.selectedSubtitleId = subs.firstOrNull { it.selected }?.id
+            }
         }
         player.addListener(listener)
         state.controller = object : VideoController {
@@ -133,6 +163,28 @@ actual fun PlatformVideo(
             override fun retry() {
                 state.error = null
                 player.prepare()
+            }
+
+            override fun selectAudio(id: String) {
+                applyTrackSelection(player, C.TRACK_TYPE_AUDIO, id)
+                labelTracks(player, state)
+            }
+
+            override fun selectSubtitle(id: String?) {
+                if (id == null) {
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+                        .build()
+                } else {
+                    player.trackSelectionParameters = player.trackSelectionParameters
+                        .buildUpon()
+                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        .build()
+                    applyTrackSelection(player, C.TRACK_TYPE_TEXT, id)
+                }
+                labelTracks(player, state)
             }
         }
         onDispose {
@@ -177,6 +229,52 @@ actual fun PlatformVideo(
  * ExoPlayer DataSource over the decrypted RES54 stream. Reads are blocking on
  * ExoPlayer's loading thread; each read only touches the covering chunks.
  */
+private fun trackLabel(format: Format, index: Int): String {
+    val label = format.label?.takeIf { it.isNotBlank() }
+    val language = format.language?.takeIf { it.isNotBlank() }
+    val codec = format.codecs?.takeIf { it.isNotBlank() }
+    return label ?: when {
+        language != null -> language.uppercase() + (codec?.let { " · $it" } ?: "")
+        codec != null -> codec
+        else -> "Track ${index + 1}"
+    }
+}
+
+private fun applyTrackSelection(player: ExoPlayer, trackType: Int, id: String) {
+    val parts = id.split(':')
+    val groupIndex = parts.getOrNull(0)?.toIntOrNull() ?: return
+    val trackIndex = parts.getOrNull(1)?.toIntOrNull() ?: return
+    val group = player.currentTracks.groups.getOrNull(groupIndex) ?: return
+    if (group.type != trackType || trackIndex !in 0 until group.length) return
+    val override = TrackSelectionOverride(group.mediaTrackGroup, trackIndex)
+    player.trackSelectionParameters = player.trackSelectionParameters
+        .buildUpon()
+        .setOverrideForType(override)
+        .build()
+}
+
+private fun labelTracks(player: ExoPlayer, state: VideoPlaybackState) {
+    val groups = player.currentTracks.groups
+    state.audioTracks = state.audioTracks.map { option ->
+        val selected = isSelected(groups, option.id)
+        MediaTrackOption(option.id, option.label, option.language, selected)
+    }
+    state.subtitleTracks = state.subtitleTracks.map { option ->
+        val selected = isSelected(groups, option.id)
+        MediaTrackOption(option.id, option.label, option.language, selected)
+    }
+    state.selectedAudioId = state.audioTracks.firstOrNull { it.selected }?.id
+    state.selectedSubtitleId = state.subtitleTracks.firstOrNull { it.selected }?.id
+}
+
+private fun isSelected(groups: List<Tracks.Group>, id: String): Boolean {
+    val parts = id.split(':')
+    val groupIndex = parts.getOrNull(0)?.toIntOrNull() ?: return false
+    val trackIndex = parts.getOrNull(1)?.toIntOrNull() ?: return false
+    val group = groups.getOrNull(groupIndex) ?: return false
+    return trackIndex in 0 until group.length && group.isTrackSelected(trackIndex)
+}
+
 private class Res54DataSource(
     private val stream: MediaStream,
     private val uri: Uri

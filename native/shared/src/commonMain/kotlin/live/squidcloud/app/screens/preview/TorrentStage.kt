@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -116,13 +117,22 @@ internal fun TorrentStage(
                 if (url.isNullOrBlank()) {
                     TorrentMessage("Could not start stream", "The torrent stream could not be opened.", font, reduced)
                 } else {
-                    VideoStage(
-                        file = selectedFile ?: file ?: FileItem(id = "torrent", name = selected.name, type = selected.mime),
-                        path = url,
-                        audioOnly = selectedMime.startsWith("audio/"),
-                        font = font,
-                        reduced = reduced
-                    )
+                    Box(Modifier.fillMaxSize()) {
+                        VideoStage(
+                            file = selectedFile ?: file ?: FileItem(id = "torrent", name = selected.name, type = selected.mime),
+                            path = url,
+                            audioOnly = selectedMime.startsWith("audio/"),
+                            font = font,
+                            reduced = reduced
+                        )
+                        TorrentFilesPill(
+                            state = state,
+                            onClick = { pickerOpen = true },
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .padding(start = 16.dp, top = 72.dp)
+                        )
+                    }
                 }
             }
             selectedMime.startsWith("image/") -> {
@@ -146,14 +156,6 @@ internal fun TorrentStage(
             )
         }
 
-        if (state.metadataReady && selected != null) {
-            TorrentHud(
-                state = state,
-                selected = selected,
-                onFiles = { pickerOpen = true },
-                modifier = Modifier.align(Alignment.BottomStart).padding(14.dp)
-            )
-        }
     }
 
     if (pickerOpen) {
@@ -299,6 +301,31 @@ private fun TorrentHud(
 }
 
 @Composable
+private fun TorrentFilesPill(state: TorrentState, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .clip(RoundedCornerShape(99.dp))
+            .background(Color.Black.copy(alpha = 0.62f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(99.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            "${state.files.size} files",
+            style = authText(FontFamily.Default, 10, bold = true),
+            color = Color.White
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(
+            "${(state.selectedProgress * 100).toInt()}%",
+            style = authText(FontFamily.Monospace, 10),
+            color = V6Color.Sage
+        )
+    }
+}
+
+@Composable
 private fun TorrentPickerSheet(
     state: TorrentState,
     onSelect: (Int) -> Unit,
@@ -307,27 +334,56 @@ private fun TorrentPickerSheet(
     Box(
         Modifier
             .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.55f))
+            .background(Color.Black.copy(alpha = 0.62f))
             .clickable(onClick = onDismiss)
     ) {
         Column(
             Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(topStart = 26.dp, topEnd = 26.dp))
+                .clip(RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp))
                 .background(V6Color.Sheet)
-                .padding(horizontal = 12.dp, vertical = 16.dp)
+                .clickable(enabled = false) {}
+                .padding(top = 10.dp, bottom = 20.dp)
         ) {
-            Text(
-                "Torrent files",
-                style = androidx.compose.ui.text.TextStyle(
-                    fontSize = androidx.compose.ui.unit.TextUnit(15f, androidx.compose.ui.unit.TextUnitType.Sp),
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                ),
-                color = Color.White
+            Box(
+                Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .width(38.dp)
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(Color.White.copy(alpha = 0.18f))
             )
-            Spacer(Modifier.height(10.dp))
-            Column(Modifier.verticalScroll(rememberScrollState())) {
+            Row(
+                Modifier.fillMaxWidth().padding(start = 20.dp, end = 12.dp, top = 14.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Torrent files", style = authText(FontFamily.Default, 17, bold = true), color = Color.White)
+                    Text(
+                        "${state.files.size} available · ${formatRate(state.downloadRate)} · ${state.peers} peers",
+                        style = authText(FontFamily.Default, 11),
+                        color = V6Color.Mute
+                    )
+                }
+                Box(
+                    Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable(onClick = onDismiss),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("✕", style = authText(FontFamily.Default, 13), color = Color.White.copy(alpha = 0.8f))
+                }
+            }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp)
+            ) {
                 state.files.forEach { entry ->
                     TorrentFileRow(
                         entry = entry,

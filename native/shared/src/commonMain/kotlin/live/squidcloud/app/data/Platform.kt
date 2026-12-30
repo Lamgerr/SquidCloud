@@ -328,6 +328,9 @@ expect suspend fun credentialCreate(creationOptionsJson: String): CredentialProm
 /** Hides the system bars while a media viewer is fullscreen. */
 expect fun setImmersiveMode(enabled: Boolean)
 
+/** Requests landscape for fullscreen video, restoring the sensor default on exit. */
+expect fun setPreviewOrientation(landscape: Boolean)
+
 /** Android back gesture; iOS uses the navigation host. */
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean = true, onBack: () -> Unit)

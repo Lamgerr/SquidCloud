@@ -1208,7 +1208,7 @@ private fun OAuthButton(
             contentDescription = null,
             contentScale = androidx.compose.ui.layout.ContentScale.Fit,
             modifier = if (provider == "discord") {
-                Modifier.width(26.dp).height(20.dp)
+                Modifier.size(22.dp)
             } else {
                 Modifier.size(if (provider == "github") 22.dp else 23.dp)
             }

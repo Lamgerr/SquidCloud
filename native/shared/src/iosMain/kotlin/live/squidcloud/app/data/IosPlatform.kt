@@ -420,6 +420,10 @@ actual fun setImmersiveMode(enabled: Boolean) {
     // The Swift host owns status-bar visibility on iOS.
 }
 
+actual fun setPreviewOrientation(landscape: Boolean) {
+    // The Swift host owns supported orientations on iOS.
+}
+
 actual object PhotoPicker {
     actual fun launch(onResult: (ByteArray?) -> Unit) {
         // TODO(ios-photo): PHPickerViewController behind the Swift host.

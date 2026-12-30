@@ -71,17 +71,42 @@ private data class DocEndpoint(
     val method: String,
     val path: String,
     val description: String,
-    val group: String = "Files"
+    val group: String = "Files",
+    val response: String = ""
 )
 
 /** Endpoint list from src/components/DeveloperAPIMobile.tsx (cloudbliss-api v4). */
 private val DOC_ENDPOINTS = listOf(
-    DocEndpoint("GET", "/files", "List every file and folder you own. Paginate with limit/offset.", "Files"),
-    DocEndpoint("GET", "/files/:id/metadata", "Metadata, chunk layout and encryption version for one file.", "Files"),
+    DocEndpoint(
+        "GET", "/files", "List every file and folder you own. Paginate with limit/offset.", "Files",
+        """{
+  "files": [{ "id": "9f2c41…", "name": "report.pdf" }],
+  "total": 318, "page": 1
+}"""
+    ),
+    DocEndpoint(
+        "GET", "/files/:id/metadata", "Metadata, chunk layout and encryption version for one file.", "Files",
+        """{
+  "id": "9f2c41…", "type": "application/pdf",
+  "size": 841203, "encrypted": true
+}"""
+    ),
     DocEndpoint("GET", "/download/:id", "Download the decrypted file. Add ?signed=true for raw B2 URLs and the key.", "Files"),
-    DocEndpoint("DELETE", "/files/:id", "Move a file to trash (soft delete).", "Files"),
+    DocEndpoint(
+        "DELETE", "/files/:id", "Move a file to trash (soft delete).", "Files",
+        """{ "deleted": true, "id": "9f2c41…" }"""
+    ),
     DocEndpoint("GET", "/search", "Search by name, MIME type or metadata.", "Files"),
-    DocEndpoint("POST", "/upload", "Start an upload. Returns signed B2 URLs and the raw key — save the key once.", "Uploads"),
+    DocEndpoint(
+        "POST", "/upload", "Start an upload. Returns signed B2 URLs and the raw key — save the key once.", "Uploads",
+        """{
+  "upload_id": "up_8c1…",
+  "chunk_size": 1048576,
+  "total_chunks": 9,
+  "urls": [{ "index": 0, "upload_url": "https://…" }],
+  "encryption_key": "v4k:…"
+}"""
+    ),
     DocEndpoint("POST", "/upload/complete", "Verify chunks, seal them as RES54 v2 and register the file.", "Uploads"),
     DocEndpoint("POST", "/files/upload/init", "Legacy chunked-upload initializer.", "Uploads"),
     DocEndpoint("POST", "/files/upload/complete", "Legacy upload finalizer.", "Uploads"),
@@ -137,6 +162,7 @@ fun DeveloperApiScreen(
     var mintedSecret by remember { mutableStateOf("") }
     var keyLimit by remember { mutableIntStateOf(24) }
     var docQuery by remember { mutableStateOf("") }
+    var selectedDoc by remember { mutableStateOf<DocEndpoint?>(DOC_ENDPOINTS.first()) }
 
     fun openPage(next: DevPage) {
         page = next
@@ -635,11 +661,44 @@ fun DeveloperApiScreen(
                                 )
                             }
                         }
+                        val onlineCount = rows.count { it.online }
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(top = 18.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(V6Color.Row)
+                                .padding(18.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(
+                                    Modifier
+                                        .size(42.dp)
+                                        .clip(RoundedCornerShape(percent = 50))
+                                        .background(if (onlineCount == rows.size) V6Color.Sage else V6Color.Coral),
+                                    contentAlignment = Alignment.Center
+                                ) { V6Icon(ShieldCheckIcon, Color.Black, 20.dp) }
+                                Spacer(Modifier.width(12.dp))
+                                Column {
+                                    Text(
+                                        if (onlineCount == rows.size) "All systems operational"
+                                        else "$onlineCount of ${rows.size} systems online",
+                                        style = authText(font, 16, bold = true),
+                                        color = V6Color.Ink
+                                    )
+                                    Text(
+                                        "Updated just now",
+                                        style = authText(font, 12),
+                                        color = V6Color.Mute
+                                    )
+                                }
+                            }
+                        }
                         Text(
-                            "Updated just now. Past incidents are posted to the status page on the web.",
-                            style = authText(font, 15),
+                            "Past incidents are posted to the status page on the web.",
+                            style = authText(font, 14),
                             color = V6Color.Mute,
-                            modifier = Modifier.padding(top = 18.dp)
+                            modifier = Modifier.padding(top = 14.dp)
                         )
                     }
 
@@ -717,7 +776,47 @@ fun DeveloperApiScreen(
                                 modifier = Modifier.padding(top = 18.dp, bottom = 2.dp)
                             )
                             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                endpoints.forEach { endpoint -> DocEndpointRow(endpoint, font) }
+                                endpoints.forEach { endpoint ->
+                                    DocEndpointRow(
+                                        endpoint = endpoint,
+                                        font = font,
+                                        selected = endpoint == selectedDoc,
+                                        onClick = { selectedDoc = endpoint }
+                                    )
+                                }
+                            }
+                        }
+                        selectedDoc?.takeIf { it.response.isNotBlank() }?.let { endpoint ->
+                            Spacer(Modifier.height(14.dp))
+                            Box(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(24.dp))
+                                    .background(Color.Black)
+                                    .padding(16.dp)
+                            ) {
+                                Column {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(
+                                            endpoint.method,
+                                            style = authText(font, 10, bold = true),
+                                            color = V6Color.Sage
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            "Example response",
+                                            style = authText(font, 12, bold = true),
+                                            color = V6Color.Mute
+                                        )
+                                    }
+                                    Text(
+                                        endpoint.response,
+                                        style = authText(font, 12, bold = false)
+                                            .copy(fontFamily = FontFamily.Monospace, lineHeight = 18.sp),
+                                        color = Color(0xFFD8D8D2),
+                                        modifier = Modifier.padding(top = 10.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -766,7 +865,12 @@ fun DeveloperApiScreen(
 }
 
 @Composable
-private fun DocEndpointRow(endpoint: DocEndpoint, font: FontFamily) {
+private fun DocEndpointRow(
+    endpoint: DocEndpoint,
+    font: FontFamily,
+    selected: Boolean = false,
+    onClick: () -> Unit = {}
+) {
     val (bg, ink) = when (endpoint.method) {
         "GET" -> V6Color.Sage to V6Color.CtaInk
         "POST" -> V6Color.Ink to Color.Black
@@ -779,6 +883,11 @@ private fun DocEndpointRow(endpoint: DocEndpoint, font: FontFamily) {
             .fillMaxWidth()
             .clip(RoundedCornerShape(28.dp))
             .background(V6Color.Row)
+            .then(
+                if (selected) Modifier.border(1.dp, V6Color.Sage.copy(alpha = 0.7f), RoundedCornerShape(28.dp))
+                else Modifier
+            )
+            .clickable { onClick() }
             .padding(horizontal = 12.dp, vertical = 12.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {

@@ -1,5 +1,7 @@
 package live.squidcloud.app.data
 
+import android.content.pm.ActivityInfo
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -884,6 +886,17 @@ actual suspend fun credentialGet(requestOptionsJson: String): CredentialPromptRe
 @Composable
 actual fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit) {
     androidx.activity.compose.BackHandler(enabled = enabled, onBack = onBack)
+}
+
+actual fun setPreviewOrientation(landscape: Boolean) {
+    val activity = AndroidHost.activity ?: return
+    activity.runOnUiThread {
+        activity.requestedOrientation = if (landscape) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+    }
 }
 
 actual fun setImmersiveMode(enabled: Boolean) {

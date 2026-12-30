@@ -65,6 +65,7 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
+import live.squidcloud.app.components.SnapshotThumb
 import live.squidcloud.app.components.Text
 import live.squidcloud.app.components.icons.ArrowUpDownIcon
 import live.squidcloud.app.components.icons.CopyIcon
@@ -443,6 +444,12 @@ fun DashboardScreen(
             showUploadFailed = false
         } else if (failures == 0) {
             seenFailure = 0
+        }
+    }
+
+    LaunchedEffect(VaultSession.isUnlocked, session.userId) {
+        if (VaultSession.isUnlocked) {
+            live.squidcloud.app.data.FileSnapshotStore.load(api, session)
         }
     }
 
@@ -2049,7 +2056,7 @@ private fun FileRow(
         modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
     ) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            PebbleFileIcon(file.name, 46.dp)
+            SnapshotThumb(file, 46.dp)
             Spacer(Modifier.width(16.dp))
             Column(Modifier.weight(1f)) {
                 Text(

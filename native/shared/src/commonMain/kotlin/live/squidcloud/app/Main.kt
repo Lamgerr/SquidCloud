@@ -539,15 +539,6 @@ private fun Splash() {
     }
 }
 
-internal fun passkeyUrl(publicAppUrl: String, mode: String, email: String?): String {
-    val base = "$publicAppUrl/passkey?mode=$mode"
-    if (email.isNullOrBlank()) return base
-    val encoded = email.trim().replace("%", "%25").replace("+", "%2B")
-        .replace("&", "%26").replace("#", "%23").replace(" ", "%20").replace("@", "%40")
-    return "$base&email=$encoded"
-}
-
-
 private fun tabForNext(next: String): MainTab = when {
     next.startsWith("/settings") -> MainTab.ACCOUNT
     next.startsWith("/developer-api") -> MainTab.DEVELOPER

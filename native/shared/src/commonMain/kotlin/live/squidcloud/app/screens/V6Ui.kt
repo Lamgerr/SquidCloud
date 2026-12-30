@@ -81,8 +81,8 @@ import live.squidcloud.app.data.nowEpochMs
  * on the next `scope.launch`; this drops the work instead of crashing.
  */
 internal fun CoroutineScope.launchIfActive(block: suspend CoroutineScope.() -> Unit) {
-    val job = coroutineContext[Job]
-    if (job != null && !job.isActive) return
+    val active = runCatching { coroutineContext[Job]?.isActive != false }.getOrDefault(false)
+    if (!active) return
     try {
         launch {
             try {

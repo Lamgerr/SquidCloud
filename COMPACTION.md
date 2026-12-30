@@ -234,3 +234,18 @@ Verification: `:shared:compileDebugKotlinAndroid` and `:androidApp:assembleDebug
   `39fc17e2937b918989d0728e24a967a73407516d790a3c49fc8709eb53a14b84`).
 - Runtime torrent playback, magnet handoff, and the legacy-share recipient path still need
   a device pass; no emulator/ADB is available in this sandbox.
+
+## Session 2026-12-30 — native 12.0.9 production polish
+
+All work stayed in `native/` except the optional web snapshot crypto helper + migration.
+
+1. **Coroutine scope crash** — the last bare `rememberCoroutineScope().launch` (UpdateDialog) now uses `launchIfActive`; every screen, sheet controller and Main deep-link path is guarded.
+2. **Dashboard** — file rows and media tiles render vault-sealed snapshots via `SnapshotThumb`; the dashboard loads them once per unlocked session.
+3. **Old bottom nav** — no `BottomTabs`/`FloatingAppDock` remains in `Main.kt`; the floating sage/dark dock is the only dashboard bar. A fresh APK removes the old orange bar from installed devices.
+4. **Discord** — `ProviderIcons.DiscordIcon` uses the canonical simple-icons 24×24 path and the OAuth pill renders it square at 22 dp.
+5. **TOTP** — `TotpChallenge` now matches `mobile references/sqc-totp.html`: timer-ring shield badge, 34sp title, one fused 72dp six-cell field with sliding active cell, circular countdown, Paste code, Verify, factor chips.
+6. **Passkeys** — Account settings and onboarding register through Android Credential Manager (`credentialCreate`); the dead web `passkeyUrl` helper was deleted, so no path opens `/passkey`.
+7. **Vault** — lock clears the in-memory decrypted snapshot cache as well as master/vault keys; the “File previews” toggle persists in `user_encryption_settings.settings.file_snapshots_enabled`.
+8. **Encrypted thumbnails** — `file_snapshots` table (RLS owner-only), native AES-GCM capture for image/video/PDF, upload-generation hook, first-preview generation, `SnapshotThumb` in files + media. Web helper `src/lib/file-snapshots.ts` uses the same AAD: `sq-snapshot-v1|userId|fileId|saltB64`.
+9. **Developer API** — status page gained an “All systems operational” summary panel; docs endpoint rows are selectable and show an example response; home/detail pages keep the mockup layout.
+10. **Version/build** — `versionCode 15` / `12.0.9`; `:androidApp:assembleDebug` is green (45 MB debug APK). Device checks still required for passkeys, TOTP prompt, vault unlock/lock and snapshot decrypt on a real account.

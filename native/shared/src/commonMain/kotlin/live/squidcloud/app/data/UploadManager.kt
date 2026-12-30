@@ -122,7 +122,7 @@ object UploadManager {
                 lastNotifyBucket = -1
                 publishStatus()
                 try {
-                    api.cloudUploadUri(
+                    val uploaded = api.cloudUploadUri(
                         session = session,
                         name = item.name,
                         mime = mimeTypeForName(item.name),
@@ -138,6 +138,16 @@ object UploadManager {
                             }
                         }
                     )
+                    if (FileSnapshotStore.isEnabled() && VaultSession.isUnlocked) {
+                        FileSnapshotStore.captureFromUri(
+                            api = api,
+                            session = session,
+                            fileId = uploaded.id,
+                            name = uploaded.name,
+                            mime = uploaded.type.ifBlank { mimeTypeForName(item.name) },
+                            uri = item.uri
+                        )
+                    }
                     removeSharedFile(item.uri)
                     update(task.id) { it.copy(progress = 100, state = UploadState.Done) }
                     completedTick++

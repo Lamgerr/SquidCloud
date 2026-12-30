@@ -17,6 +17,13 @@ import live.squidcloud.app.data.MediaStream
  * the RES54 stream through a custom DataSource so seeking fetches only the
  * needed chunks.
  */
+class MediaTrackOption(
+    val id: String,
+    val label: String,
+    val language: String? = null,
+    val selected: Boolean = false
+)
+
 class VideoPlaybackState {
     var isPlaying by mutableStateOf(false)
         internal set
@@ -41,6 +48,14 @@ class VideoPlaybackState {
     var volume by mutableFloatStateOf(1f)
         internal set
     var error by mutableStateOf<String?>(null)
+        internal set
+    var audioTracks by mutableStateOf<List<MediaTrackOption>>(emptyList())
+        internal set
+    var subtitleTracks by mutableStateOf<List<MediaTrackOption>>(emptyList())
+        internal set
+    var selectedAudioId by mutableStateOf<String?>(null)
+        internal set
+    var selectedSubtitleId by mutableStateOf<String?>(null)
         internal set
 
     internal var controller: VideoController? = null
@@ -70,6 +85,14 @@ class VideoPlaybackState {
         error = null
         controller?.retry()
     }
+    fun selectAudio(id: String) {
+        selectedAudioId = id
+        controller?.selectAudio(id)
+    }
+    fun selectSubtitle(id: String?) {
+        selectedSubtitleId = id
+        controller?.selectSubtitle(id)
+    }
 }
 
 internal interface VideoController {
@@ -79,6 +102,8 @@ internal interface VideoController {
     fun setSpeed(value: Float)
     fun setVolume(value: Float)
     fun retry()
+    fun selectAudio(id: String)
+    fun selectSubtitle(id: String?)
 }
 
 @Composable
