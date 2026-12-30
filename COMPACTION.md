@@ -301,3 +301,17 @@ All work stayed in `native/` except the optional web snapshot crypto helper + mi
   Deployment `cloudbliss-storage-9jqli289o-sqc.vercel.app` aliased to
   `https://squidcloud.vercel.app`; `/version.json` reports `14.0.42`.
 
+## Session 2026-12-30 — auth regression correction
+
+- The 12.0.12 OAuth labels were an unrequested redesign and the Discord mark
+  rendered incorrectly. `apology_yournamehere.md` (commit `0f8a635`) records
+  the formal apology, signature, and accountability statement.
+- `AuthScreen.kt` is icon-only again; `ProviderIcons.kt` uses the 256x199 web
+  Discord path with an even-odd fill.
+- Native 12.0.13 / versionCode 19 built in CI run `52813970218`; release
+  `v12.0.13` published with APK SHA-256
+  `836c44d38b152d6f24f0146bed04a32af8af7b751ba0cc384541a1869541521c`.
+- The changelog apology shipped to production through Vercel CI run
+  `52814719547`; `/version.json` is `14.0.42` and the served bundle contains
+  “An apology to our users”.
+
