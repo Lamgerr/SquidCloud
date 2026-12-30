@@ -13,8 +13,8 @@ android {
         applicationId = "live.squidcloud.app"
         minSdk = 24
         targetSdk = 35
-        versionCode = 18
-        versionName = "12.0.12"
+        versionCode = 19
+        versionName = "12.0.13"
     }
 
     signingConfigs {
