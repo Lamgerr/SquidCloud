@@ -249,3 +249,14 @@ All work stayed in `native/` except the optional web snapshot crypto helper + mi
 8. **Encrypted thumbnails** — `file_snapshots` table (RLS owner-only), native AES-GCM capture for image/video/PDF, upload-generation hook, first-preview generation, `SnapshotThumb` in files + media. Web helper `src/lib/file-snapshots.ts` uses the same AAD: `sq-snapshot-v1|userId|fileId|saltB64`.
 9. **Developer API** — status page gained an “All systems operational” summary panel; docs endpoint rows are selectable and show an example response; home/detail pages keep the mockup layout.
 10. **Version/build** — `versionCode 15` / `12.0.9`; `:androidApp:assembleDebug` is green (45 MB debug APK). Device checks still required for passkeys, TOTP prompt, vault unlock/lock and snapshot decrypt on a real account.
+
+## Signed CI build (2026-12-30)
+
+- Commit `831f238` pushed to `fresh-main`; workflow `Build SquidCloud Android APK` run
+  `52696159897` succeeded in 2m34s and uploaded `squidcloud-release-apk`.
+- Artifact copied to `native/releases/squidcloud-android-12.0.9.apk` (42,367,294 bytes),
+  SHA-256 `020beaa2cbd7d76f00aba010fc938f5f0b1d4c87d4ce1503467a79e167dfea87`.
+- `aapt`: package `live.squidcloud.app`, versionCode `15`, versionName `12.0.9`.
+- `apksigner`: `CN=SquidCloud`, SHA-256
+  `39bd6892550f4ad690cfca83d591123833843b035de1de74dd11e4aa96fa67e0` — same upload key
+  as prior alpha builds, so it installs over them and keeps passkey/App Links identity.
