@@ -277,6 +277,12 @@ All work stayed in `native/` except the optional web snapshot crypto helper + mi
   saves stop returning 403.
 - Native TOTP now shows authenticator chips when an account has multiple
   factors; signup fails closed through the same guard.
+- Additional production grants removed: `reset_all_api_credits`,
+  `get_credit_usage_stats`, `grant_pin_operation_authorization`, and
+  `assert_pin_authorized_operation` are service-role only; the PIN
+  authorization table and `api_credit_log` no longer accept client writes;
+  public `file_requests` enumeration is closed while the definer lookup RPC
+  remains for upload pages.
 - Native build: versionCode 16 / 12.0.10, CI run `52791908121` green. Release
   APK stored locally at `native/releases/squidcloud-android-12.0.10.apk`
   (41 MB, SHA-256 `c9511e5f0e05f1a09c83f941a89e08bc8b664dd34a635b0e720ee9c77b943cfe`,
