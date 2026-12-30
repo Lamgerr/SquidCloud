@@ -7,6 +7,22 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), section
 being `Added`, `Changed`, `Fixed` and `Security`. Older releases (13.0.119 and
 below) are catalogued on the patch notes page.
 
+## [14.0.42] - 2026-12-30
+
+### Changed
+
+- **An apology to our users.** We changed the native auth page’s OAuth buttons
+  without being asked to. The page was already working, and the new labels made
+  a familiar sign-in surface feel cramped and different for no benefit. We are
+  sorry for disturbing your experience. The labels are removed and the buttons
+  are icon-only again.
+
+### Fixed
+
+- Restored the native auth OAuth row to the established icon-only design.
+- Corrected the Discord mark so it renders as the proper brand icon instead of a
+  malformed glyph on Android.
+
 ## [14.0.37] - 2026-12-27
 
 ### Fixed

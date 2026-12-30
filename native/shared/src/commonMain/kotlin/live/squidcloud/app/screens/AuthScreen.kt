@@ -902,7 +902,7 @@ private fun AuthMore(
                     ).forEachIndexed { i, (provider, icon) ->
                         if (i > 0) Spacer(Modifier.width(8.dp))
                         OAuthButton(
-                            provider = provider, icon = icon, font = font, reduced = reduced,
+                            provider = provider, icon = icon, reduced = reduced,
                             modifier = Modifier.weight(1f),
                             onClick = { onOAuth(provider) }
                         )
@@ -1187,7 +1187,6 @@ private fun FingerprintMark(modifier: Modifier = Modifier.size(30.dp)) {
 @Composable
 private fun OAuthButton(
     provider: String, icon: ImageVector,
-    font: androidx.compose.ui.text.font.FontFamily,
     reduced: Boolean,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
@@ -1211,25 +1210,19 @@ private fun OAuthButton(
             .border(1.dp, Color(0xFF2A2C2A), RoundedCornerShape(99.dp))
             .semantics { contentDescription = "Continue with $label" }
     ) {
-        Row(
-            Modifier.fillMaxSize().padding(horizontal = 6.dp),
-            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            androidx.compose.foundation.Image(
-                imageVector = icon,
-                contentDescription = null,
-                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
-                modifier = Modifier.size(18.dp)
+        androidx.compose.foundation.Image(
+            imageVector = icon,
+            contentDescription = null,
+            contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+            modifier = Modifier.size(
+                when (provider) {
+                    "github" -> 22.dp
+                    "google" -> 23.dp
+                    "discord" -> 22.dp
+                    else -> 22.dp
+                }
             )
-            Spacer(Modifier.width(5.dp))
-            Text(
-                label,
-                style = authText(font, 11, bold = true),
-                color = AuthColor.Ink,
-                maxLines = 1
-            )
-        }
+        )
     }
 }
 
