@@ -1213,7 +1213,7 @@ private fun OAuthButton(
     ) {
         Row(
             Modifier.fillMaxSize().padding(horizontal = 10.dp),
-            horizontalArrangement = Arrangement.Center,
+            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             androidx.compose.foundation.Image(
