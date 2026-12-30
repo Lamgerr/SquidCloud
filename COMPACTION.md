@@ -260,3 +260,25 @@ All work stayed in `native/` except the optional web snapshot crypto helper + mi
 - `apksigner`: `CN=SquidCloud`, SHA-256
   `39bd6892550f4ad690cfca83d591123833843b035de1de74dd11e4aa96fa67e0` — same upload key
   as prior alpha builds, so it installs over them and keeps passkey/App Links identity.
+
+## Session 2026-12-30 — security close-out + native 12.0.10
+
+- Signup bypass closed at the `auth.users` insert: a trigger requires a recent
+  allowed `kza_signup_decisions` row for email signups; GoTrue runs as
+  `supabase_auth_admin`, so only `postgres`/`supabase_admin` maintenance inserts
+  bypass it. Both web and native clients now fail closed on guard denial or
+  guard unavailability. `client-ip.ts` no longer trusts spoofable
+  `cf-connecting-ip`/`cf-ipcountry`.
+- Remaining user-scoped definer RPCs were audited: workspace/vault/notification
+  reads now require `auth.uid()`; service-only RPCs (`check_*`,
+  `verify_user_pin`, `kza_veil_*`, etc.) are revoked from `authenticated`.
+  `get_user_plan_limits`, `mark_app_startup_auth`, and `requires_pin_auth`
+  gained self-only guards. `profiles` regained column-scoped UPDATE so profile
+  saves stop returning 403.
+- Native TOTP now shows authenticator chips when an account has multiple
+  factors; signup fails closed through the same guard.
+- Native build: versionCode 16 / 12.0.10, CI run `52791908121` green. Release
+  APK stored locally at `native/releases/squidcloud-android-12.0.10.apk`
+  (41 MB, SHA-256 `c9511e5f0e05f1a09c83f941a89e08bc8b664dd34a635b0e720ee9c77b943cfe`,
+  same `CN=SquidCloud` upload key as prior builds).
+
