@@ -292,3 +292,12 @@ All work stayed in `native/` except the optional web snapshot crypto helper + mi
   (SHA-256 `fe937a9847196f277452e76eaab865e35e41d0f6f66e2a5ab0487023b06e11a3`,
   same `CN=SquidCloud` upload key as prior builds).
 
+## Session 2026-12-30 — release + production web deploy
+
+- GitHub release `v12.0.12` published from `fresh-main` with the signed
+  `squidcloud-android-12.0.12.apk` and checksum assets.
+- Vercel production deployed through `.github/workflows/vercel-deploy.yml`
+  (`workflow_dispatch`, target `production`), run `52812609947`, green.
+  Deployment `cloudbliss-storage-9jqli289o-sqc.vercel.app` aliased to
+  `https://squidcloud.vercel.app`; `/version.json` reports `14.0.42`.
+
