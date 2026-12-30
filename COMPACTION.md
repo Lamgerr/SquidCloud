@@ -287,8 +287,8 @@ All work stayed in `native/` except the optional web snapshot crypto helper + mi
   remains for upload pages. `kza-signup-guard` was redeployed (version 12)
   with the hardened IP resolution and fail-closed decision insert; a live
   smoke test returns a normal decision payload.
-- Native build: versionCode 17 / 12.0.11, CI run `52793955378` green. Release
-  APK stored locally at `native/releases/squidcloud-android-12.0.11.apk`
-  (SHA-256 `043c2fcc2264a619e81333fa4fe6cd2678777ad4c81538a20e9f66d7edb194ac`,
+- Native build: versionCode 18 / 12.0.12, CI run `52795109304` green. Release
+  APK stored locally at `native/releases/squidcloud-android-12.0.12.apk`
+  (SHA-256 `fe937a9847196f277452e76eaab865e35e41d0f6f66e2a5ab0487023b06e11a3`,
   same `CN=SquidCloud` upload key as prior builds).
 
